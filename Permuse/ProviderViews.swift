@@ -32,7 +32,13 @@ struct ProvidersView: View {
 struct ProviderEditor: View {
     @EnvironmentObject var studio:Studio; @Environment(\.dismiss) var dismiss
     let existing:Provider?
-    @State private var name:String, base:String, key = "", model = "", stream:Bool, replace = false, error: String?
+    @State private var name:String
+    @State private var base:String
+    @State private var key = ""
+    @State private var model = ""
+    @State private var stream:Bool
+    @State private var replace = false
+    @State private var error: String?
     init(existing:Provider?,nim:Bool) {
         self.existing = existing; _name = State(initialValue:existing?.name ?? (nim ? "NVIDIA NIM" : "")); _base = State(initialValue:existing?.base ?? (nim ? Endpoint.nvidia : "")); _stream = State(initialValue:existing?.stream ?? true)
     }
@@ -52,7 +58,10 @@ struct ProviderEditor: View {
 }
 struct ProviderDetail: View {
     let id:UUID; @EnvironmentObject var studio:Studio; @Environment(\.dismiss) var dismiss
-    @State private var editing = false, selecting = false, deleting = false, error: String?
+    @State private var editing = false
+    @State private var selecting = false
+    @State private var deleting = false
+    @State private var error: String?
     var body: some View {
         Group { if let p = studio.provider(id) {
             ScrollView { VStack(alignment:.leading,spacing:20) {
@@ -77,7 +86,11 @@ struct ProviderDetail: View {
 struct ModelList: View {
     let fixed: UUID?; let done: () -> Void
     @EnvironmentObject var studio:Studio
-    @State private var selected: UUID?, search = "", manual = "", error: String?, manualOpen = false
+    @State private var selected: UUID?
+    @State private var search = ""
+    @State private var manual = ""
+    @State private var error: String?
+    @State private var manualOpen = false
     init(fixed:UUID?,done:@escaping () -> Void) { self.fixed = fixed; self.done = done; _selected = State(initialValue:fixed) }
     var body: some View {
         let current = selected ?? fixed ?? studio.library.chosen ?? studio.library.providers.first?.id

@@ -1,7 +1,10 @@
 import SwiftUI
 struct HistoryView: View {
     @EnvironmentObject var studio:Studio
-    @State private var query = "", renameID: UUID?, title = "", deleteID: UUID?
+    @State private var query = ""
+    @State private var renameID: UUID?
+    @State private var title = ""
+    @State private var deleteID: UUID?
     private var items: [ChatThread] { studio.library.threads.filter { t in query.isEmpty || t.title.localizedCaseInsensitiveContains(query) || t.route.model.localizedCaseInsensitiveContains(query) || t.messages.contains { $0.text.localizedCaseInsensitiveContains(query) } }.sorted { $0.updated > $1.updated } }
     var body: some View {
         List {

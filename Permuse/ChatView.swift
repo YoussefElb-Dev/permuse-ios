@@ -5,7 +5,9 @@ struct ChatView: View {
     @Environment(\.accessibilityReduceMotion) var reduced
     @Environment(\.dynamicTypeSize) var type
     @FocusState private var composing: Bool
-    @State private var routeSheet = false, follow = true, atEnd = true
+    @State private var routeSheet = false
+    @State private var follow = true
+    @State private var atEnd = true
     @State private var pulse = 0
     var body: some View {
         VStack(spacing:0) {
