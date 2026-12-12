@@ -1,0 +1,11 @@
+.build/
+build/
+dist/
+artifacts/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+.DS_Store
+*.xcresult
+.env
+.local/
