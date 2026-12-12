@@ -1,12 +1,64 @@
-name: Core contracts
-on: workflow_dispatch
+name: Build Permuse for iPhone
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md']
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: permuse-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  test:
+  verify-and-package:
     runs-on: macos-15
-    timeout-minutes: 10
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
-      - uses: actions/checkout@v4
-      - run: xcodebuild -version && xcrun simctl list devices available
-      - run: swift test
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Generate project with pinned XcodeGen 2.44.1
+        run: xcodebuild -version && bash scripts/xcodegen.sh
+      - name: Core contracts
+        run: swift test
+      - name: Test on iPhone 16 Pro simulator (iOS 18.5)
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.5' -parallel-testing-enabled NO -resultBundlePath build/PermuseTests.xcresult | tee build/test.log
+      - name: Export XCTest evidence
+        if: always()
+        run: |
+          if [[ -d build/PermuseTests.xcresult ]]; then
+            mkdir -p build/evidence
+            xcrun xcresulttool get test-results summary --path build/PermuseTests.xcresult > build/evidence/summary.json
+            xcrun xcresulttool export attachments --path build/PermuseTests.xcresult --output-path build/evidence/attachments
+          fi
+      - name: Preserve test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: permuse-tests-${{ github.sha }}
+          path: |
+            build/test.log
+            build/evidence
+            build/PermuseTests.xcresult
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Archive iPhoneOS, verify IPA and package exact source
+        if: github.event_name != 'pull_request'
+        run: bash scripts/package.sh
+      - name: Publish unsigned IPA, matching source and checksums
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: permuse-release-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30

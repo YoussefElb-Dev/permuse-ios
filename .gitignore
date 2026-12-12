@@ -9,3 +9,6 @@ xcuserdata/
 *.xcresult
 .env
 .local/
+Permuse.xcodeproj/
+Permuse/Info.plist
+__pycache__/
