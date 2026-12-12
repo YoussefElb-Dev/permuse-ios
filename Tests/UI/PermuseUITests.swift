@@ -11,4 +11,30 @@ final class PermuseUITests: XCTestCase {
         let app = app(); app.buttons["connectProvider"].tap(); app.tabBars.buttons["Providers"].tap(); app.buttons["addCustom"].tap()
         XCTAssertTrue(app.textFields["name"].waitForExistence(timeout:3)); XCTAssertTrue(app.textFields["base"].exists); XCTAssertTrue(app.secureTextFields["apiKey"].exists); XCTAssertTrue(app.textFields["manualOnSave"].exists)
     }
+    func testPresetDiscoveryChatAndReopen() {
+        let app = app()
+        app.buttons["connectProvider"].tap()
+        let preset = app.buttons["addNIM"]
+        XCTAssertTrue(preset.waitForExistence(timeout: 8)); preset.tap()
+        XCTAssertEqual(app.textFields["base"].value as? String, "https://integrate.api.nvidia.com/v1")
+        app.buttons["saveProvider"].tap()
+        XCTAssertTrue(app.buttons["provider-NVIDIA NIM"].waitForExistence(timeout: 8))
+        app.tabBars.buttons["Chat"].tap(); app.buttons["route"].tap()
+        let search = app.textFields["searchModels"]
+        XCTAssertTrue(search.waitForExistence(timeout: 8)); search.tap(); search.typeText("longform")
+        let model = app.buttons["model-atelier/longform"]
+        XCTAssertTrue(model.waitForExistence(timeout: 8)); model.tap()
+        XCTAssertTrue(app.buttons["route"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["route"].label.contains("atelier/longform"))
+        let composer = app.descendants(matching: .any).matching(identifier: "composer").firstMatch
+        composer.tap(); composer.typeText("Release check"); app.buttons["send"].tap()
+        let result = app.staticTexts.matching(NSPredicate(format:"label CONTAINS[c] %@", "change your mind")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 15))
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Permuse fixture conversation"; shot.lifetime = .keepAlways; add(shot)
+        app.terminate(); app.launchArguments = ["-PermuseUITest", "-KeepLibrary"]; app.launch()
+        app.tabBars.buttons["Library"].tap()
+        let row = app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@", "thread-")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8)); row.tap()
+        XCTAssertTrue(result.waitForExistence(timeout: 8)); XCTAssertTrue(app.buttons["route"].label.contains("atelier/longform"))
+    }
 }

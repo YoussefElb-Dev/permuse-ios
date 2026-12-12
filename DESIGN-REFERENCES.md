@@ -6,13 +6,11 @@ Permuse borrows interaction conventions from established AI chat products while 
 - [Claude by Anthropic on the App Store](https://apps.apple.com/us/app/claude-by-anthropic/id6473753684) — official listing, iPhone screenshot sources include `US.png`, `Voice_Mode.png`, `Tools.png`, and `Build_App.png`.
 - [Grok on the App Store](https://apps.apple.com/us/app/grok/id6670324846) — official listing, iPhone screenshot sources include `Grok_SS2_(App Store).jpg`, `Grok_SS3_(App Store).jpg`, `Grok_SS4_(App Store).jpg`, and `Grok_SS5_(App Store).jpg`.
 
-## Specific inspiration observed from the listings
+## How these references were used
 
-- The listings present the assistant through full-height phone panels, so the first Permuse view gives the conversation the whole canvas and keeps setup actions close to the empty state.
-- ChatGPT’s listing uses a focused chat surface with compact action chrome; Permuse keeps the same focus but makes the provider and model line visible in the composer.
-- Claude’s listing shows a calm, readable conversation and capability-oriented entry points; Permuse uses a text-first answer, selectable output, code blocks, and an explicit provider screen for capability setup.
-- Grok’s listing frames the assistant as a direct entry point with a strong dark, high-contrast presentation; Permuse uses a warmer graphite and paper palette with a restrained waiting signal.
-- These observations informed information hierarchy only. Permuse uses an original folded page mark, near-black `#0C0D0E` canvas, graphite panels, warm ivory text, champagne action accent, SF Symbols, and native system typography.
+The official listing metadata and iPhone screenshot sources above were retrieved. The contact sheet did not render in the available image viewer; no pixel-level inspection, measurements, or verified screenshot comparisons are claimed. No Apple listing images or reference-app assets ship in Permuse.
+
+The design brief translated the three references into choices a person can inspect in Permuse: keep the chat transcript central (ChatGPT reference), favor readable text over controls (Claude reference), and provide a direct dark entry screen (Grok reference). These are design goals, not claims about a particular screenshot. Our implementation adds a visible provider/model route, a graphite and paper palette, an original page-fold mark, and a waiting signal that stops at the first token.
 
 ## Deliberate differences
 

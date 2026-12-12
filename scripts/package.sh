@@ -14,5 +14,6 @@ if [[ -f "$ipa" ]]; then rm "$ipa"; fi
 (cd build/package && COPYFILE_DISABLE=1 zip -q -X -r "$ipa" Payload)
 python3 scripts/verify_ipa.py "$ipa"
 git archive --format=zip --prefix=permuse-ios/ --output="$OUTPUT_DIR/Permuse-1.0.0-source.zip" "$rev"
+python3 scripts/verify_source.py "$OUTPUT_DIR/Permuse-1.0.0-source.zip" "$rev"
 (cd "$OUTPUT_DIR" && shasum -a 256 Permuse-1.0.0-unsigned.ipa Permuse-1.0.0-source.zip > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
 printf 'git=%s\nrun=%s\ntoolchain=%s\n' "$rev" "${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-local}/actions/runs/${GITHUB_RUN_ID:-local}" "$(xcodebuild -version | paste -sd ';' -)" > "$OUTPUT_DIR/BUILD.txt"

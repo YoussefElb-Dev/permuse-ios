@@ -20,7 +20,9 @@ def inspect(path):
         plist = plistlib.loads(archive.read(prefix + 'Info.plist'))
         assert plist['CFBundlePackageType'] == 'APPL' and plist['CFBundleIdentifier'] == 'app.permuse.iphone'
         assert plist['CFBundleSupportedPlatforms'] == ['iPhoneOS'] and plist['MinimumOSVersion'] == '17.0'
-        assert plist['UIDeviceFamily'] == [1] and plist['CFBundleShortVersionString'] == '1.0.0' and plist['CFBundleVersion'] == '1'
+        expected = {'UIDeviceFamily': [1], 'CFBundleShortVersionString': '1.0.0', 'CFBundleVersion': '1'}
+        for key, value in expected.items():
+            assert plist.get(key) == value, f'{key}: expected {value!r}, got {plist.get(key)!r}'
         binary_path = prefix + plist['CFBundleExecutable']
         mode = archive.getinfo(binary_path).external_attr >> 16
         assert mode & stat.S_IXUSR, 'executable bit not preserved'

@@ -16,7 +16,7 @@ struct HistoryView: View {
                     HStack(alignment:.firstTextBaseline) { Text(t.title).font(.headline).foregroundStyle(Ink.paper).lineLimit(2); Spacer(); Image(systemName:"chevron.right").font(.caption).foregroundStyle(Ink.muted) }
                     Text(t.messages.last(where:{ !$0.text.isEmpty })?.text ?? "").font(.subheadline).foregroundStyle(Ink.muted).lineLimit(2)
                     Text("\(t.route.providerName) · \(t.updated.formatted(date:.abbreviated,time:.shortened))").font(.caption2).foregroundStyle(Ink.muted)
-                }.padding(.vertical,8).frame(maxWidth:.infinity,alignment:.leading) }.buttonStyle(Press()).accessibilityHint("Opens this conversation").listRowBackground(Ink.surface)
+                }.padding(.vertical,8).frame(maxWidth:.infinity,alignment:.leading) }.buttonStyle(Press()).accessibilityIdentifier("thread-\(t.id.uuidString)").accessibilityHint("Opens this conversation").listRowBackground(Ink.surface)
                     .swipeActions(edge:.trailing,allowsFullSwipe:false) { Button(role:.destructive) { deleteID = t.id } label: { Label("Delete",systemImage:"trash") }; Button { title = t.title; renameID = t.id } label: { Label("Rename",systemImage:"pencil") }.tint(Ink.raised) }
                     .contextMenu { Button("Rename") { title = t.title; renameID = t.id }; Button("Delete",role:.destructive) { deleteID = t.id } }
             } }

@@ -2,7 +2,7 @@
 
 Updated: 2026-12-12
 
-## Verified
+## Implemented and inspected (runtime evidence follows)
 
 - [x] A new private GitHub repository exists at `YoussefElb-Dev/permuse-ios`.
 - [x] An isolated workspace is used at `C:\Users\youss\Projects\permuse-iphone-59uptxxi`.
@@ -27,9 +27,13 @@ Updated: 2026-12-12
 - [x] Swift Package contract suite passed on GitHub Actions run `49034597121` before the app target was added.
 - [x] XcodeGen project definition and unsigned IPA workflow are included in source.
 
+## Release gates and evidence
+
+- [x] Full application and original two app-hosted/two UI tests passed on the iPhone 16 Pro / iOS 18.5 simulator in [run 49036530116](https://github.com/YoussefElb-Dev/permuse-ios/actions/runs/49036530116). That run was **not** a release: the device archive built, but package validation rejected its bundle metadata.
+- The final [v1.0.0 release record](https://github.com/YoussefElb-Dev/permuse-ios/releases/tag/v1.0.0) lists the exact passing revision, CI run, expanded suite counts and SHA-256 values. `BUILD.txt` and `SHA256SUMS` accompany the files. Final release status is established by that record, not by a source tick box.
+
 ## Pending or requiring user hardware/account
 
-- [ ] Full Xcode app build, iOS simulator unit tests, UI tests, archive, IPA and source ZIP are pending the release workflow run.
 - [ ] Physical iPhone installation, signing/provisioning, Keychain behavior on a locked device, VoiceOver, and Reduce Motion require the user’s iPhone.
 - [ ] Live provider checks require a user-supplied provider key; no key is committed or placed in GitHub Actions.
 - [ ] Apple App Store submission, privacy nutrition labels, support URL, screenshots, and distribution certificate are outside this unsigned build.

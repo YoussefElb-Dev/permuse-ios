@@ -13,30 +13,22 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 - Streaming OpenAI-compatible `/chat/completions`, cancellation, bounded responses, partial reply recovery, and no automatic retry.
 - Conversation routes pinned to the provider UUID and model selected when the thread begins.
 
-## Build locally on macOS
+## Build and verify (macOS)
 
-Install [XcodeGen 2.44.1](https://github.com/yonaskolb/XcodeGen/releases/tag/2.44.1), then:
-
-```sh
-xcodegen generate
-xcodebuild test -project Permuse.xcodeproj -scheme Permuse \
-  -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.6'
-```
-
-For a local unsigned device archive:
+Use Xcode 16.4, including an iOS 18.5 simulator runtime. From the root of a Git checkout:
 
 ```sh
-xcodebuild archive -project Permuse.xcodeproj -scheme Permuse -configuration Release \
-  -sdk iphoneos -archivePath build/Permuse.xcarchive \
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-  CODE_SIGN_IDENTITY='' DEVELOPMENT_TEAM='' CODE_SIGN_STYLE=Manual SKIP_INSTALL=NO
-mkdir -p Payload
-cp -R build/Permuse.xcarchive/Products/Applications/Permuse.app Payload/
-zip -qry Permuse-unsigned.ipa Payload
-rm -rf Payload
+export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+bash scripts/xcodegen.sh  # downloads XcodeGen 2.44.1 and checks its SHA-256
+swift test
+xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.5' -parallel-testing-enabled NO
+bash scripts/package.sh   # creates the unsigned arm64 iPhoneOS IPA and source ZIP in dist/
+(cd dist && shasum -a 256 -c SHA256SUMS)
 ```
 
-The checked-in GitHub Actions workflow runs the Core Package tests, iOS unit tests and UI tests on an iPhone 16 Pro simulator, then creates the unsigned `iphoneos` IPA and a reproducible source ZIP. See [STATUS.md](STATUS.md), [DESIGN-REFERENCES.md](DESIGN-REFERENCES.md), and [SIDeloading.md](SIDeloading.md).
+For a local build from the source ZIP rather than Git, run the first three commands and open `Permuse.xcodeproj` in Xcode. The source packaging/verification step requires a Git checkout of the exact revision. Tool versions and source are pinned; a fresh Xcode archive is not promised to be byte-for-byte identical to the published IPA.
+
+The [private release](https://github.com/YoussefElb-Dev/permuse-ios/releases) contains **Permuse-1.0.0-unsigned.ipa**, **Permuse-1.0.0-source.zip**, `SHA256SUMS`, and `BUILD.txt`. The release notes identify the exact green run and distinguish simulator work from device installation and live provider calls. See [the release checklist](STATUS.md), [design references](DESIGN-REFERENCES.md), and [sideloading instructions](SIDeloading.md).
 
 ## Configure a provider
 
