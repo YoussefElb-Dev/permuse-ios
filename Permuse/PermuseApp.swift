@@ -47,14 +47,14 @@ private struct Workspace: View {
                 if sidebar {
                     drawer.frame(width: width).transition(.move(edge: .leading))
                 }
-                Group {
+                VStack(spacing: 0) {
                     switch studio.tab {
                     case .chat: NavigationStack { ChatView { setDrawer(true) } }
                     case .library: NavigationStack { HistoryView() }
                     case .providers: ProvidersView()
                     }
+                    dock.fixedSize(horizontal: false, vertical: true)
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) { dock }
                 .background(Ink.canvas)
                 .overlay { if sidebar { Color.black.opacity(0.16).contentShape(Rectangle()).onTapGesture { setDrawer(false) } } }
                 .accessibilityHidden(sidebar)
@@ -92,6 +92,7 @@ private struct Workspace: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Kicker("Workspace").padding(.vertical, 8)
                     drawerLink("Library", icon: "books.vertical") { go(.library) }
+                        .accessibilityIdentifier("drawer-library")
                     drawerLink("Providers", icon: "slider.horizontal.3") { go(.providers) }
                     Kicker("Recent chats").padding(.top, 24).padding(.bottom, 8)
                     if studio.library.threads.isEmpty { Text("Your conversations will appear here.").font(.subheadline).foregroundStyle(Ink.muted).padding(.vertical, 8) }

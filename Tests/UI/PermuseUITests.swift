@@ -10,7 +10,7 @@ final class PermuseUITests: XCTestCase {
     func testSidebarCanOpenLibraryAndReturnToChat() {
         let app = app(); app.buttons["sidebar"].tap()
         XCTAssertTrue(app.buttons["Close sidebar"].waitForExistence(timeout: 3))
-        app.buttons["Library"].tap()
+        app.buttons["drawer-library"].tap()
         XCTAssertTrue(app.staticTexts["Conversations"].waitForExistence(timeout: 3))
         app.buttons["tab-Chat"].tap()
         XCTAssertTrue(app.buttons["connectProvider"].waitForExistence(timeout: 3))
