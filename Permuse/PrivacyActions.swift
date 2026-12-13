@@ -23,6 +23,7 @@ struct PreparePermuseDraft: AppIntent {
     @Parameter(title:"Preset name") var preset: String?
     @MainActor func perform() async throws -> some IntentResult {
         guard !text.isEmpty,text.utf8.count <= 100_000 else {throw LocalFailure("Enter up to 100 KB of text.")}
+        try FileManager.default.createDirectory(at:ShortcutDraft.url.deletingLastPathComponent(),withIntermediateDirectories:true,attributes:[.protectionKey:FileProtectionType.complete])
         let data = try JSONEncoder().encode(ShortcutDraft(text:text,preset:preset));try data.write(to:ShortcutDraft.url,options:[.atomic,.completeFileProtection]);NotificationCenter.default.post(name:.init("ShortcutDraftReady"),object:nil);return .result()
     }
 }

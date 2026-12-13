@@ -69,6 +69,8 @@ struct SourceReader: View {
     var initialPage = 0
     @State private var selected = Set<Int>()
     @State private var preview = false
+    var openOriginal = false
+    @State private var pageCount = 0
     @State private var page = 0
     @State private var message: String?
 
@@ -77,11 +79,18 @@ struct SourceReader: View {
         List {
             Section {
                 Text(source.detail).font(.footnote)
-                Button("Preview original") { page=initialPage; preview=true }
+                Button("Preview original") { preview=true }
                 ShareLink("Share original file",item:original)
+                Button("Attach original file to draft") {
+                    do {
+                        let mime = UTType(filenameExtension:original.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+                        studio.uploadDraft = UploadContent(name:source.name,mime:mime,data:try Data(contentsOf:original,options:.mappedIfSafe)); close()
+                    } catch { message = error.localizedDescription }
+                }.disabled(studio.routeProvider?.fileParts != true)
+                Text(studio.routeProvider?.fileParts == true ? "The original bytes will go to the selected provider when you send. Its model must support this format." : "For providers that accept file inputs, turn on Accept original file attachments in provider settings. Otherwise use the extracted content below.").font(.footnote).foregroundStyle(.secondary)
                 if source.kind == "Image" || source.kind == "PDF" {
                     if source.kind == "PDF" {
-                        Stepper("Page \(page+1)",value:$page,in:0...max(0,(PDFDocument(url:original)?.pageCount ?? 1)-1))
+                        Stepper("Page \(page+1)",value:$page,in:0...max(0,pageCount-1))
                     }
                     Button(source.kind == "Image" ? "Attach image to draft" : "Attach selected PDF page as image") { attach() }
                     Text("Image prompts require a vision-capable model.").font(.caption).foregroundStyle(.secondary)
@@ -105,7 +114,7 @@ struct SourceReader: View {
                 }
             }
         }.navigationTitle(source.name).navigationBarTitleDisplayMode(.inline)
-        .onAppear { page=initialPage }
+        .onAppear { if source.kind == "PDF" {pageCount = PDFDocument(url:original)?.pageCount ?? 0}; page=initialPage; if openOriginal && source.kind == "PDF" {preview=true} }
         .sheet(isPresented:$preview) {
             NavigationStack {
                 Group {
@@ -157,6 +166,7 @@ struct ArticleDraft: View {
     let project:UUID?;let close:()->Void
     @State private var url=""
     @State private var paragraphs:[String]=[]
+    @State private var fetchedURL=""
     @State private var selected=Set<Int>()
     @State private var busy=false
     @State private var message=""
@@ -171,6 +181,6 @@ struct ArticleDraft: View {
             if !paragraphs.isEmpty {Button("Add selected paragraphs") {add()}.disabled(selected.isEmpty)}
         }.navigationTitle("Webpage").onAppear {if let shared=URL(string:studio.draft),shared.scheme=="https"{url=studio.draft}}
     }
-    private func fetch(){busy=true;message="";Task{defer{busy=false};do{paragraphs=try await SourceImport.article(url);selected=[];if paragraphs.isEmpty{message="No readable paragraphs. Share selected text from Safari."}}catch{message=error.localizedDescription}}}
-    private func add(){let text="[Source: \(url)]\n"+selected.sorted().map{paragraphs[$0]}.joined(separator:"\n\n");let next=studio.draft+(studio.draft.isEmpty ? "":"\n\n")+text;guard next.utf8.count<=100_000 else{message="Choose fewer paragraphs to stay under 100 KB.";return};studio.draft=next;close()}
+    private func fetch(){busy=true;message="";paragraphs=[];selected=[];Task{defer{busy=false};do{let target=url; paragraphs=try await SourceImport.article(target);fetchedURL=target;selected=[];if paragraphs.isEmpty{message="No readable paragraphs. Share selected text from Safari."}}catch{message=error.localizedDescription}}}
+    private func add(){let text="[Source: \(fetchedURL)]\n"+selected.sorted().map{paragraphs[$0]}.joined(separator:"\n\n");let next=studio.draft+(studio.draft.isEmpty ? "":"\n\n")+text;guard next.utf8.count<=100_000 else{message="Choose fewer paragraphs to stay under 100 KB.";return};studio.draft=next;close()}
 }

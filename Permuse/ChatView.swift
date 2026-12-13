@@ -135,6 +135,9 @@ struct ChatView: View {
         VStack(spacing: 5) {
                 if studio.thread != nil { routeButton.transition(motion.appear) }
                 if studio.thread != nil && studio.routeProvider == nil { Text("Provider removed. Start a new conversation to use another provider.").font(.footnote).foregroundStyle(Ink.accent).transition(motion.appear) }
+                if let file = studio.uploadDraft {
+                    HStack { Label(file.name,systemImage:"doc"); Spacer(); Button { studio.uploadDraft=nil } label: { Image(systemName:"xmark.circle.fill").frame(width:44,height:44) }.accessibilityLabel("Remove original file") }.font(.caption).padding(.horizontal)
+                }
                 if studio.imageDraft != nil {
                     HStack { Label("Image attached",systemImage:"photo"); Spacer(); Button { withAnimation(motion.feedback) { studio.imageDraft = nil } } label: { Image(systemName:"xmark.circle.fill").frame(width:44,height:44) }.accessibilityLabel("Remove image") }.font(.caption).padding(.horizontal).transition(motion.appear)
                 }
@@ -159,7 +162,7 @@ struct MessageRow: View, Equatable {
     @AppMotion private var motion
     var body: some View {
         if entry.role == .user {
-            HStack { Spacer(minLength:20); VStack(alignment:.leading,spacing:7) { if entry.imageID != nil { Label("Attached image",systemImage:"photo").font(.caption).foregroundStyle(Ink.accent) }; Text(verbatim:entry.text).font(.body).textSelection(.enabled) }.padding(14).background(Ink.raised, in: RoundedRectangle(cornerRadius: 19)) }
+            HStack { Spacer(minLength:20); VStack(alignment:.leading,spacing:7) { if let file = entry.upload { Label(file.name,systemImage:"doc").font(.caption) }; if entry.imageID != nil { Label("Attached image",systemImage:"photo").font(.caption).foregroundStyle(Ink.accent) }; Text(verbatim:entry.text).font(.body).textSelection(.enabled) }.padding(14).background(Ink.raised, in: RoundedRectangle(cornerRadius: 19)) }
         } else {
             VStack(alignment:.leading,spacing:9) {
                 HStack(spacing:8) { Seal(size:23); Text(model).font(.caption.weight(.semibold)).foregroundStyle(Ink.muted).lineLimit(2) }.accessibilityElement(children:.combine).accessibilityLabel("Assistant, \(model)")
@@ -181,7 +184,7 @@ struct RouteSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let t = studio.thread, t.sharedText == nil {
+                if let t = studio.thread, t.sharedText == nil || t.isRevision == true {
                     ScrollView { VStack(alignment:.leading,spacing:18) {
                         Kicker("Pinned to this thread")
                         VStack(alignment: .leading, spacing: 4) {

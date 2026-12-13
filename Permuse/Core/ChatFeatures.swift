@@ -12,7 +12,11 @@ struct TokenUsage: Codable, Equatable, Sendable {
     let prompt_tokens: Int?
     let completion_tokens: Int?
     let total_tokens: Int?
-    var total: Int? { total_tokens ?? prompt_tokens.flatMap { prompt in completion_tokens.map { prompt + $0 } } }
+    var total: Int? {
+        if let total_tokens { return total_tokens >= 0 ? total_tokens : nil }
+        guard let prompt_tokens, let completion_tokens, prompt_tokens >= 0, completion_tokens >= 0 else {return nil}
+        let sum = prompt_tokens.addingReportingOverflow(completion_tokens); return sum.overflow ? nil : sum.partialValue
+    }
 }
 
 struct ReplyInfo: Decodable, Sendable {
@@ -36,7 +40,7 @@ extension ChatThread {
         for entry in messages {
             result += "## " + (entry.role == .user ? "You" : (entry.model ?? route.model)) + "\n\n"
             if entry.imageID != nil { result += "[Attached image]\n\n" }
-            result += entry.text
+            if let file=entry.upload {result += "[Attached file: " + file.name + "]\n\n"}; result += entry.text
             if let note = entry.note { result += "\n\n> " + note }
             result += "\n\n"
         }

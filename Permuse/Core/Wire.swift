@@ -7,11 +7,15 @@ public enum ReasoningEffort: String, CaseIterable, Codable, Sendable {
 }
 
 public enum Role: String, Codable, Sendable { case user, assistant, system }
+public struct UploadContent: Codable, Equatable, Sendable {
+    public var name: String; public var mime: String; public var data: Data
+}
 public struct Turn: Codable, Equatable, Sendable {
     public let role: Role
     public let content: String
+    public var file: UploadContent?
     public var image: Data?
-    public init(role: Role, content: String, image: Data? = nil) { self.role = role; self.content = content; self.image = image }
+    public init(role: Role, content: String, image: Data? = nil, file: UploadContent? = nil) { self.file = file; self.role = role; self.content = content; self.image = image }
 }
 public enum Delta: Equatable { case piece(String, finished: Bool), end }
 public enum Wire {
@@ -59,10 +63,12 @@ public enum Wire {
         enum Keys: CodingKey { case role, content }
         func encode(to encoder: Encoder) throws {
             var c = encoder.container(keyedBy: Keys.self); try c.encode(turn.role, forKey: .role)
-            if let image = turn.image {
-                struct Part: Encodable { let type: String; var text: String?; var image_url: [String:String]? }
-                try c.encode([Part(type:"text",text:turn.content),Part(type:"image_url",image_url:["url":"data:image/jpeg;base64," + image.base64EncodedString()])], forKey:.content)
-            } else { try c.encode(turn.content,forKey:.content) }
+            guard turn.image != nil || turn.file != nil else { try c.encode(turn.content,forKey:.content); return }
+            struct Part: Encodable { let type: String; var text: String?; var image_url: [String:String]?; var file: [String:String]? }
+            var parts = [Part(type:"text",text:turn.content)]
+            if let image = turn.image { parts.append(Part(type:"image_url",image_url:["url":"data:image/jpeg;base64," + image.base64EncodedString()])) }
+            if let f = turn.file { parts.append(Part(type:"file",file:["filename":f.name,"file_data":"data:" + f.mime + ";base64," + f.data.base64EncodedString()])) }
+            try c.encode(parts,forKey:.content)
         }
     }
     private static func authorize(_ request: inout URLRequest, _ key: String) {

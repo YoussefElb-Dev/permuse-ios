@@ -14,6 +14,31 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 - Streaming OpenAI-compatible `/chat/completions`, cancellation, bounded responses, partial reply recovery, and no automatic retry.
 - Conversation routes pinned to the provider UUID and model selected when the thread begins.
 
+## New in 1.3
+
+Long-press a question to **Edit and resend**, then swipe between versions under **+ → Compare prompt versions**. Use the conversation map to return to another branch. Save whole messages from their menus, or bookmark just one code block.
+
+**Projects and files** groups chats, instructions and source files. Start a project chat and select the pages or sections to include. **Search all chats** jumps to a matching message. **Prompt templates** support named fields like [language]. **Create handoff brief** asks the current provider for an editable summary to use in a fresh chat.
+
+**Privacy and shortcuts** offers device authentication. A **temporary chat** keeps its transcript and attachments in memory. Closing it discards them locally; the selected provider has its own retention policy. In Shortcuts, pass selected or dictated text and an optional preset to **Prepare Permuse Draft**. You can assign that shortcut to the Action Button on supported iPhones.
+
+**Usage and spending** groups reported token usage by provider and model and estimates cost using your input and output prices per million tokens. Missing counts and unknown costs are marked. The monthly budget alert is local to the app.
+
+### File compatibility
+
+Use the Files picker under **+ → Projects and files**, or share a file to Permuse and import it from the shared inbox. Permuse keeps the original locally. It accepts individual regular files up to **32 MB**, including unknown extensions.
+
+| Input | Options |
+| --- | --- |
+| PDF | Select page text with citations back to the local PDF, or attach a scanned page as an image to a vision model. |
+| Text, code, CSV, JSON, HTML, RTF | Review extracted text and include it in the draft. |
+| DOCX, PPTX, XLSX, OpenDocument, EPUB | Select document text, slides, sheets or sections; layout and embedded media remain in the original. |
+| Images | Attach a resized JPEG to a vision model. |
+| ZIP and other formats, including binary, audio and video | Retain and share the original, preview where supported by iOS, or attach it to a compatible provider. Generic ZIPs show a listing of names. |
+| Webpage | Open **Bring a webpage into chat**, read an HTTPS URL, and choose paragraphs for the draft. The original link is retained. Signed-in, redirected or JavaScript-only pages may need text shared from Safari. |
+
+To send original bytes, enable **Accept original file attachments** for a provider that supports file parts in chat completions. A model can only interpret the formats it supports. Text extraction is bounded to 240 KB per file and 150 PDF pages; a single draft supports 100 KB of text. Directories are not imported.
+
 ## New in 1.2
 
 - Long-press a message and choose **Branch from here** to continue from that point on another model. Both conversations remain in the library.
@@ -39,7 +64,7 @@ bash scripts/package.sh   # creates the unsigned arm64 iPhoneOS IPA and source Z
 
 For a local build from the source ZIP rather than Git, run the first three commands and open `Permuse.xcodeproj` in Xcode. The source packaging/verification step requires a Git checkout of the exact revision. Tool versions and source are pinned; a fresh Xcode archive is not promised to be byte-for-byte identical to the published IPA.
 
-The [private release](https://github.com/YoussefElb-Dev/permuse-ios/releases) contains **Permuse-1.0.0-unsigned.ipa**, **Permuse-1.0.0-source.zip**, `SHA256SUMS`, and `BUILD.txt`. The release notes identify the exact green run and distinguish simulator work from device installation and live provider calls. See [the release checklist](STATUS.md), [design references](DESIGN-REFERENCES.md), and [sideloading instructions](SIDeloading.md).
+See [private releases](https://github.com/YoussefElb-Dev/permuse-ios/releases) for the unsigned IPA, matching source, checksums and build record. Follow the [sideloading guide](SIDeloading.md) to sign the app and share extension.
 
 ## Configure a provider
 

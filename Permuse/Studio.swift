@@ -19,6 +19,8 @@ import UIKit
     func temporary() -> Studio { Studio(disk:disk,vault:vault,client:client,temporary:library) }
     @Published var draft = ""
     @Published var imageDraft: Data?
+    @Published var uploadDraft: UploadContent?
+    private var uploadDrafts: [String:UploadContent] = [:]
     @Published var sharedDrafts: [URL] = []
     private var imageDrafts: [String:Data] = [:]
     private var pendingInstructions: String?
@@ -37,6 +39,7 @@ import UIKit
         do { library = try disk.read(); locked = false } catch { library = Library(); locked = true }; draft = thread?.sharedText ?? ""
     }
     func reload() {
+        guard !ephemeral else {return}
         do { library = try disk.read(); locked = false; refreshStale() }
         catch { notice = "Library unavailable. Unlock the device and reopen Permuse. Your saved file has not been overwritten." }
     }
@@ -67,7 +70,7 @@ import UIKit
         guard !locked else { return }
         for p in library.providers where !checkedThisSession.contains(p.id) && (p.checked ?? .distantPast).timeIntervalSinceNow < -86400 { refresh(p.id) }
     }
-    func saveProvider(existing: UUID?, name raw: String, base: String, key: String?, manual: String, stream: Bool, requestUsage: Bool = false) throws -> UUID {
+    func saveProvider(existing: UUID?, name raw: String, base: String, key: String?, manual: String, stream: Bool, requestUsage: Bool = false, fileParts: Bool = false) throws -> UUID {
         guard !locked else { throw LocalFailure("The local library is unavailable.") }
         let name = raw.trimmingCharacters(in:.whitespacesAndNewlines), url = try Endpoint.base(base)
         guard !name.isEmpty, name.count <= 80 else { throw LocalFailure("Give this provider a name of up to 80 characters.") }
@@ -77,7 +80,7 @@ import UIKit
         var part = provider(existing) ?? Provider(name:name,base:url.absoluteString)
         guard part.base == url.absoluteString else { throw LocalFailure("Add a new provider to change the destination URL.") }
         if let key { try vault.set(key.trimmingCharacters(in:.whitespaces),for:part.id) }
-        part.name = name; part.stream = stream; part.requestUsage = requestUsage; if !model.isEmpty { part.useManual(model) }
+        part.name = name; part.stream = stream; part.requestUsage = requestUsage; part.fileParts = fileParts; if !model.isEmpty { part.useManual(model) }
         if let i = library.providers.firstIndex(where: { $0.id == part.id }) { library.providers[i] = part } else { library.providers.append(part) }
         if library.chosen == nil { library.chosen = part.id }; persist(); refresh(part.id); return part.id
     }
@@ -89,7 +92,7 @@ import UIKit
         guard let i = library.providers.firstIndex(where: { $0.id == id }) else { return }
         let value = try validModel(raw)
         if manual { library.providers[i].useManual(value) } else { guard library.providers[i].models.contains(value) else { return }; library.providers[i].selected = value }
-        if let ti = library.threads.firstIndex(where: { $0.id == library.lastThread && $0.sharedText != nil && $0.messages.isEmpty }) {
+        if let ti = library.threads.firstIndex(where: { $0.id == library.lastThread && $0.isRevision != true && $0.sharedText != nil && $0.messages.isEmpty }) {
             library.threads[ti].route = ChatRoute(providerID:id,providerName:library.providers[i].name,model:value)
         }
         library.chosen = id; persist()
@@ -116,7 +119,7 @@ import UIKit
     }
     private var draftKey: String { library.lastThread?.uuidString ?? "new" }
     func open(_ id: UUID?) {
-        rememberSharedText(); drafts[draftKey] = draft; imageDrafts[draftKey] = imageDraft; library.lastThread = id; imageDraft = imageDrafts[draftKey]; draft = drafts[draftKey] ?? thread?.sharedText ?? ""; tab = .chat; persist()
+        rememberSharedText(); drafts[draftKey] = draft; imageDrafts[draftKey] = imageDraft; uploadDrafts[draftKey] = uploadDraft; library.lastThread = id; uploadDraft = uploadDrafts[draftKey]; imageDraft = imageDrafts[draftKey]; draft = drafts[draftKey] ?? thread?.sharedText ?? ""; tab = .chat; persist()
     }
     func newChat() { open(nil) }
     func togglePin(_ id: UUID) {
@@ -131,9 +134,10 @@ import UIKit
     }
     func deleteThread(_ id: UUID) {
         if working == id { stop() }; library.workbench?.clips.removeAll { $0.thread == id }; library.threads.removeAll { $0.id == id }; drafts[id.uuidString] = nil
-        if library.lastThread == id { library.lastThread = nil; draft = drafts["new"] ?? ""; imageDraft = imageDrafts["new"] }; persist(); disk.pruneImages(for:library)
+        if library.lastThread == id { library.lastThread = nil; draft = drafts["new"] ?? ""; imageDraft = imageDrafts["new"]; uploadDraft = uploadDrafts["new"] }; persist(); if !ephemeral { disk.pruneImages(for:library) }
     }
     func deleteSource(_ source:SourceFile) {
+        guard !ephemeral, !locked else {return}
         updateBench { $0.files.removeAll { $0.id == source.id } }
         if !bench.files.contains(where:{$0.id == source.id}) {try? FileManager.default.removeItem(at:SourceImport.location(source,folder:disk.folder).deletingLastPathComponent())}
     }
@@ -144,14 +148,14 @@ import UIKit
     func editPrompt(_ entry: Entry) {
         guard let t = thread, let i = t.messages.firstIndex(where:{$0.id == entry.id}), entry.role == .user else { return }
         var fork = ChatThread(reasoningEffort:t.reasoningEffort,instructions:t.instructions,project:t.project,forkEntry:entry.id,parent:t.id,route:t.route)
-        fork.messages = Array(t.messages.prefix(i)); fork.title = "Revision · " + t.title; library.threads.insert(fork,at:0); open(fork.id); draft = entry.text
-        if let id = entry.imageID { imageDraft = try? disk.image(id) }; persist()
+        fork.isRevision = true; fork.sharedText = entry.text; fork.messages = Array(t.messages.prefix(i)); fork.title = "Revision · " + t.title; library.threads.insert(fork,at:0); open(fork.id); draft = entry.text
+        if let id = entry.imageID { imageDraft = ephemeral ? volatileImages[id] : try? disk.image(id) }; if let ref=entry.upload { uploadDraft=try? disk.upload(ref) }; persist()
     }
     func bookmark(_ e: Entry, text: String) {
         guard let t = thread else { return }; updateBench { b in if !b.clips.contains(where:{$0.thread == t.id && $0.entry == e.id && $0.text == text}) { b.clips.append(.init(thread:t.id,entry:e.id,text:text)) } }
     }
     func takeShortcut() {
-        guard !locked, let data = try? Data(contentsOf:ShortcutDraft.url),let item = try? JSONDecoder().decode(ShortcutDraft.self,from:data) else {return}
+        guard !ephemeral, !locked, let data = try? Data(contentsOf:ShortcutDraft.url),let item = try? JSONDecoder().decode(ShortcutDraft.self,from:data) else {return}
         if let name=item.preset,let preset=library.presets?.first(where:{$0.name.localizedCaseInsensitiveCompare(name) == .orderedSame}) { applyPreset(preset) } else { newChat() }
         if routeModel != nil { startBrief(item.text); if let i=library.threads.firstIndex(where:{$0.id==library.lastThread}) {library.threads[i].title="Shortcut draft";library.threads[i].instructions=pendingInstructions;library.threads[i].reasoningEffort=pendingEffort;persist()} } else {draft=item.text};try? FileManager.default.removeItem(at:ShortcutDraft.url)
     }
@@ -178,9 +182,9 @@ import UIKit
         do { try useModel(preset.route.model,provider:preset.route.providerID,manual:true) } catch { notice = error.localizedDescription; return }
         newChat(); pendingEffort = preset.effort; pendingInstructions = preset.instructions
     }
-    func checkInbox() { sharedDrafts = SharedInbox.pending() }
+    func checkInbox() { guard !ephemeral else {return}; sharedDrafts = SharedInbox.pending() }
     func importDraft(_ url: URL) {
-        guard !locked, sharedDrafts.contains(url) else { return }
+        guard !ephemeral, !locked, sharedDrafts.contains(url) else { return }
         do {
             let shared = try String(contentsOf:url,encoding:.utf8)
             // An imported draft is its own conversation; never overwrite a typed draft.
@@ -196,26 +200,31 @@ import UIKit
         let key: String, base: URL
         do { key = try vault.get(p.id); base = try Endpoint.base(p.base) } catch { notice = safe(error); return }
         let effort = reasoningEffort // Snapshot this turn before changing the active draft or starting async work.
-        var attachID: UUID?
+        var attachID: UUID?; var uploadRef: StoredUpload?
         var context = [Turn]()
         do {
             if let instructions = thread?.instructions ?? (thread == nil ? pendingInstructions : nil), !instructions.isEmpty { context.append(Turn(role:.system,content:instructions)) }
+            guard uploadDraft == nil && !(thread?.messages.contains { $0.upload != nil } ?? false) || (p.fileParts == true && !ephemeral) else { throw LocalFailure("This conversation includes an original file. Enable file attachments on a compatible provider, or use extracted text in a new chat.") }
+            var fileBytes = uploadDraft?.data.count ?? 0
+            guard fileBytes <= 32_000_000 else { throw LocalFailure("The original file exceeds 32 MB.") }
             var bytes = imageDraft?.count ?? 0
             for e in thread?.messages ?? [] where e.state == .complete {
                 let image = try e.imageID.flatMap { ephemeral ? volatileImages[$0] : try disk.image($0) }; bytes += image?.count ?? 0
                 guard bytes < 12_000_000 else { throw LocalFailure("This chat has too many images to send. Start a new chat or branch from an earlier message.") }
-                context.append(Turn(role:e.role,content:e.text,image:image))
+                let file = try e.upload.map { try disk.upload($0) }; fileBytes += file?.data.count ?? 0
+                guard fileBytes <= 32_000_000 else {throw LocalFailure("The files in this conversation exceed 32 MB. Start a new chat or send selected excerpts.")}
+                context.append(Turn(role:e.role,content:e.text,image:image,file:file))
             }
-            context.append(Turn(role:.user,content:question,image:imageDraft)); if let data = imageDraft { if ephemeral { let id = UUID(); volatileImages[id] = data; attachID = id } else { attachID = try disk.storeImage(data) } }
+            context.append(Turn(role:.user,content:question,image:imageDraft,file:uploadDraft)); if let file=uploadDraft { uploadRef = try disk.storeUpload(file) }; if let data = imageDraft { if ephemeral { let id = UUID(); volatileImages[id] = data; attachID = id } else { attachID = try disk.storeImage(data) } }
         } catch { notice = error.localizedDescription; return }
         if thread == nil {
             var t = ChatThread(reasoningEffort:effort,route:.init(providerID:p.id,providerName:p.name,model:model)); t.title = String(question.split(whereSeparator: { $0.isWhitespace }).joined(separator:" ").prefix(64))
-            t.instructions = pendingInstructions; pendingInstructions = nil; imageDrafts["new"] = nil; library.threads.insert(t,at:0); drafts["new"] = nil; library.lastThread = t.id
+            t.instructions = pendingInstructions; pendingInstructions = nil; uploadDrafts["new"] = nil; imageDrafts["new"] = nil; library.threads.insert(t,at:0); drafts["new"] = nil; library.lastThread = t.id
             pendingEffort = nil
         }
         guard let ti = library.threads.firstIndex(where: { $0.id == library.lastThread }) else { return }
         draft = ""; drafts[draftKey] = nil; let id = library.threads[ti].id
-        library.threads[ti].sharedText = nil; library.threads[ti].messages.append(Entry(role:.user,text:question,imageID:attachID)); imageDraft = nil; imageDrafts[draftKey] = nil; responseStart = Date()
+        library.threads[ti].sharedText = nil; library.threads[ti].messages.append(Entry(role:.user,text:question,imageID:attachID,upload:uploadRef)); uploadDraft=nil; uploadDrafts[draftKey]=nil; imageDraft = nil; imageDrafts[draftKey] = nil; responseStart = Date()
         library.threads[ti].messages.append(Entry(role:.assistant,text:"",state:.writing)); library.threads[ti].updated = Date()
         let token = UUID(); ticket = token; working = id; persist()
         response = Task { [weak self, client] in

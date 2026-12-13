@@ -54,6 +54,7 @@ struct ConversationTools: View {
             if !studio.sharedDrafts.isEmpty { Section("Shared inbox") { ForEach(Array(studio.sharedDrafts.enumerated()),id:\.element) { index,url in
                 Button("Open shared draft \(index + 1)") { studio.importDraft(url); dismiss() }
             } } }
+            SharedFileInboxView()
             WorkbenchLinks(close:{ dismiss() })
             Section("Compose") {
                 PhotosPicker(selection:$photo,matching:.images) { Label(importing ? "Preparing image…" : "Attach a screenshot or photo",systemImage:"photo") }.disabled(importing)
@@ -61,6 +62,7 @@ struct ConversationTools: View {
                 NavigationLink { presets } label: { Label("Model presets",systemImage:"slider.horizontal.3") }
             }
             if let t = studio.thread { Section("This conversation") {
+                NavigationLink("Compare prompt versions") { RevisionPages(current:t,threads:studio.library.threads.filter { $0.project == t.project }) { id in studio.open(id); dismiss() }.navigationTitle("Versions") }
                 NavigationLink { find(t) } label: { Label("Find in chat",systemImage:"magnifyingglass") }
                 Button { document = MarkdownDocument(text:t.markdown); exporting = true } label: { Label("Export Markdown",systemImage:"square.and.arrow.up") }
                 if let parent = t.parent,studio.library.threads.contains(where:{$0.id == parent}) { Button { studio.open(parent); dismiss() } label: { Label("Open original chat",systemImage:"arrow.triangle.branch") } }

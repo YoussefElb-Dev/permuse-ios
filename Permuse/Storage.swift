@@ -58,9 +58,15 @@ extension ShelfDisk {
         try data.write(to:folder.appendingPathComponent(id.uuidString + ".jpg"),options:[.atomic,.completeFileProtection]); return id
     }
     func image(_ id: UUID) throws -> Data { try Data(contentsOf:folder.appendingPathComponent(id.uuidString + ".jpg")) }
+    func uploadURL(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString + ".upload") }
+    func storeUpload(_ file:UploadContent) throws -> StoredUpload {
+        let ref = StoredUpload(id:UUID(),name:file.name,mime:file.mime)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.protectionKey:FileProtectionType.complete]); try file.data.write(to:uploadURL(ref.id),options:[.atomic,.completeFileProtection]); return ref
+    }
+    func upload(_ ref: StoredUpload) throws -> UploadContent { .init(name:ref.name,mime:ref.mime,data:try Data(contentsOf:uploadURL(ref.id),options:.mappedIfSafe)) }
     func pruneImages(for library: Library) {
-        let keep = Set(library.threads.flatMap { $0.messages.compactMap(\.imageID) })
-        for url in (try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil)) ?? [] where url.pathExtension == "jpg" {
+        let keep = Set(library.threads.flatMap { $0.messages.compactMap(\.imageID) + $0.messages.compactMap { $0.upload?.id } })
+        for url in (try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil)) ?? [] where ["jpg","upload"].contains(url.pathExtension) {
             if let id = UUID(uuidString:url.deletingPathExtension().lastPathComponent), !keep.contains(id) { try? FileManager.default.removeItem(at:url) }
         }
     }

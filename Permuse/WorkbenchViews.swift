@@ -57,7 +57,7 @@ struct ArchiveSearch: View {
         else {
             Section { TextField("Provider name",text:$provider); Toggle("Updated in the last 30 days",isOn:$recent); Toggle("With attachments",isOn:$filesOnly) }
             if !term.isEmpty { ForEach(studio.library.threads.filter{t in (provider.isEmpty || t.route.providerName.localizedCaseInsensitiveContains(provider)) && (!recent || t.updated.timeIntervalSinceNow > -2592000)}) { t in
-                ForEach(t.messages.filter{$0.text.localizedCaseInsensitiveContains(term) && (!filesOnly || $0.imageID != nil || $0.text.contains("[Source:"))}) { e in Button {go(t.id,e.id)} label:{VStack(alignment:.leading){Text(t.title).font(.caption);Text(verbatim:e.text).lineLimit(3)}} }
+                ForEach(t.messages.filter{$0.text.localizedCaseInsensitiveContains(term) && (!filesOnly || $0.imageID != nil || $0.upload != nil || $0.text.contains("[Source:"))}) { e in Button {go(t.id,e.id)} label:{VStack(alignment:.leading){Text(t.title).font(.caption);Text(verbatim:e.text).lineLimit(3)}} }
             } }
         }
     }.searchable(text:$term,prompt:saved ? "Search bookmarks" : "Search message text").navigationTitle(saved ? "Bookmarks" : "Search all chats") }

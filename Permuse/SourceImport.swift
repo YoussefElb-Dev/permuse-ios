@@ -3,7 +3,6 @@ import UIKit
 import UniformTypeIdentifiers
 import PDFKit
 import ZIPFoundation
-import Vision
 
 struct XMLWords: Sendable {
     final class Reader: NSObject, XMLParserDelegate {
@@ -39,7 +38,7 @@ enum SourceImport {
                 if ext=="epub" {add(plainHTML(String(decoding:d,as:UTF8.self)))} else {let r=XMLWords.Reader();r.shared=strings;let parser=XMLParser(data:d);parser.delegate=r;parser.shouldResolveExternalEntities=false;_ = parser.parse();add(r.text)}
             };if chunks.isEmpty{add(names.prefix(300).joined(separator:"\n"));f.detail="Archive listing only; file contents are not included."}else{f.kind="Document";f.detail="Extracted text, cells or slides. Layout and embedded media remain in the original."}
         }else if ext=="rtf",let rich=try? NSAttributedString(data:data,options:[.documentType:NSAttributedString.DocumentType.rtf],documentAttributes:nil){add(rich.string);f.kind="Text"}
-        else {var value=String(data:data.prefix(1_000_000),encoding:.utf8);if data.starts(with:[0xff,0xfe]) || data.starts(with:[0xfe,0xff]){value=String(data:data.prefix(1_000_000),encoding:.utf16)};if let v=value,!v.isEmpty,!v.unicodeScalars.prefix(5000).contains(where:{$0.value<32 && ![9,10,13].contains($0.value)}){add(["html","htm"].contains(ext) ? plainHTML(v):v);f.kind="Text"}}
+        else {var value=String(data:data,encoding:.utf8);if data.starts(with:[0xff,0xfe]) || data.starts(with:[0xfe,0xff]){value=String(data:data,encoding:.utf16)};if let v=value,!v.isEmpty,!v.unicodeScalars.prefix(5000).contains(where:{$0.value<32 && ![9,10,13].contains($0.value)}){add(["html","htm"].contains(ext) ? plainHTML(v):v);f.kind="Text"}}
         if f.kind=="Text"{f.detail="Extracted text. Up to 240 KB is indexed."};f.pages=chunks;let dest=location(f,folder:folder);var dir=dest.deletingLastPathComponent();try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.protectionKey:FileProtectionType.complete]);var vals=URLResourceValues();vals.isExcludedFromBackup=true;try dir.setResourceValues(vals);try data.write(to:dest,options:[.atomic,.completeFileProtection]);return f
     }
     static func plainHTML(_ s:String)->String {

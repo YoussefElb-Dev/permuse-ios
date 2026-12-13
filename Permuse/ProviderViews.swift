@@ -37,21 +37,22 @@ struct ProviderEditor: View {
     @State private var base:String
     @State private var key = ""
     @State private var model = ""
+    @State private var fileParts: Bool
     @State private var usage:Bool
     @State private var stream:Bool
     @State private var replace = false
     @State private var error: String?
     init(existing:Provider?,nim:Bool) {
-        self.existing = existing; _usage = State(initialValue:existing?.requestUsage ?? false); _name = State(initialValue:existing?.name ?? (nim ? "NVIDIA NIM" : "")); _base = State(initialValue:existing?.base ?? (nim ? Endpoint.nvidia : "")); _stream = State(initialValue:existing?.stream ?? true)
+        self.existing = existing; _fileParts = State(initialValue:existing?.fileParts ?? false); _usage = State(initialValue:existing?.requestUsage ?? false); _name = State(initialValue:existing?.name ?? (nim ? "NVIDIA NIM" : "")); _base = State(initialValue:existing?.base ?? (nim ? Endpoint.nvidia : "")); _stream = State(initialValue:existing?.stream ?? true)
     }
     private func save() {
-        do { _ = try studio.saveProvider(existing:existing?.id,name:name,base:base,key:existing == nil || replace ? key : nil,manual:model,stream:stream,requestUsage:usage); key = ""; dismiss() } catch { self.error = error.localizedDescription }
+        do { _ = try studio.saveProvider(existing:existing?.id,name:name,base:base,key:existing == nil || replace ? key : nil,manual:model,stream:stream,requestUsage:usage,fileParts:fileParts); key = ""; dismiss() } catch { self.error = error.localizedDescription }
     }
     var body: some View {
         NavigationStack { Form {
             Section { TextField("Display name",text:$name).accessibilityIdentifier("name"); if existing == nil { TextField("https://api.example.com/v1",text:$base).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityLabel("Base URL").accessibilityIdentifier("base") } else { Text(base).textSelection(.enabled).font(.system(.footnote,design:.monospaced)) } } header:{ Text("Destination") } footer:{ Text(existing == nil ? "Use the provider’s HTTPS API root, with its version path. Do not add /models or /chat/completions." : "The destination is fixed to protect your key and old conversations. Add a new provider for a different URL.") }
             Section { if existing != nil { Toggle("Change stored key",isOn:$replace) }; if existing == nil || replace { SecureField("Bearer key (optional)",text:$key).textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive().accessibilityIdentifier("apiKey") } } header:{ Text("Credential") } footer:{ Text(existing != nil && replace ? "Leave blank to remove the existing key. Changes apply on Save." : "Stored in this iPhone’s Keychain, not included in the library or synced. Leave blank for a keyless endpoint.") }
-            Section { TextField("Exact model ID (optional)",text:$model).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("manualOnSave"); Toggle("Stream responses",isOn:$stream); if stream { Toggle("Request token counts",isOn:$usage) } } header:{ Text("Compatibility") } footer:{ Text("Saving starts model discovery. If listing is unavailable, enter the provider’s exact chat model ID. Turn off streaming for JSON-only endpoints.") }
+            Section { TextField("Exact model ID (optional)",text:$model).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("manualOnSave"); Toggle("Accept original file attachments",isOn:$fileParts); Toggle("Stream responses",isOn:$stream); if stream { Toggle("Request token counts",isOn:$usage) } } header:{ Text("Compatibility") } footer:{ Text("Saving starts model discovery. If listing is unavailable, enter the provider’s exact chat model ID. Enable original files only if your provider supports file parts in chat completions.") }
         }.scrollContentBackground(.hidden).background(Ink.canvas).navigationTitle(existing == nil ? "New provider" : "Edit provider").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cancel") { key = ""; dismiss() } }; ToolbarItem(placement:.confirmationAction) { Button("Save",action:save).disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || base.isEmpty).accessibilityIdentifier("saveProvider") } }
             .alert("Check provider settings",isPresented:Binding(get:{error != nil},set:{if !$0 {error = nil}})) { Button("OK") { error = nil } } message:{ Text(error ?? "") }

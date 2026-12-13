@@ -3,7 +3,7 @@ import Foundation
 struct Provider: Identifiable, Codable, Equatable {
     var id = UUID(); var name: String; let base: String
     var discovered: [String] = [], manual: [String] = []; var selected: String?
-    var checked: Date?; var stream = true; var requestUsage: Bool?
+    var checked: Date?; var stream = true; var requestUsage: Bool?; var fileParts: Bool?
     var models: [String] { Array(Set(discovered + manual)).sorted() }
     var host: String { URL(string: base)?.host ?? base }
     mutating func useManual(_ raw: String) {
@@ -17,15 +17,16 @@ struct Provider: Identifiable, Codable, Equatable {
 }
 struct ChatRoute: Codable, Equatable { let providerID: UUID; let providerName: String; let model: String }
 enum EntryState: String, Codable { case complete, writing, stopped, failed }
+struct StoredUpload: Codable, Equatable { let id: UUID; let name: String; let mime: String }
 struct Entry: Identifiable, Codable, Equatable {
     var id = UUID(); let role: Role; var text: String; var state: EntryState = .complete; var note: String?
-    var imageID: UUID?; var model: String?; var usage: TokenUsage?; var elapsed: Double?
+    var imageID: UUID?; var model: String?; var usage: TokenUsage?; var elapsed: Double?; var upload: StoredUpload?
 }
 struct ChatThread: Identifiable, Codable, Equatable {
     var pinned: Bool? = nil // Older libraries omit this key.
     var reasoningEffort: ReasoningEffort? = nil // Missing in older libraries; nil is the provider default.
     var instructions: String? = nil
-    var project: UUID?; var forkEntry: UUID?; var parent: UUID? = nil; var sharedText: String? = nil
+    var isRevision: Bool?; var project: UUID?; var forkEntry: UUID?; var parent: UUID? = nil; var sharedText: String? = nil
     var id = UUID(); var route: ChatRoute; var title = "New conversation"; var updated = Date(); var messages: [Entry] = []
     var context: [Turn] { messages.compactMap { entry in
         guard entry.state == .complete, !entry.text.isEmpty else { return nil }; return Turn(role:entry.role, content:entry.text)

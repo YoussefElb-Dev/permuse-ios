@@ -43,7 +43,7 @@ struct AnswerView: View {
             ForEach(citations,id:\.label) { hit in
                 Button(hit.label) {citationPage=hit.page;citation=hit.file}.font(.caption).buttonStyle(.bordered)
             }
-        }.sheet(item:$citation) {file in NavigationStack {SourceReader(source:file,close:{citation=nil},initialPage:citationPage).environmentObject(studio).toolbar{Button("Done"){citation=nil}}}}
+        }.sheet(item:$citation) {file in NavigationStack {SourceReader(source:file,close:{citation=nil},initialPage:citationPage,openOriginal:true).environmentObject(studio).toolbar{Button("Done"){citation=nil}}}}
         .frame(maxWidth:.infinity,alignment:.leading).animation(motion.selection,value:blocks.count)
     }
 }
