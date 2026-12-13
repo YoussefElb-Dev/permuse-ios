@@ -49,18 +49,19 @@ private struct Workspace: View {
                 }
                 VStack(spacing: 0) {
                     switch studio.tab {
-                    case .chat: NavigationStack { ChatView { setDrawer(true) } }
+                    case .chat: ChatView { setDrawer(true) }
                     case .library: NavigationStack { HistoryView() }
                     case .providers: ProvidersView()
                     }
-                    dock.fixedSize(horizontal: false, vertical: true)
+                    if studio.tab != .chat { dock.fixedSize(horizontal: false, vertical: true) }
                 }
                 .background(Ink.canvas)
                 .overlay { if sidebar { Color.black.opacity(0.16).contentShape(Rectangle()).onTapGesture { setDrawer(false) } } }
                 .accessibilityHidden(sidebar)
                 .offset(x: sidebar ? width : 0)
             }.frame(maxWidth: .infinity, alignment: .leading).background(Ink.surface).clipped()
-        }.sensoryFeedback(.selection, trigger: studio.tab)
+        }.background { Ink.canvas.ignoresSafeArea() }
+        .sensoryFeedback(.selection, trigger: studio.tab)
     }
     private func setDrawer(_ value: Bool) {
         withAnimation(reduced ? nil : .easeOut(duration: 0.22)) { sidebar = value }

@@ -5,7 +5,13 @@ final class PermuseUITests: XCTestCase {
         let app = XCUIApplication(); app.launchArguments = ["-PermuseUITest"]; app.launch(); return app
     }
     func testEmptyWorkspaceOffersProviderConnection() {
-        let app = app(); XCTAssertTrue(app.buttons["connectProvider"].waitForExistence(timeout:5)); XCTAssertTrue(app.buttons["tab-Providers"].exists)
+        let app = app(); XCTAssertTrue(app.buttons["connectProvider"].waitForExistence(timeout:5))
+        let field = app.descendants(matching: .any).matching(identifier: "composer").firstMatch
+        let screen = app.windows.firstMatch.frame
+        XCTAssertTrue(screen.contains(field.frame)); XCTAssertTrue(field.isHittable)
+        XCTAssertLessThan(screen.maxY - app.buttons["send"].frame.maxY, 55)
+        XCTAssertFalse(app.buttons["tab-Providers"].exists)
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); capture.name = "Permuse welcome"; capture.lifetime = .keepAlways; add(capture)
     }
     func testSidebarCanOpenLibraryAndReturnToChat() {
         let app = app(); app.buttons["sidebar"].tap()
@@ -40,7 +46,7 @@ final class PermuseUITests: XCTestCase {
         XCTAssertTrue(result.waitForExistence(timeout: 15))
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Permuse fixture conversation"; shot.lifetime = .keepAlways; add(shot)
         app.terminate(); app.launchArguments = ["-PermuseUITest", "-KeepLibrary"]; app.launch()
-        app.buttons["tab-Library"].tap()
+        app.buttons["sidebar"].tap(); app.buttons["drawer-library"].tap()
         let row = app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@", "thread-")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 8)); row.tap()
         XCTAssertTrue(result.waitForExistence(timeout: 8)); XCTAssertTrue(app.buttons["route"].label.contains("atelier/longform"))

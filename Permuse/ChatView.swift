@@ -12,19 +12,16 @@ struct ChatView: View {
     @State private var pulse = 0
     var body: some View {
         VStack(spacing:0) {
-            if let thread = studio.thread { transcript(thread) } else { welcome }
-        }.canvas().safeAreaInset(edge:.bottom,spacing:0) { composer }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .top, spacing: 0) {
             HStack {
                 Button { composing = false; showDrawer() } label: { Image(systemName: "sidebar.left").frame(width: 44, height: 44).floating() }
                     .accessibilityLabel("Open sidebar").accessibilityIdentifier("sidebar")
                 Spacer()
                 Button { composing = false; studio.newChat(); follow = true } label: { Image(systemName: "square.and.pencil").frame(width: 44, height: 44).floating() }
                     .accessibilityLabel("New conversation").accessibilityIdentifier("newChat")
-            }.buttonStyle(Press()).foregroundStyle(Ink.paper).padding(.horizontal, 16).padding(.vertical, 4)
-        }
+            }.buttonStyle(Press()).foregroundStyle(Ink.paper).padding(.horizontal, 14)
+            if let thread = studio.thread { transcript(thread) } else { welcome }
+            composer
+        }.canvas()
         .sheet(isPresented:$routeSheet) { RouteSheet().environmentObject(studio).presentationDragIndicator(.visible) }
         .sensoryFeedback(.impact(weight:.light),trigger:pulse)
         .onChange(of:studio.library.lastThread) { _,_ in follow = true; atEnd = true }
