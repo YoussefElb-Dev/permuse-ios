@@ -39,7 +39,9 @@ struct ConversationTools: View {
     @Environment(\.dismiss) var dismiss
     @AppMotion private var motion
     let jump: (UUID) -> Void
-    @State private var search = "", name = "", instructions = ""
+    @State private var search = ""
+    @State private var name = ""
+    @State private var instructions = ""
     @State private var exporting = false
     @State private var document = MarkdownDocument(text:"")
     @State private var photo: PhotosPickerItem?

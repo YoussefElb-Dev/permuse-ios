@@ -26,7 +26,7 @@ struct ChatThread: Identifiable, Codable, Equatable {
     var reasoningEffort: ReasoningEffort? = nil // Missing in older libraries; nil is the provider default.
     var instructions: String? = nil
     var parent: UUID? = nil; var sharedText: String? = nil
-    var id = UUID(); let route: ChatRoute; var title = "New conversation"; var updated = Date(); var messages: [Entry] = []
+    var id = UUID(); var route: ChatRoute; var title = "New conversation"; var updated = Date(); var messages: [Entry] = []
     var context: [Turn] { messages.compactMap { entry in
         guard entry.state == .complete, !entry.text.isEmpty else { return nil }; return Turn(role:entry.role, content:entry.text)
     } }

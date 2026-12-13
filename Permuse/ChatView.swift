@@ -10,7 +10,8 @@ struct ChatView: View {
     @FocusState private var composing: Bool
     @State private var toolsSheet = false
     @State private var branching: Entry?
-    @State private var jumpTo: UUID?, highlighted: UUID?
+    @State private var jumpTo: UUID?
+    @State private var highlighted: UUID?
     @State private var routeSheet = false
     @State private var effortSheet = false
     @State private var follow = true
@@ -179,7 +180,7 @@ struct RouteSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let t = studio.thread {
+                if let t = studio.thread, t.sharedText == nil {
                     ScrollView { VStack(alignment:.leading,spacing:18) {
                         Kicker("Pinned to this thread")
                         VStack(alignment: .leading, spacing: 4) {

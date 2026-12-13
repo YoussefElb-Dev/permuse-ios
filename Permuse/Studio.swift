@@ -26,7 +26,7 @@ import UIKit
 
     init(disk: ShelfDisk = .standard(), vault: TokenVault = KeychainVault(), client: PortalServing = PortalClient()) {
         self.disk = disk; self.vault = vault; self.client = client
-        do { library = try disk.read(); locked = false } catch { library = Library(); locked = true }
+        do { library = try disk.read(); locked = false } catch { library = Library(); locked = true }; draft = thread?.sharedText ?? ""
     }
     func reload() {
         do { library = try disk.read(); locked = false; refreshStale() }
@@ -51,7 +51,10 @@ import UIKit
         guard !locked else { return }; do { try disk.save(library); lastWrite = Date() }
         catch { notice = "Could not save the library. Your changes are still in memory. Check device storage and unlock the phone before closing Permuse." }
     }
-    func checkpoint() { guard !locked else { return }; flushBuffer(); persist() }
+    func checkpoint() { guard !locked else { return }; rememberSharedText(); flushBuffer(); persist() }
+    private func rememberSharedText() {
+        if let i = library.threads.firstIndex(where: { $0.id == library.lastThread && $0.sharedText != nil }) { library.threads[i].sharedText = draft }
+    }
     func refreshStale() {
         guard !locked else { return }
         for p in library.providers where !checkedThisSession.contains(p.id) && (p.checked ?? .distantPast).timeIntervalSinceNow < -86400 { refresh(p.id) }
@@ -78,6 +81,9 @@ import UIKit
         guard let i = library.providers.firstIndex(where: { $0.id == id }) else { return }
         let value = try validModel(raw)
         if manual { library.providers[i].useManual(value) } else { guard library.providers[i].models.contains(value) else { return }; library.providers[i].selected = value }
+        if let ti = library.threads.firstIndex(where: { $0.id == library.lastThread && $0.sharedText != nil && $0.messages.isEmpty }) {
+            library.threads[ti].route = ChatRoute(providerID:id,providerName:library.providers[i].name,model:value)
+        }
         library.chosen = id; persist()
     }
     func refresh(_ id: UUID) {
@@ -102,7 +108,7 @@ import UIKit
     }
     private var draftKey: String { library.lastThread?.uuidString ?? "new" }
     func open(_ id: UUID?) {
-        drafts[draftKey] = draft; imageDrafts[draftKey] = imageDraft; library.lastThread = id; imageDraft = imageDrafts[draftKey]; draft = drafts[draftKey] ?? thread?.sharedText ?? ""; tab = .chat; persist()
+        rememberSharedText(); drafts[draftKey] = draft; imageDrafts[draftKey] = imageDraft; library.lastThread = id; imageDraft = imageDrafts[draftKey]; draft = drafts[draftKey] ?? thread?.sharedText ?? ""; tab = .chat; persist()
     }
     func newChat() { open(nil) }
     func togglePin(_ id: UUID) {

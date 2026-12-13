@@ -14,6 +14,16 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 - Streaming OpenAI-compatible `/chat/completions`, cancellation, bounded responses, partial reply recovery, and no automatic retry.
 - Conversation routes pinned to the provider UUID and model selected when the thread begins.
 
+## New in 1.2
+
+- Long-press a message and choose **Branch from here** to continue from that point on another model. Both conversations remain in the library.
+- Open **+ → Model presets** to save the current provider, model and effort with reusable instructions.
+- From Safari or Notes choose **Share → Permuse**. Save the draft, then open the shared inbox under **+**. Review the text and destination before sending. The app and extension require matching App Group provisioning.
+- Choose **+ → Attach a screenshot or photo** to send an image with a question to a vision-capable model. The app downsizes it locally and includes it in subsequent conversation context.
+- **+ → Find in chat** jumps to a message; **Export Markdown** writes the conversation to Files with code fences preserved. Images are represented by a label in the export.
+- Replies record elapsed time and the provider-reported model and token count when supplied. Enable **Request token counts** only on providers supporting streaming usage events.
+- The app opts into high refresh rates on supported phones, avoids re-rendering unchanged message rows while streaming, and uses system-driven animations that respect Reduce Motion. Actual frame rate depends on hardware and load.
+
 ## Build and verify (macOS)
 
 Use Xcode 16.4, including an iOS 18.5 simulator runtime. From the root of a Git checkout:
