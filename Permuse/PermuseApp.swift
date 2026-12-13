@@ -63,28 +63,37 @@ private struct Workspace: View {
                 }
                 .background(Ink.canvas)
                 .animation(motion.selection, value: studio.tab)
+                .accessibilityElement(children: .contain)
                 .accessibilityHidden(drawer != .closed)
                 .allowsHitTesting(drawer == .closed)
 
-                // These two layers keep their identity in both directions. The scrim also
-                // shields the page until the last closing frame, including when a row navigates.
+                // The scrim is paint only. Only the exposed strip may dismiss the drawer.
                 Color.black.opacity(0.42 * Double(drawerProgress)).ignoresSafeArea()
-                    .contentShape(Rectangle()).onTapGesture { if drawer == .open { setDrawer(false) } }
-                    .allowsHitTesting(drawer != .closed).accessibilityHidden(true)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                if drawer == .open {
+                    HStack(spacing: 0) {
+                        Spacer().frame(width: width)
+                        Color.clear.contentShape(Rectangle()).onTapGesture { setDrawer(false) }
+                    }.accessibilityHidden(true).transition(.identity)
+                }
+                // The transform stays mounted for the slide, but its surface, controls
+                // and hit shapes are all removed at rest on the closed side.
                 ZStack(alignment: .topLeading) {
                     if drawer != .closed {
                         WorkspaceDrawer(interactive: drawer == .open, close: { setDrawer(false) }, navigate: go)
+                            .frame(width: width).frame(maxHeight: .infinity)
+                            .background { Ink.surface.ignoresSafeArea(.container, edges: .vertical) }
+                            .accessibilityElement(children: .contain)
+                            .accessibilityAddTraits(.isModal)
+                            .accessibilityHidden(drawer != .open)
                             .transition(.identity)
                     }
                 }
-                .frame(width: width).frame(maxHeight: .infinity)
-                .background { Ink.surface.ignoresSafeArea(.container, edges: .vertical) }
-                .contentShape(Rectangle())
                 .offset(x: motion.panelX(drawerProgress, width: width, sign: 1))
                 .opacity(motion.panelAlpha(drawerProgress))
-                .allowsHitTesting(drawer == .open).accessibilityHidden(drawer != .open)
+                .allowsHitTesting(drawer == .open)
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .contentShape(Rectangle()).coordinateSpace(name: "workspace")
+                .coordinateSpace(name: "workspace")
                 .simultaneousGesture(drawerGesture(width: width, extent: geometry.size.width))
                 .onChange(of: touching) { _, down in
                     // onEnded is not called when UIKit cancels a recognizer.

@@ -14,28 +14,40 @@ final class PermuseUITests: XCTestCase {
         let field = app.descendants(matching: .any).matching(identifier: "composer").firstMatch
         field.tap(); field.typeText(question); app.buttons["send"].tap()
     }
+    private func waitForHit(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in element.exists && element.isHittable }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 3), .completed, file: file, line: line)
+    }
     func testDrawerPullCanCancelThenCloseAndReopenFromEdge() {
         let app = app(); app.buttons["sidebar"].tap()
         drag(app, from: 0.69, to: 0.61)
-        XCTAssertTrue(app.buttons["Close sidebar"].isHittable)
+        waitForHit(app.buttons["Close sidebar"])
         drag(app, from: 0.69, to: 0.15)
         XCTAssertTrue(app.buttons["sidebar"].waitForExistence(timeout: 3))
         drag(app, from: 0.035, to: 0.69)
         XCTAssertTrue(app.textFields["drawer-search"].waitForExistence(timeout: 3))
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.53)).tap()
-        XCTAssertTrue(app.buttons["sidebar"].isHittable)
+        waitForHit(app.buttons["sidebar"])
     }
     // The same test is recorded on the native simulator for the motion preview.
     func testMotionWalkthrough() {
         let app = app(["-MotionFixture"])
-        app.buttons["sidebar"].tap(); app.buttons["Pin chat"].firstMatch.tap()
+        app.buttons["sidebar"].tap()
+        let pin = app.buttons["Pin chat"].firstMatch
+        let target = pin.identifier
+        XCTAssertTrue(target.hasPrefix("drawer-pin-"))
+        pin.tap()
         XCTAssertTrue(app.staticTexts["Pinned"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["Unpin chat"].isHittable)
+        let undo = app.buttons[target]
+        waitForHit(undo)
+        XCTAssertEqual(undo.label, "Unpin chat")
         XCTAssertFalse(app.buttons["sidebar"].exists, "Pinning must not open the row behind the moving control")
         app.buttons["Close sidebar"].tap()
-        XCTAssertTrue(app.buttons["sidebar"].waitForExistence(timeout: 3))
+        waitForHit(app.buttons["sidebar"])
+        XCTAssertTrue(app.staticTexts["What’s on your mind?"].exists, "Pin must leave the active chat unchanged")
         app.buttons["sidebar"].tap()
-        XCTAssertTrue(app.buttons["Unpin chat"].waitForExistence(timeout: 3))
+        waitForHit(undo)
+        XCTAssertEqual(undo.label, "Unpin chat")
         drag(app, from: 0.68, to: 0.12)
         XCTAssertTrue(app.buttons["sidebar"].waitForExistence(timeout: 3))
         send("Where should I begin?", in: app)

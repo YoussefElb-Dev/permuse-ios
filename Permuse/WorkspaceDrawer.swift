@@ -66,15 +66,17 @@ struct WorkspaceDrawer: View {
             Text(title).font(.caption.weight(.semibold)).foregroundStyle(Ink.muted).accessibilityAddTraits(.isHeader).padding(.leading, 8).padding(.top, 12)
             ForEach(threads) { t in
                 HStack(spacing: 0) {
-                    Button { studio.open(t.id); close() } label: {
+                    Button { guard interactive else { return }; studio.open(t.id); close() } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(t.title).font(.body.weight(.medium)).lineLimit(2)
                             Text(t.route.model).font(.caption).foregroundStyle(Ink.muted).lineLimit(1)
                         }.padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading).frame(minHeight: 44)
                     }.accessibilityIdentifier("drawer-thread-" + t.id.uuidString)
-                    Button { studio.togglePin(t.id) } label: {
-                        Image(systemName: t.pinned == true ? "pin.fill" : "pin").font(.subheadline).foregroundStyle(t.pinned == true ? Ink.accent : Ink.muted).frame(width: 44, height: 44).contentTransition(motion.glyph)
-                    }.accessibilityLabel(t.pinned == true ? "Unpin chat" : "Pin chat").accessibilityValue(t.title)
+                    Button { guard interactive else { return }; studio.togglePin(t.id) } label: {
+                        Label(t.pinned == true ? "Unpin chat" : "Pin chat", systemImage: t.pinned == true ? "pin.fill" : "pin")
+                            .labelStyle(.iconOnly).font(.subheadline).foregroundStyle(t.pinned == true ? Ink.accent : Ink.muted)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.accessibilityIdentifier("drawer-pin-" + t.id.uuidString).accessibilityValue(t.title)
                 }.padding(.leading, 8).background(studio.library.lastThread == t.id ? Ink.raised : .clear, in: RoundedRectangle(cornerRadius: 12))
             }
         }
