@@ -8,15 +8,15 @@ struct HistoryView: View {
     private var items: [ChatThread] { studio.library.threads.filter { t in query.isEmpty || t.title.localizedCaseInsensitiveContains(query) || t.route.model.localizedCaseInsensitiveContains(query) || t.messages.contains { $0.text.localizedCaseInsensitiveContains(query) } }.sorted { $0.updated > $1.updated } }
     var body: some View {
         List {
-            Intro(index:"02   /   Archive",title:"Library",detail:"Your conversations, saved on this iPhone.").listRowInsets(EdgeInsets(top:10,leading:20,bottom:18,trailing:20)).listRowSeparator(.hidden).listRowBackground(Ink.canvas)
+            Text("Conversations").font(.system(.largeTitle, design: .serif)).accessibilityAddTraits(.isHeader)
+                .listRowSeparator(.hidden).listRowBackground(Ink.canvas).padding(.vertical, 8)
             if items.isEmpty {
-                VStack(alignment:.leading,spacing:15) { Image(systemName:"books.vertical").font(.title2).foregroundStyle(Ink.accent); Text(query.isEmpty ? "No conversations yet" : "No matches").font(.headline); Text(query.isEmpty ? "Send a message and the conversation will appear here." : "Try another title, model, or phrase.").font(.subheadline).foregroundStyle(Ink.muted); if query.isEmpty { Button("Go to chat") { studio.tab = .chat }.frame(minHeight:44) } }.padding(.vertical,15).listRowSeparator(.hidden).listRowBackground(Ink.surface)
+                VStack(alignment:.leading,spacing:15) { Image(systemName:"books.vertical").font(.title2).foregroundStyle(Ink.accent); Text(query.isEmpty ? "No conversations yet" : "No matches").font(.headline); Text(query.isEmpty ? "Send a message and the conversation will appear here." : "Try another title, model, or phrase.").font(.subheadline).foregroundStyle(Ink.muted); if query.isEmpty { Button("Go to chat") { studio.tab = .chat }.frame(minHeight:44) } }.padding(.vertical,15).listRowSeparator(.hidden).listRowBackground(Ink.canvas)
             } else { ForEach(items) { t in
                 Button { studio.open(t.id) } label: { VStack(alignment:.leading,spacing:9) {
-                    HStack(alignment:.firstTextBaseline) { Text(t.title).font(.headline).foregroundStyle(Ink.paper).lineLimit(2); Spacer(); Image(systemName:"chevron.right").font(.caption).foregroundStyle(Ink.muted) }
-                    Text(t.messages.last(where:{ !$0.text.isEmpty })?.text ?? "").font(.subheadline).foregroundStyle(Ink.muted).lineLimit(2)
+                    HStack(alignment:.firstTextBaseline) { Text(t.title).font(.body.weight(.medium)).foregroundStyle(Ink.paper).lineLimit(2); Spacer(); Image(systemName:"chevron.right").font(.caption).foregroundStyle(Ink.muted) }
                     Text("\(t.route.providerName) · \(t.updated.formatted(date:.abbreviated,time:.shortened))").font(.caption2).foregroundStyle(Ink.muted)
-                }.padding(.vertical,8).frame(maxWidth:.infinity,alignment:.leading) }.buttonStyle(Press()).accessibilityIdentifier("thread-\(t.id.uuidString)").accessibilityHint("Opens this conversation").listRowBackground(Ink.surface)
+                }.padding(.vertical,8).frame(maxWidth:.infinity,alignment:.leading) }.buttonStyle(Press()).accessibilityIdentifier("thread-\(t.id.uuidString)").accessibilityHint("Opens this conversation").listRowBackground(Ink.canvas)
                     .swipeActions(edge:.trailing,allowsFullSwipe:false) { Button(role:.destructive) { deleteID = t.id } label: { Label("Delete",systemImage:"trash") }; Button { title = t.title; renameID = t.id } label: { Label("Rename",systemImage:"pencil") }.tint(Ink.raised) }
                     .contextMenu { Button("Rename") { title = t.title; renameID = t.id }; Button("Delete",role:.destructive) { deleteID = t.id } }
             } }

@@ -7,21 +7,21 @@ struct ProvidersView: View {
     var body: some View {
         NavigationStack {
             ScrollView { VStack(alignment:.leading,spacing:24) {
-                Intro(index:"03   /   Connections",title:"Providers",detail:"Connect a compatible endpoint. Permuse discovers its models and keeps its key in Keychain.")
+                Intro(index:"03   /   Connections",title:"Providers",detail:"Choose where your messages go.")
                 if !studio.library.providers.isEmpty {
                     VStack(alignment:.leading,spacing:10) { Kicker("Your providers"); ForEach(studio.library.providers) { p in
                         NavigationLink { ProviderDetail(id:p.id) } label: {
                             VStack(alignment:.leading,spacing:10) {
                                 HStack(alignment:.firstTextBaseline) { Text(p.name).font(.headline); Spacer(); Image(systemName:"chevron.right").font(.caption) }; Text(p.host).font(.system(.footnote,design:.monospaced)).foregroundStyle(Ink.muted)
                                 Label(studio.scanning.contains(p.id) ? "Discovering models…" : studio.discoveryNotes[p.id] != nil ? "Discovery needs attention" : "\(p.models.count) available · \(p.selected ?? "No model selected")",systemImage:studio.discoveryNotes[p.id] != nil ? "exclamationmark.circle" : "square.stack.3d.up").font(.caption).foregroundStyle(Ink.accent).multilineTextAlignment(.leading)
-                            }.padding(16).panel()
+                            }.padding(.vertical, 10).overlay(alignment:.bottom) { Divider() }
                         }.buttonStyle(Press()).accessibilityIdentifier("provider-\(p.name)")
                     } }
                 }
                 VStack(alignment:.leading,spacing:10) {
                     Kicker("Add a connection")
-                    Button { editor = EditorRequest(nim:true) } label:{ HStack(alignment:.center,spacing:12) { Image(systemName:"cpu").font(.title2).foregroundStyle(Ink.accent).accessibilityHidden(true); VStack(alignment:.leading,spacing:5) { Text("NVIDIA NIM").font(.headline); Text("Hosted API preset").font(.footnote).foregroundStyle(Ink.muted) }; Spacer(); Image(systemName:"plus.circle").foregroundStyle(Ink.accent) }.padding(16).panel() }.buttonStyle(Press()).accessibilityIdentifier("addNIM")
-                    Button { editor = EditorRequest() } label:{ ActionLabel(title:"Custom provider",icon:"plus") }.buttonStyle(Press()).accessibilityIdentifier("addCustom")
+                    Button { editor = EditorRequest(nim:true) } label:{ HStack(alignment:.center,spacing:12) { Image(systemName:"cpu").font(.title2).foregroundStyle(Ink.accent).accessibilityHidden(true); VStack(alignment:.leading,spacing:5) { Text("NVIDIA NIM").font(.headline); Text("Hosted API preset").font(.footnote).foregroundStyle(Ink.muted) }; Spacer(); Image(systemName:"plus.circle").foregroundStyle(Ink.accent) }.padding(.vertical, 10) }.buttonStyle(Press()).accessibilityIdentifier("addNIM")
+                    Button { editor = EditorRequest() } label:{ HStack(spacing:12) { Image(systemName:"server.rack").foregroundStyle(Ink.accent); Text("Custom provider"); Spacer(); Image(systemName:"plus.circle").foregroundStyle(Ink.muted) }.frame(minHeight:48) }.buttonStyle(Press()).accessibilityIdentifier("addCustom")
                 }
                 NoteBox(icon:"lock.shield",text:"No Permuse account or relay. Prompts and conversation context go directly to the selected provider when you send. Its own data policy applies.")
             }.padding(20).frame(maxWidth:640) }.canvas().navigationTitle("Providers").navigationBarTitleDisplayMode(.inline)
@@ -72,7 +72,7 @@ struct ProviderDetail: View {
                     else if let checked = p.checked { Text("\(p.discovered.count) discovered · Updated \(checked.formatted(date:.abbreviated,time:.shortened))").font(.footnote).foregroundStyle(Ink.muted) }
                     Button { selecting = true } label:{ ActionLabel(title:"Choose or enter model",filled:true) }.buttonStyle(Press()).accessibilityIdentifier("chooseModel")
                     Button { studio.refresh(id) } label: { Label("Refresh catalog",systemImage:"arrow.clockwise").frame(minHeight:44) }.buttonStyle(Press()).disabled(studio.scanning.contains(id))
-                }.padding(16).panel()
+                }.padding(.vertical, 10)
                 Button { editing = true } label:{ ActionLabel(title:"Edit provider",icon:"slider.horizontal.3") }.buttonStyle(Press())
                 Button("Remove provider",role:.destructive) { deleting = true }.frame(minHeight:44)
             }.padding(20).frame(maxWidth:640) }.canvas()
@@ -110,7 +110,7 @@ struct ModelList: View {
                     ForEach(matches,id:\.self) { m in Button { choose(m,p.id,false) } label:{ HStack { VStack(alignment:.leading,spacing:4) { Text(m).foregroundStyle(Ink.paper).fixedSize(horizontal:false,vertical:true); if p.manual.contains(m) { Text("Manual ID").font(.caption).foregroundStyle(Ink.muted) } }; Spacer(); if m == p.selected { Image(systemName:"checkmark").foregroundStyle(Ink.accent) } }.frame(minHeight:44) }.accessibilityAddTraits(m == p.selected ? .isSelected : []).accessibilityIdentifier("model-\(m)") }
                 } header:{ Text("Catalog · \(p.name)") } footer:{ Text("Providers can list non-chat models too. Pick a model that supports text chat completions.") }
             }
-        }.scrollContentBackground(.hidden).background(Ink.canvas).alert("Check model ID",isPresented:Binding(get:{error != nil},set:{if !$0 {error = nil}})) { Button("OK") { error = nil } } message:{ Text(error ?? "") }
+        }.listStyle(.plain).scrollContentBackground(.hidden).background(Ink.canvas).alert("Check model ID",isPresented:Binding(get:{error != nil},set:{if !$0 {error = nil}})) { Button("OK") { error = nil } } message:{ Text(error ?? "") }
     }
     private func choose(_ value:String,_ id:UUID,_ isManual:Bool) { do { try studio.useModel(value,provider:id,manual:isManual); done() } catch { self.error = error.localizedDescription } }
 }

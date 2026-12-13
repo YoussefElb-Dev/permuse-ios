@@ -25,7 +25,7 @@ struct AnswerView: View {
             if block.code { VStack(alignment:.leading,spacing:0) {
                 HStack { Kicker(block.language.isEmpty ? "Code" : block.language); Spacer(); CopyControl(text:block.lines.joined(separator:"\n"),label:"Copy code") }.padding(.horizontal,12)
                 Divider(); ScrollView(.horizontal) { Text(verbatim:block.lines.joined(separator:"\n")).font(.system(.callout,design:.monospaced)).textSelection(.enabled).padding(12) }
-            }.panel(radius:12) } else { Text(inline(block.lines)).font(.body).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal:false,vertical:true) }
+            }.background(Ink.surface, in: RoundedRectangle(cornerRadius: 14)) } else { Text(inline(block.lines)).font(.system(.body, design: .serif)).lineSpacing(5).textSelection(.enabled).fixedSize(horizontal:false,vertical:true) }
         } }.frame(maxWidth:.infinity,alignment:.leading)
     }
 }

@@ -2,13 +2,43 @@ import SwiftUI
 import UIKit
 
 enum Ink {
-    static let canvas = Color(red:0.047,green:0.051,blue:0.055)
-    static let surface = Color(red:0.092,green:0.098,blue:0.104)
-    static let raised = Color(red:0.135,green:0.143,blue:0.149)
-    static let line = Color(red:0.235,green:0.243,blue:0.249)
-    static let paper = Color(red:0.959,green:0.949,blue:0.920)
-    static let muted = Color(red:0.699,green:0.706,blue:0.690)
-    static let accent = Color(red:0.905,green:0.825,blue:0.678)
+    static let canvas = Color(red: 0.082, green: 0.090, blue: 0.086)
+    static let surface = Color(red: 0.115, green: 0.125, blue: 0.119)
+    static let raised = Color(red: 0.169, green: 0.181, blue: 0.173)
+    static let line = Color.white.opacity(0.12)
+    static let paper = Color(red: 0.969, green: 0.965, blue: 0.945)
+    static let muted = Color(red: 0.700, green: 0.718, blue: 0.702)
+    static let accent = Color(red: 0.722, green: 0.808, blue: 0.722)
+}
+
+/// Reserve glass for controls that float above the reading surface.
+private struct FloatingSurface: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    var radius: CGFloat
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
+    @ViewBuilder func body(content: Content) -> some View {
+        if opaque || contrast == .increased {
+            content.background(Ink.raised, in: shape).overlay { shape.strokeBorder(Ink.muted, lineWidth: 1) }
+        } else {
+            #if compiler(>=6.2)
+            if #available(iOS 26, *) {
+                content.glassEffect(.regular, in: shape)
+            } else { fallback(content) }
+            #else
+            fallback(content)
+            #endif
+        }
+    }
+    private func fallback(_ content: Content) -> some View {
+        content.background(.thinMaterial, in: shape).overlay {
+            shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.05), .white.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8)
+                .allowsHitTesting(false)
+        }.shadow(color: .black.opacity(0.15), radius: 5, y: 2)
+    }
+}
+extension View {
+    func floating(_ radius: CGFloat = 30) -> some View { modifier(FloatingSurface(radius: radius)) }
 }
 struct InsetPanel: ViewModifier {
     @Environment(\.colorSchemeContrast) var contrast
@@ -26,11 +56,11 @@ struct Press: ButtonStyle {
 struct Kicker: View {
     let title: String
     init(_ title:String) { self.title = title }
-    var body: some View { Text(title.uppercased()).font(.caption2.weight(.semibold)).tracking(1.5).foregroundStyle(Ink.muted) }
+    var body: some View { Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Ink.muted) }
 }
 struct Seal: View {
     var size: CGFloat = 56
-    var body: some View { Image("Seal").resizable().scaledToFit().frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:size * 0.25,style:.continuous)).accessibilityHidden(true) }
+    var body: some View { Image("Seal").resizable().scaledToFit().frame(width:size,height:size).accessibilityHidden(true) }
 }
 struct ActionLabel: View {
     let title: String; var icon: String = "arrow.right"; var filled = false
@@ -43,7 +73,7 @@ struct ActionLabel: View {
 struct Intro: View {
     let index: String; let title: String; let detail: String
     var body: some View {
-        VStack(alignment:.leading,spacing:9) { Kicker(index); Text(title).font(.system(.largeTitle,design:.serif)).accessibilityAddTraits(.isHeader); Text(detail).font(.subheadline).foregroundStyle(Ink.muted).fixedSize(horizontal:false,vertical:true) }.frame(maxWidth:.infinity,alignment:.leading)
+        VStack(alignment:.leading,spacing:9) { Text(title).font(.system(.largeTitle,design:.serif)).accessibilityAddTraits(.isHeader); Text(detail).font(.subheadline).foregroundStyle(Ink.muted).fixedSize(horizontal:false,vertical:true) }.frame(maxWidth:.infinity,alignment:.leading)
     }
 }
 struct Waiting: View {
@@ -69,5 +99,5 @@ struct CopyControl: View {
 }
 struct NoteBox: View {
     let icon: String; let text: String
-    var body: some View { HStack(alignment:.firstTextBaseline,spacing:10) { Image(systemName:icon).foregroundStyle(Ink.accent).accessibilityHidden(true); Text(text).font(.footnote).foregroundStyle(Ink.muted).fixedSize(horizontal:false,vertical:true); Spacer(minLength:0) }.padding(13).panel(radius:12) }
+    var body: some View { HStack(alignment:.firstTextBaseline,spacing:10) { Image(systemName:icon).foregroundStyle(Ink.accent).accessibilityHidden(true); Text(text).font(.footnote).foregroundStyle(Ink.muted).fixedSize(horizontal:false,vertical:true); Spacer(minLength:0) }.padding(.vertical,8) }
 }
