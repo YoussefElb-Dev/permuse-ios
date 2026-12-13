@@ -72,16 +72,32 @@ struct ConversationTools: View {
         } catch { if !Task.isCancelled { failure = error.localizedDescription } } }
         .alert("Chat tools",isPresented:Binding(get:{ failure != nil },set:{ if !$0 { failure = nil } })) { Button("OK") {} } message: { Text(failure ?? "") }
     }
-    private var presets: some View { List {
-        Section("Start a chat with a preset") { if (studio.library.presets ?? []).isEmpty { Text("No presets yet").foregroundStyle(.secondary) }
-            ForEach(studio.library.presets ?? []) { p in Button { studio.applyPreset(p); dismiss() } label: { VStack(alignment:.leading) { Text(p.name); Text(p.route.providerName + " · " + ModelName.display(p.route.model) + " · " + (p.effort?.title ?? "Auto")).font(.caption).foregroundStyle(.secondary) } }.swipeActions { Button("Delete",role:.destructive) { withAnimation(motion.feedback) { studio.removePreset(p.id) } } } }
+    private var presets: some View {
+        List { presetList; presetEditor }.navigationTitle("Model presets").onChange(of:name) { _,v in if !v.isEmpty { saved = false } }
+    }
+    private var presetList: some View {
+        Section("Start a chat with a preset") {
+            let items: [ModelPreset] = studio.library.presets ?? []
+            if items.isEmpty { Text("No presets yet").foregroundStyle(.secondary) }
+            ForEach(items) { item in presetRow(item) }
         }
-        Section("Save current settings") {
-            Text((studio.routeProvider?.name ?? "Choose a provider") + " · " + (studio.routeModel.map(ModelName.display) ?? "Choose a model") + " · " + (studio.reasoningEffort?.title ?? "Auto")).font(.footnote)
-            TextField("Preset name",text:$name); TextField("Instructions (optional)",text:$instructions,axis:.vertical).lineLimit(2...6)
-            Button { withAnimation(motion.feedback) { studio.savePreset(name,instructions:instructions); name = ""; instructions = ""; saved = true } } label: { Label(saved ? "Preset saved" : "Save preset",systemImage:saved ? "checkmark.circle" : "plus.circle").contentTransition(motion.glyph) }.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || studio.routeModel == nil || studio.routeProvider == nil)
+    }
+    private func presetRow(_ item: ModelPreset) -> some View {
+        let detail = [item.route.providerName,ModelName.display(item.route.model),item.effort?.title ?? "Auto"].joined(separator:" · ")
+        return Button { studio.applyPreset(item); dismiss() } label: { VStack(alignment:.leading) { Text(item.name); Text(detail).font(.caption).foregroundStyle(.secondary) } }
+            .swipeActions { Button("Delete",role:.destructive) { withAnimation(motion.feedback) { studio.removePreset(item.id) } } }
+    }
+    private var presetEditor: some View {
+        let parts: [String] = [studio.routeProvider?.name ?? "Choose a provider",studio.routeModel.map(ModelName.display) ?? "Choose a model",studio.reasoningEffort?.title ?? "Auto"]
+        return Section("Save current settings") {
+            Text(parts.joined(separator:" · ")).font(.footnote)
+            TextField("Preset name",text:$name)
+            TextField("Instructions (optional)",text:$instructions,axis:.vertical).lineLimit(2...6)
+            Button(action:saveCurrentPreset) { Label(saved ? "Preset saved" : "Save preset",systemImage:saved ? "checkmark.circle" : "plus.circle").contentTransition(motion.glyph) }
+                .disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || studio.routeModel == nil || studio.routeProvider == nil)
         }
-    }.navigationTitle("Model presets").onChange(of:name) { _,v in if !v.isEmpty { saved = false } } }
+    }
+    private func saveCurrentPreset() { withAnimation(motion.feedback) { studio.savePreset(name,instructions:instructions); name = ""; instructions = ""; saved = true } }
     private func find(_ thread: ChatThread) -> some View {
         let results = search.isEmpty ? [] : thread.messages.filter { $0.text.localizedCaseInsensitiveContains(search) }
         return List { ForEach(results) { e in Button { jump(e.id); dismiss() } label: { VStack(alignment:.leading) { Text(e.role == .user ? "You" : ModelName.display(e.model ?? thread.route.model)).font(.caption).foregroundStyle(.secondary); Text(verbatim:e.text).lineLimit(3) } } } }
