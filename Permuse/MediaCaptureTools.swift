@@ -1,5 +1,8 @@
 import AVFoundation
+import Combine
 import SwiftUI
+import UIKit
+import VisionKit
 
 @MainActor struct MediaCaptureTools: View {
     @EnvironmentObject private var studio: Studio
@@ -76,7 +79,7 @@ import SwiftUI
             } header: { Text("Voice") } footer: {
                 Text("Dictate for up to one minute, then edit the words. When on-device recognition is unavailable, you’ll be asked before using Apple’s speech service.")
             }
-            Section { Text("Nothing is added to your draft until you choose Add. Review the draft before sending it to your provider.").font(.footnote).foregroundStyle(.secondary) }
+            Section { Text("Nothing is added to your draft until you choose Add. Leaving this screen or backgrounding Permuse discards the preview.").font(.footnote).foregroundStyle(.secondary) }
         }
     }
 

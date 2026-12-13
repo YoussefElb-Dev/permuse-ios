@@ -1,5 +1,6 @@
 import AVFoundation
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 import Vision
 import VisionKit
@@ -11,7 +12,7 @@ enum MediaCaptureOCR {
 
     // Validate the entire selection before asking VisionKit for even one image.
     @MainActor static func read(pageCount: Int, selected: Set<Int>,
-                                readPage: (Int, Int) async throws -> String) async throws -> String {
+                                readPage: @MainActor (Int, Int) async throws -> String) async throws -> String {
         guard (1...maxScanPages).contains(pageCount), (1...maxSelectedPages).contains(selected.count),
               selected.allSatisfy({ (0..<pageCount).contains($0) }) else {
             throw LocalFailure("Choose 1–\(maxSelectedPages) pages from a scan of up to \(maxScanPages) pages.")
@@ -118,6 +119,7 @@ struct MediaCaptureSheet: Identifiable {
         guard available(kind) else { return }
         progress = "Waiting for camera access…"
         work = Task {
+            guard !Task.isCancelled else { return }
             let granted: Bool
             switch AVCaptureDevice.authorizationStatus(for: .video) {
             case .authorized: granted = true

@@ -64,7 +64,7 @@ actor OrganizerStore {
         let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: [list])
         // A canceled navigation task stops waiting immediately, even if EventKit never calls back.
         let (stream, result) = AsyncStream<[OrganizerChoice]>.makeStream()
-        let request = store.fetchReminders(matching: predicate) { reminders in
+        let request = store.fetchReminders(matching: predicate) { @Sendable reminders in
             if let reminders { result.yield(reminders.map(Self.reminderChoice)) }
             result.finish()
         }

@@ -1,6 +1,7 @@
 import AVFoundation
 import Speech
 import SwiftUI
+import UIKit
 
 @MainActor final class MediaCaptureDictation: ObservableObject {
     enum Phase { case idle, serverConsent, permissions, recording, finishing, review }
@@ -36,10 +37,11 @@ import SwiftUI
         serverAllowed = allowServer
         phase = .permissions
         permissionTask = Task {
+            guard !Task.isCancelled, ticket == id else { return }
             var speech = SFSpeechRecognizer.authorizationStatus()
             if speech == .notDetermined {
                 speech = await withCheckedContinuation { continuation in
-                    SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
+                    SFSpeechRecognizer.requestAuthorization { @Sendable status in continuation.resume(returning: status) }
                 }
             }
             guard !Task.isCancelled, ticket == id else { return }
@@ -51,10 +53,7 @@ import SwiftUI
             let microphone: Bool
             switch AVAudioApplication.shared.recordPermission {
             case .granted: microphone = true
-            case .undetermined:
-                microphone = await withCheckedContinuation { continuation in
-                    AVAudioApplication.requestRecordPermission { continuation.resume(returning: $0) }
-                }
+            case .undetermined: microphone = await AVAudioApplication.requestRecordPermission()
             default: microphone = false
             }
             guard !Task.isCancelled, ticket == id else { return }

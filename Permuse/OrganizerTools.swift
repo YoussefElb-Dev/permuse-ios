@@ -105,6 +105,7 @@ private struct OrganizerSelection: View {
         Section {
             NavigationLink {
                 OrganizerPreview(text: OrganizerChoice.selectedText(in: rows, ids: selected), close: close)
+                    .id(selected) // A changed selection must never reopen the previous edited text.
             } label: { Text("Review selected text (\(selected.count))") }
             .disabled(selected.isEmpty)
         }
