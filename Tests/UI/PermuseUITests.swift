@@ -29,7 +29,7 @@ final class PermuseUITests: XCTestCase {
     func testMotionWalkthrough() {
         let app = app(["-MotionFixture"])
         app.buttons["sidebar"].tap(); app.buttons["Pin chat"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Pinned"].exists)
+        XCTAssertTrue(app.staticTexts["Pinned"].waitForExistence(timeout: 3))
         drag(app, from: 0.68, to: 0.12)
         XCTAssertTrue(app.buttons["sidebar"].waitForExistence(timeout: 3))
         send("Where should I begin?", in: app)
