@@ -1,5 +1,11 @@
 import Foundation
 
+/// nil means Auto: leave the parameter out and let the provider decide.
+public enum ReasoningEffort: String, CaseIterable, Codable, Sendable {
+    case low, medium, high
+    var title: String { rawValue.capitalized }
+}
+
 public enum Role: String, Codable, Sendable { case user, assistant }
 public struct Turn: Codable, Equatable, Sendable {
     public let role: Role
@@ -39,11 +45,13 @@ public enum Wire {
         var r = URLRequest(url: base.appendingPathComponent("models")); r.timeoutInterval = 30
         r.setValue("application/json", forHTTPHeaderField: "Accept"); authorize(&r, key); return r
     }
-    public static func chat(base: URL, key: String, model: String, messages: [Turn], stream: Bool) throws -> URLRequest {
-        struct Body: Encodable { var model: String; var messages: [Turn]; var stream: Bool }
+    public static func chat(base: URL, key: String, model: String, messages: [Turn], stream: Bool, effort: ReasoningEffort? = nil) throws -> URLRequest {
+        struct Body: Encodable {
+            let model: String; let messages: [Turn]; let stream: Bool; let reasoning_effort: ReasoningEffort?
+        }
         var r = URLRequest(url: base.appendingPathComponent("chat").appendingPathComponent("completions")); r.httpMethod = "POST"; r.timeoutInterval = 120
         r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.setValue(stream ? "text/event-stream, application/json" : "application/json", forHTTPHeaderField: "Accept")
-        authorize(&r, key); r.httpBody = try JSONEncoder().encode(Body(model: model, messages: messages, stream: stream)); return r
+        authorize(&r, key); r.httpBody = try JSONEncoder().encode(Body(model: model, messages: messages, stream: stream, reasoning_effort: effort)); return r
     }
     private static func authorize(_ request: inout URLRequest, _ key: String) {
         if !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }

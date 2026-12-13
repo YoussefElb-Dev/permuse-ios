@@ -14,7 +14,7 @@ struct ProvidersView: View {
                         NavigationLink { ProviderDetail(id:p.id) } label: {
                             VStack(alignment:.leading,spacing:10) {
                                 HStack(alignment:.firstTextBaseline) { Text(p.name).font(.headline); Spacer(); Image(systemName:"chevron.right").font(.caption) }; Text(p.host).font(.system(.footnote,design:.monospaced)).foregroundStyle(Ink.muted)
-                                Label(studio.scanning.contains(p.id) ? "Discovering models…" : studio.discoveryNotes[p.id] != nil ? "Discovery needs attention" : "\(p.models.count) available · \(p.selected ?? "No model selected")",systemImage:studio.discoveryNotes[p.id] != nil ? "exclamationmark.circle" : "square.stack.3d.up").font(.caption).foregroundStyle(Ink.accent).multilineTextAlignment(.leading)
+                                Label(studio.scanning.contains(p.id) ? "Discovering models…" : studio.discoveryNotes[p.id] != nil ? "Discovery needs attention" : "\(p.models.count) available · \(p.selected.map(ModelName.display) ?? "No model selected")",systemImage:studio.discoveryNotes[p.id] != nil ? "exclamationmark.circle" : "square.stack.3d.up").font(.caption).foregroundStyle(Ink.accent).multilineTextAlignment(.leading)
                             }.padding(.vertical, 10).overlay(alignment:.bottom) { Divider() }.animation(motion.feedback,value:studio.scanning.contains(p.id))
                         }.buttonStyle(Press()).accessibilityIdentifier("provider-\(p.name)")
                     }.animation(motion.selection,value:studio.library.providers.map { $0.id }) }
@@ -68,7 +68,8 @@ struct ProviderDetail: View {
         Group { if let p = studio.provider(id) {
             ScrollView { VStack(alignment:.leading,spacing:20) {
                 Intro(index:"Provider profile",title:p.name,detail:p.base)
-                VStack(alignment:.leading,spacing:12) { Kicker("Model catalog"); Text(p.selected ?? "No model selected").font(.headline).textSelection(.enabled)
+                VStack(alignment:.leading,spacing:12) { Kicker("Model catalog"); Text(p.selected.map(ModelName.display) ?? "No model selected").font(.headline)
+                    if let id = p.selected { Text(id).font(.system(.caption, design: .monospaced)).foregroundStyle(Ink.muted).textSelection(.enabled) }
                     if studio.scanning.contains(id) { Label("Discovering models…",systemImage:"magnifyingglass").font(.footnote).foregroundStyle(Ink.accent) }
                     else if let note = studio.discoveryNotes[id] { NoteBox(icon:"exclamationmark.circle",text:"\(note) You can still choose a cached model or enter an ID manually.") }
                     else if let checked = p.checked { Text("\(p.discovered.count) discovered · Updated \(checked.formatted(date:.abbreviated,time:.shortened))").font(.footnote).foregroundStyle(Ink.muted) }
@@ -108,9 +109,18 @@ struct ModelList: View {
                 Section { TextField("Search models",text:$search).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("searchModels")
                     if studio.scanning.contains(p.id) { Text("Discovering models…").foregroundStyle(Ink.muted) }
                     if let note = studio.discoveryNotes[p.id] { Text(note).font(.footnote).foregroundStyle(Ink.accent) }
-                    let matches = p.models.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }
+                    let matches = p.models.filter { ModelName.matches($0, query: search) }
                     if matches.isEmpty { Text(p.models.isEmpty ? "No cached models. Refresh or enter an ID above." : "No matching models.").foregroundStyle(Ink.muted) }
-                    ForEach(matches,id:\.self) { m in Button { choose(m,p.id,false) } label:{ HStack { VStack(alignment:.leading,spacing:4) { Text(m).foregroundStyle(Ink.paper).fixedSize(horizontal:false,vertical:true); if p.manual.contains(m) { Text("Manual ID").font(.caption).foregroundStyle(Ink.muted) } }; Spacer(); if m == p.selected { Image(systemName:"checkmark").foregroundStyle(Ink.accent) } }.frame(minHeight:44) }.accessibilityAddTraits(m == p.selected ? .isSelected : []).accessibilityIdentifier("model-\(m)") }
+                    ForEach(matches,id:\.self) { m in Button { choose(m,p.id,false) } label:{
+                        HStack {
+                            VStack(alignment:.leading,spacing:4) {
+                                Text(ModelName.display(m)).foregroundStyle(Ink.paper).fixedSize(horizontal:false,vertical:true)
+                                Text(m).font(.system(.caption,design:.monospaced)).foregroundStyle(Ink.muted)
+                                if p.manual.contains(m) { Text("Manual ID").font(.caption).foregroundStyle(Ink.muted) }
+                            }
+                            Spacer(); if m == p.selected { Image(systemName:"checkmark").foregroundStyle(Ink.accent) }
+                        }.frame(minHeight:44)
+                    }.accessibilityAddTraits(m == p.selected ? .isSelected : []).accessibilityIdentifier("model-\(m)") }
                 } header:{ Text("Catalog · \(p.name)") } footer:{ Text("Providers can list non-chat models too. Pick a model that supports text chat completions.") }
             }
         }.listStyle(.plain).scrollContentBackground(.hidden).background(Ink.canvas).alert("Check model ID",isPresented:Binding(get:{error != nil},set:{if !$0 {error = nil}})) { Button("OK") { error = nil } } message:{ Text(error ?? "") }

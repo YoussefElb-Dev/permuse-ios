@@ -9,7 +9,7 @@ import Foundation
         let flags = CommandLine.arguments
         if flags.contains("-MotionFixture"), !flags.contains("-KeepLibrary") {
             var provider = Provider(name: "Studio", base: "https://fixture.example/v1")
-            provider.updateCatalog(["atelier/brief"])
+            provider.updateCatalog(["atelier/brief", "gpt-6.2-sol"])
             let route = ChatRoute(providerID: provider.id, providerName: provider.name, model: "atelier/brief")
             let threads = ["Reading notes", "Ideas for the weekend"].map { title in
                 ChatThread(route: route, title: title, messages: [Entry(role: .user, text: title)])
@@ -28,9 +28,9 @@ struct FixtureService: PortalServing {
     let offline: Bool
     init(hold: Bool = false, offline: Bool = false) { self.hold = hold; self.offline = offline }
     func discover(base:URL,key:String) async throws -> [String] {
-        if base.host == "manual.example" { throw PortalError.status(404) }; return ["atelier/brief", "atelier/longform"]
+        if base.host == "manual.example" { throw PortalError.status(404) }; return ["atelier/brief", "atelier/longform", "gpt-6.2-sol"]
     }
-    func reply(base:URL,key:String,model:String,context:[Turn],stream:Bool,receive:@escaping @Sendable (String) async -> Void) async throws {
+    func reply(base:URL,key:String,model:String,context:[Turn],stream:Bool,effort:ReasoningEffort?,receive:@escaping @Sendable (String) async -> Void) async throws {
         if offline { throw URLError(.notConnectedToInternet) }
         try await Task.sleep(for:.milliseconds(800)); await receive("Start with the question you want to answer. ")
         if hold { try await Task.sleep(for:.seconds(3600)); return }

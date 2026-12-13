@@ -1,6 +1,14 @@
 import XCTest
 @testable import PermuseCore
 final class LibraryTests: XCTestCase {
+    func testDisplayNamesAreSearchableWithoutChangingCatalogIDs() {
+        let ids = ["gpt-6.2-sol", "FogLare/gpt-6.2-sol", "openai/gpt-4o-mini", "local/DeepSeek-R1", "atelier/custom_model"]
+        XCTAssertEqual(ids.map(ModelName.display), ["GPT 6.2 Sol", "GPT 6.2 Sol", "GPT 4o Mini", "DeepSeek R1", "Custom Model"])
+        var p = Provider(name: "Catalog", base: "https://unit.test/v1")
+        p.updateCatalog(ids)
+        XCTAssertEqual(Set(p.models.filter { ModelName.matches($0, query: "gpt 6.2 sol") }), Set(ids.prefix(2)))
+        XCTAssertEqual(p.models.filter { ModelName.matches($0, query: "foglare/gpt-6.2") }, [ids[1]])
+    }
     func testCatalogKeepsExplicitChoiceAndOtherProvidersAreIndependent() {
         var a = Provider(name: "North", base: "https://north.test/v1")
         var b = Provider(name: "South", base: "https://south.test/v1")
@@ -11,6 +19,15 @@ final class LibraryTests: XCTestCase {
     func testRefreshRetiresVanishedDiscoveredSelection() {
         var p = Provider(name: "Desk", base: "https://desk.test")
         p.updateCatalog(["old"]); p.updateCatalog(["new"]); XCTAssertEqual(p.selected,"new")
+    }
+    func testOlderConversationWithoutEffortDecodesAsAuto() throws {
+        let model = "Lab/gpt-6.2-sol"
+        let saved = Data("""
+        {"version":1,"providers":[],"threads":[{"id":"57E635FD-B83A-4AC1-B777-ADF598D7FB51","route":{"providerID":"5FA138BC-CB50-4B6B-8A13-54166D4ECF06","providerName":"Lab","model":"\(model)"},"title":"Existing chat","updated":0,"messages":[]}]}
+        """.utf8)
+        let library = try JSONDecoder().decode(Library.self, from: saved)
+        let chat = try XCTUnwrap(library.threads.first)
+        XCTAssertNil(chat.reasoningEffort); XCTAssertEqual(chat.route.model, model)
     }
     func testInterruptedMessageRecoveryDoesNotDiscardPartialText() throws {
         let route = ChatRoute(providerID: UUID(), providerName: "Desk", model: "m")

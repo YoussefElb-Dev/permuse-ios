@@ -8,6 +8,7 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 - Chat, Library, and Providers tabs.
 - Custom HTTPS provider profiles and an NVIDIA NIM preset (`https://integrate.api.nvidia.com/v1`).
 - Per-provider model discovery from `/models`, searchable models, and an explicit exact-ID manual fallback.
+- Models show readable names (for example, `gpt-6.2-sol` → **GPT 6.2 Sol**). The picker shows and searches both the display name and the exact API ID; requests always use the latter.
 - Provider keys stored in Keychain with `WhenUnlockedThisDeviceOnly` accessibility.
 - Atomic, protected local conversation history.
 - Streaming OpenAI-compatible `/chat/completions`, cancellation, bounded responses, partial reply recovery, and no automatic retry.
@@ -36,5 +37,6 @@ The [private release](https://github.com/YoussefElb-Dev/permuse-ios/releases) co
 2. Enter the provider's HTTPS API root, its bearer key, and optionally an exact model ID.
 3. Save. Permuse asks that provider's `/models` endpoint and keeps its catalog separate from every other provider.
 4. Start a new conversation, choose a model, and send. The composer always shows the pinned provider and model.
+5. Tap **Effort** at the top of the chat to choose **Auto**, **Low**, **Medium**, or **High** for subsequent messages in this conversation. Auto omits `reasoning_effort` and uses the provider default. Explicit levels require support from the selected model; switch back to Auto if the provider rejects them.
 
 A provider must support the OpenAI-compatible JSON shapes for `GET /models` and `POST /chat/completions`. Streaming uses Server-Sent Events with `data:` records and `[DONE]`.

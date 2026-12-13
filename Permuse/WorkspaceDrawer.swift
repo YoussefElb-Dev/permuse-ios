@@ -12,7 +12,7 @@ struct WorkspaceDrawer: View {
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var matches: [ChatThread] {
         studio.library.threads.filter { t in
-            term.isEmpty || t.title.localizedCaseInsensitiveContains(term) || t.route.model.localizedCaseInsensitiveContains(term) || t.messages.contains { $0.text.localizedCaseInsensitiveContains(term) }
+            term.isEmpty || t.title.localizedCaseInsensitiveContains(term) || ModelName.matches(t.route.model, query: term) || t.messages.contains { $0.text.localizedCaseInsensitiveContains(term) }
         }.sorted { $0.updated > $1.updated }
     }
 
@@ -80,7 +80,7 @@ struct WorkspaceDrawer: View {
             Button { guard interactive else { return }; studio.open(t.id); close() } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(t.title).font(.body.weight(.medium)).lineLimit(2)
-                    Text(t.route.model).font(.caption).foregroundStyle(Ink.muted).lineLimit(1)
+                    Text(ModelName.display(t.route.model)).font(.caption).foregroundStyle(Ink.muted).lineLimit(1)
                 }.padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading).frame(minHeight: 44)
             }.accessibilityIdentifier("drawer-thread-" + t.id.uuidString)
             Button { guard interactive else { return }; studio.togglePin(t.id) } label: {

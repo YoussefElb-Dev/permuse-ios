@@ -82,6 +82,7 @@ final class PermuseUITests: XCTestCase {
     }
     func testEmptyWorkspaceOffersProviderConnection() {
         let app = app(); XCTAssertTrue(app.buttons["connectProvider"].waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["reasoning-effort"].exists)
         let field = app.descendants(matching: .any).matching(identifier: "composer").firstMatch
         let screen = app.windows.firstMatch.frame
         XCTAssertTrue(screen.contains(field.frame)); XCTAssertTrue(field.isHittable)
@@ -133,7 +134,7 @@ final class PermuseUITests: XCTestCase {
         let model = app.buttons["model-atelier/longform"]
         XCTAssertTrue(model.waitForExistence(timeout: 8)); model.tap()
         XCTAssertTrue(app.buttons["route"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["route"].label.contains("atelier/longform"))
+        XCTAssertTrue(app.buttons["route"].label.contains("Longform"))
         let composer = app.descendants(matching: .any).matching(identifier: "composer").firstMatch
         composer.tap(); composer.typeText("Release check"); app.buttons["send"].tap()
         let result = app.staticTexts.matching(NSPredicate(format:"label CONTAINS[c] %@", "change your mind")).firstMatch
@@ -155,6 +156,25 @@ final class PermuseUITests: XCTestCase {
         app.buttons["sidebar"].tap(); app.buttons["drawer-library"].tap()
         let row = app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@", "thread-")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 8)); row.tap()
-        XCTAssertTrue(result.waitForExistence(timeout: 8)); XCTAssertTrue(app.buttons["route"].label.contains("atelier/longform"))
+        XCTAssertTrue(result.waitForExistence(timeout: 8)); XCTAssertTrue(app.buttons["route"].label.contains("Longform"))
+    }
+    func testChatShowsFriendlyModelNameAndRestoresReasoningEffort() {
+        let app = app(["-MotionFixture"])
+        app.buttons["route"].tap()
+        let search = app.textFields["searchModels"]
+        search.tap(); search.typeText("GPT 6.2 Sol")
+        let model = app.buttons["model-gpt-6.2-sol"]
+        XCTAssertTrue(model.waitForExistence(timeout: 5))
+        XCTAssertTrue(model.label.contains("GPT 6.2 Sol")); model.tap()
+        XCTAssertTrue(app.buttons["route"].label.contains("GPT 6.2 Sol"))
+        let effort = app.buttons["reasoning-effort"]
+        XCTAssertEqual(effort.value as? String, "Auto")
+        effort.tap(); app.buttons["High"].tap()
+        XCTAssertEqual(effort.value as? String, "High")
+        send("Test effort", in: app)
+        XCTAssertTrue(app.buttons["Copy reply"].waitForExistence(timeout: 10))
+        app.terminate(); app.launchArguments = ["-PermuseUITest", "-KeepLibrary"]; app.launch()
+        XCTAssertEqual(effort.value as? String, "High")
+        app.buttons["newChat"].tap(); XCTAssertEqual(effort.value as? String, "Auto")
     }
 }

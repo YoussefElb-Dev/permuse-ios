@@ -12,6 +12,7 @@ import UIKit
     @Published var notice: String?
     @Published private(set) var locked: Bool
     @Published var draft = ""
+    @Published private var pendingEffort: ReasoningEffort?
     private var drafts: [String:String] = [:]
     private let disk: ShelfDisk, vault: TokenVault, client: PortalServing
     private var jobs: [UUID:Task<Void,Never>] = [:], generations: [UUID:UUID] = [:], checkedThisSession = Set<UUID>()
@@ -29,6 +30,15 @@ import UIKit
     var thread: ChatThread? { library.threads.first { $0.id == library.lastThread } }
     var routeProvider: Provider? { provider(thread?.route.providerID ?? library.chosen) }
     var routeModel: String? { thread?.route.model ?? routeProvider?.selected }
+    var reasoningEffort: ReasoningEffort? {
+        if let thread { return thread.reasoningEffort }; return pendingEffort
+    }
+    func setEffort(_ effort: ReasoningEffort?) {
+        guard !locked else { return }
+        if let id = library.lastThread, let i = library.threads.firstIndex(where: { $0.id == id }) {
+            library.threads[i].reasoningEffort = effort; persist()
+        } else { pendingEffort = effort }
+    }
     func provider(_ id: UUID?) -> Provider? { library.providers.first { $0.id == id } }
     var busyHere: Bool { working != nil && working == library.lastThread }
     var canSend: Bool { !locked && working == nil && routeProvider != nil && routeModel != nil && !draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
@@ -110,9 +120,11 @@ import UIKit
         guard question.utf8.count <= 100_000 else { notice = "Please shorten this message to 100 KB or less."; return }
         let key: String, base: URL
         do { key = try vault.get(p.id); base = try Endpoint.base(p.base) } catch { notice = safe(error); return }
+        let effort = reasoningEffort // Snapshot this turn before changing the active draft or starting async work.
         if thread == nil {
-            var t = ChatThread(route:.init(providerID:p.id,providerName:p.name,model:model)); t.title = String(question.split(whereSeparator: { $0.isWhitespace }).joined(separator:" ").prefix(64))
+            var t = ChatThread(reasoningEffort:effort,route:.init(providerID:p.id,providerName:p.name,model:model)); t.title = String(question.split(whereSeparator: { $0.isWhitespace }).joined(separator:" ").prefix(64))
             library.threads.insert(t,at:0); drafts["new"] = nil; library.lastThread = t.id
+            pendingEffort = nil
         }
         guard let ti = library.threads.firstIndex(where: { $0.id == library.lastThread }) else { return }
         draft = ""; drafts[draftKey] = nil; let id = library.threads[ti].id
@@ -121,7 +133,7 @@ import UIKit
         let token = UUID(); ticket = token; working = id; persist()
         response = Task { [weak self, client] in
             do {
-                try await client.reply(base:base,key:key,model:model,context:context,stream:p.stream) { [weak self] text in await self?.accept(text,token:token) }
+                try await client.reply(base:base,key:key,model:model,context:context,stream:p.stream,effort:effort) { [weak self] text in await self?.accept(text,token:token) }
                 guard !Task.isCancelled else { return }; self?.finish(token,.complete,nil)
             } catch { guard !Task.isCancelled, let self else { return }; self.finish(token,.failed,self.safe(error)) }
         }

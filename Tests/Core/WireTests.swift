@@ -40,7 +40,20 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(r.httpMethod,"POST")
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(r.httpBody)) as? [String:Any])
         XCTAssertEqual(payload["model"] as? String, "lab/a"); XCTAssertEqual(payload["stream"] as? Bool, true)
+        XCTAssertNil(payload["reasoning_effort"], "Auto must omit the field, not send null or a guessed default")
         XCTAssertNil(payload["api_key"]); XCTAssertEqual((payload["messages"] as? [[String:String]])?.first,["role":"user","content":"Hi"])
         XCTAssertNil(Wire.catalog(base: route, key: "").value(forHTTPHeaderField:"Authorization"))
+    }
+    func testExplicitReasoningEffortUsesExactModelIDInBothReplyModes() throws {
+        let base = try Endpoint.base("https://unit.test/v1"), id = "Acme/gpt-6.2-sol"
+        for effort in ReasoningEffort.allCases {
+            for stream in [false, true] {
+                let request = try Wire.chat(base: base, key: "", model: id, messages: [], stream: stream, effort: effort)
+                let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+                XCTAssertEqual(json["reasoning_effort"] as? String, effort.rawValue)
+                XCTAssertEqual(json["model"] as? String, id)
+                XCTAssertEqual(json["stream"] as? Bool, stream)
+            }
+        }
     }
 }

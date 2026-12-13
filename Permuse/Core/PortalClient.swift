@@ -2,7 +2,7 @@ import Foundation
 
 protocol PortalServing {
     func discover(base: URL, key: String) async throws -> [String]
-    func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, receive: @escaping @Sendable (String) async -> Void) async throws
+    func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?, receive: @escaping @Sendable (String) async -> Void) async throws
 }
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
@@ -33,9 +33,9 @@ struct PortalClient: PortalServing {
     func discover(base: URL, key: String) async throws -> [String] {
         try await withBytes(Wire.catalog(base:base,key:key)) { bytes,_ in try Wire.models(await bounded(bytes)) }
     }
-    func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool,
+    func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?,
                receive: @escaping @Sendable (String) async -> Void) async throws {
-        let request = try Wire.chat(base:base,key:key,model:model,messages:context,stream:stream)
+        let request = try Wire.chat(base:base,key:key,model:model,messages:context,stream:stream,effort:effort)
         try await withBytes(request) { bytes,http in
             if http.mimeType?.lowercased().contains("json") == true || !stream {
                 let text = try Wire.full(await bounded(bytes)); try Task.checkCancellation(); await receive(text); return

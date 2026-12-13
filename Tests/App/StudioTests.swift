@@ -55,4 +55,38 @@ import XCTest
         try vault.set("replacement", for: id); XCTAssertEqual(try vault.get(id), "replacement")
         try vault.remove(id); XCTAssertEqual(try vault.get(id), "")
     }
+
+    func testEffortFollowsTheChatAndIsCapturedAtSendTime() async throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        let client = EffortRecorder(), studio = Studio(disk: disk, vault: MemoryVault(), client: client)
+        let id = "gpt-6.2-sol"
+        _ = try studio.saveProvider(existing: nil, name: "Lab", base: "https://fixture.example/v1", key: nil, manual: id, stream: true)
+        XCTAssertNil(studio.reasoningEffort)
+        studio.setEffort(.high)
+        studio.draft = "First"; studio.send()
+        let first = try XCTUnwrap(studio.thread?.id)
+        studio.setEffort(.low) // Changes the next request, not the one in flight.
+        let completed = try await eventually { studio.working == nil }; XCTAssertTrue(completed)
+        let requests = await client.requests
+        XCTAssertEqual(requests.map(\.model), [id]); XCTAssertEqual(requests.map(\.effort), [.high])
+        let reloaded = Studio(disk: disk, vault: MemoryVault(), client: client)
+        XCTAssertEqual(reloaded.reasoningEffort, .low)
+        reloaded.newChat(); XCTAssertNil(reloaded.reasoningEffort)
+        reloaded.setEffort(.medium); reloaded.open(first); XCTAssertEqual(reloaded.reasoningEffort, .low)
+        reloaded.setEffort(nil); reloaded.draft = "Second"; reloaded.send()
+        let second = try await eventually { reloaded.working == nil }; XCTAssertTrue(second)
+        let final = await client.requests
+        XCTAssertEqual(final.map(\.effort), [.high, nil])
+        reloaded.newChat(); XCTAssertEqual(reloaded.reasoningEffort, .medium)
+    }
+}
+
+private actor EffortRecorder: PortalServing {
+    struct Request: Sendable { let model: String; let effort: ReasoningEffort? }
+    private(set) var requests: [Request] = []
+    func discover(base: URL, key: String) async throws -> [String] { ["gpt-6.2-sol"] }
+    func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?, receive: @escaping @Sendable (String) async -> Void) async throws {
+        requests.append(Request(model: model, effort: effort)); await receive("OK")
+    }
 }

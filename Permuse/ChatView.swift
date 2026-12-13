@@ -9,6 +9,7 @@ struct ChatView: View {
     @AppMotion private var motion
     @FocusState private var composing: Bool
     @State private var routeSheet = false
+    @State private var effortSheet = false
     @State private var follow = true
     @State private var atEnd = true
     @State private var pulse = 0
@@ -21,6 +22,10 @@ struct ChatView: View {
                         .accessibilityLabel("Open sidebar").accessibilityIdentifier("sidebar")
                 }
                 Spacer()
+                if studio.routeProvider != nil, studio.routeModel != nil {
+                    effortButton
+                    Spacer()
+                }
                 Button { composing = false; withAnimation(motion.selection) { studio.newChat(); follow = true } } label: { Image(systemName: "square.and.pencil").frame(width: 44, height: 44).floating() }
                     .accessibilityLabel("New conversation").accessibilityIdentifier("newChat")
             }.buttonStyle(Press()).foregroundStyle(Ink.paper).padding(.horizontal, 14)
@@ -36,6 +41,30 @@ struct ChatView: View {
     }
     private var sidebarGlyph: some View {
         Image(systemName: "sidebar.left").frame(width: 44, height: 44).floating().contentTransition(motion.glyph)
+    }
+    private var effortButton: some View {
+        let selected = studio.reasoningEffort?.title ?? "Auto"
+        return Button {
+            composing = false; effortSheet = true
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "slider.horizontal.3")
+                Text("Effort: \(selected)").lineLimit(2)
+                Image(systemName: "chevron.down").font(.caption2)
+            }.font(.subheadline.weight(.medium)).padding(.horizontal, 12).padding(.vertical, 6)
+                .background(Ink.raised, in: Capsule()).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Reasoning effort").accessibilityValue(selected)
+        .accessibilityIdentifier("reasoning-effort").disabled(studio.locked)
+        .confirmationDialog("Reasoning effort", isPresented: $effortSheet, titleVisibility: .visible) {
+            Button("Auto") { studio.setEffort(nil) }
+            ForEach(ReasoningEffort.allCases, id: \.self) { level in
+                Button(level.title) { studio.setEffort(level) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Choose how much reasoning to request for the next message. Not all models support explicit levels. Auto uses the provider’s default.")
+        }
     }
     private var welcome: some View {
         ViewThatFits(in: .vertical) {
@@ -56,7 +85,7 @@ struct ChatView: View {
                 ScrollView {
                     LazyVStack(alignment:.leading,spacing:24) {
                         Text(thread.title).font(.system(.title2,design:.serif)).accessibilityAddTraits(.isHeader)
-                        ForEach(thread.messages) { entry in MessageRow(entry:entry,model:thread.route.model).id(entry.id).transition(motion.appear) }
+                        ForEach(thread.messages) { entry in MessageRow(entry:entry,model:ModelName.display(thread.route.model)).id(entry.id).transition(motion.appear) }
                         Color.clear.frame(height:1).id("last").accessibilityHidden(true).onAppear { atEnd = true }.onDisappear { atEnd = false }
                     }.frame(maxWidth:640,alignment:.leading).padding(.horizontal,20).padding(.vertical,18).animation(motion.selection,value:thread.messages.count)
                 }.scrollDismissesKeyboard(.interactively)
@@ -70,8 +99,8 @@ struct ChatView: View {
         }
     }
     private var routeTitle: String {
-        if let t = studio.thread { return "\(studio.routeProvider?.name ?? t.route.providerName) · \(t.route.model)" }
-        if let p = studio.routeProvider { return "\(p.name) · \(p.selected ?? "Choose model")" }; return "Choose a provider"
+        if let t = studio.thread { return "\(studio.routeProvider?.name ?? t.route.providerName) · \(ModelName.display(t.route.model))" }
+        if let p = studio.routeProvider { return "\(p.name) · \(p.selected.map(ModelName.display) ?? "Choose model")" }; return "Choose a provider"
     }
     private var routeButton: some View {
         let empty = studio.thread == nil && studio.library.providers.isEmpty
@@ -130,7 +159,17 @@ struct RouteSheet: View {
         NavigationStack {
             Group {
                 if let t = studio.thread {
-                    ScrollView { VStack(alignment:.leading,spacing:18) { Kicker("Pinned to this thread"); Text(t.route.model).font(.title2).textSelection(.enabled); Text(studio.routeProvider?.name ?? t.route.providerName); if let p = studio.routeProvider { Text(p.base).font(.system(.footnote,design:.monospaced)).foregroundStyle(Ink.muted) }; NoteBox(icon:"pin",text:"Every message in this conversation goes to the same provider and model. Start a new conversation to change them."); Button { studio.newChat(); dismiss() } label:{ ActionLabel(title:"Start new conversation",icon:"square.and.pencil",filled:true) }.buttonStyle(Press()) }.padding(20) }
+                    ScrollView { VStack(alignment:.leading,spacing:18) {
+                        Kicker("Pinned to this thread")
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(ModelName.display(t.route.model)).font(.title2)
+                            Text(t.route.model).font(.system(.footnote, design: .monospaced)).foregroundStyle(Ink.muted).textSelection(.enabled)
+                        }
+                        Text(studio.routeProvider?.name ?? t.route.providerName)
+                        if let p = studio.routeProvider { Text(p.base).font(.system(.footnote,design:.monospaced)).foregroundStyle(Ink.muted) }
+                        NoteBox(icon:"pin",text:"Every message in this conversation goes to the same provider and model. Start a new conversation to change them.")
+                        Button { studio.newChat(); dismiss() } label:{ ActionLabel(title:"Start new conversation",icon:"square.and.pencil",filled:true) }.buttonStyle(Press())
+                    }.padding(20) }
                 } else { ModelList(fixed:nil) { dismiss() } }
             }.canvas().navigationTitle("Conversation route").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { dismiss() } } }
         }
