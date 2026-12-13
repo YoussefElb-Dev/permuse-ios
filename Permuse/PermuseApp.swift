@@ -28,6 +28,9 @@ struct RootView: View {
             else { Workspace().transition(motion.screen) }
         }
         .animation(motion.selection,value:studio.locked)
+        .sheet(item:$studio.assistantSheet,onDismiss:{ studio.assistantInput = nil }) { item in
+            AssistantToolSheet(item:item).environmentObject(studio).environmentObject(studio.skills)
+        }
         .task { studio.checkInbox(); studio.refreshStale(); studio.takeShortcut() }
         .onReceive(NotificationCenter.default.publisher(for:.init("ShortcutDraftReady"))) { _ in studio.takeShortcut() }
         .alert("Permuse",isPresented:Binding(get:{ studio.notice != nil },set:{ if !$0 { studio.notice = nil } })) { Button("OK") { studio.notice = nil } } message: { Text(studio.notice ?? "") }
@@ -142,6 +145,8 @@ private struct Workspace: View {
     @ViewBuilder private func page(for tab: Studio.Tab) -> some View {
         switch tab {
         case .chat: ChatView(drawerObscuresChat: drawer != .closed) { setDrawer(true) }
+        case .images: ImageStudioView()
+        case .explore: AssistantExploreView()
         case .library: NavigationStack { HistoryView() }
         case .providers: ProvidersView()
         }
@@ -153,6 +158,8 @@ private struct Workspace: View {
     private var dock: some View {
         HStack(spacing: 2) {
             destination(.chat, "Chat", "bubble.left")
+            destination(.images, "Images", "photo.on.rectangle")
+            destination(.explore, "Explore", "square.grid.2x2")
             destination(.library, "Library", "books.vertical")
             destination(.providers, "Providers", "slider.horizontal.3")
         }.padding(4).floating(30).frame(maxWidth: 620).padding(.horizontal, 14).padding(.vertical, 5)

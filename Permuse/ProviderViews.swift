@@ -1,6 +1,6 @@
 import SwiftUI
 
-private struct EditorRequest: Identifiable { var id = UUID(); var existing: Provider?; var nim = false }
+private struct EditorRequest: Identifiable { var id = UUID(); var existing: Provider?; var nim = false; var openAI = false }
 struct ProvidersView: View {
     @EnvironmentObject var studio: Studio
     @AppMotion private var motion
@@ -21,12 +21,13 @@ struct ProvidersView: View {
                 }
                 VStack(alignment:.leading,spacing:10) {
                     Kicker("Add a connection")
+                    Button { editor = EditorRequest(openAI:true) } label:{ HStack(spacing:12) { Image(systemName:"bubble.left.and.bubble.right").font(.title2).foregroundStyle(Ink.accent); VStack(alignment:.leading,spacing:5) { Text("OpenAI API").font(.headline); Text("Chat, web search and images with an API key").font(.footnote).foregroundStyle(Ink.muted) }; Spacer(); Image(systemName:"plus.circle").foregroundStyle(Ink.accent) }.padding(.vertical,10) }.buttonStyle(Press()).accessibilityIdentifier("addOpenAI")
                     Button { withAnimation(motion.selection) { editor = EditorRequest(nim:true) } } label:{ HStack(alignment:.center,spacing:12) { Image(systemName:"cpu").font(.title2).foregroundStyle(Ink.accent).accessibilityHidden(true); VStack(alignment:.leading,spacing:5) { Text("NVIDIA NIM").font(.headline); Text("Hosted API preset").font(.footnote).foregroundStyle(Ink.muted) }; Spacer(); Image(systemName:"plus.circle").foregroundStyle(Ink.accent) }.padding(.vertical, 10) }.buttonStyle(Press()).accessibilityIdentifier("addNIM")
                     Button { withAnimation(motion.selection) { editor = EditorRequest() } } label:{ HStack(spacing:12) { Image(systemName:"server.rack").foregroundStyle(Ink.accent); Text("Custom provider"); Spacer(); Image(systemName:"plus.circle").foregroundStyle(Ink.muted) }.frame(minHeight:48) }.buttonStyle(Press()).accessibilityIdentifier("addCustom")
                 }
                 NoteBox(icon:"lock.shield",text:"No Permuse account or relay. Prompts and conversation context go directly to the selected provider when you send. Its own data policy applies.")
             }.padding(20).frame(maxWidth:640) }.canvas().navigationTitle("Providers").navigationBarTitleDisplayMode(.inline)
-            .sheet(item:$editor) { request in ProviderEditor(existing:request.existing,nim:request.nim).environmentObject(studio) }
+            .sheet(item:$editor) { request in ProviderEditor(existing:request.existing,nim:request.nim,openAI:request.openAI).environmentObject(studio) }
         }
     }
 }
@@ -42,8 +43,8 @@ struct ProviderEditor: View {
     @State private var stream:Bool
     @State private var replace = false
     @State private var error: String?
-    init(existing:Provider?,nim:Bool) {
-        self.existing = existing; _fileParts = State(initialValue:existing?.fileParts ?? false); _usage = State(initialValue:existing?.requestUsage ?? false); _name = State(initialValue:existing?.name ?? (nim ? "NVIDIA NIM" : "")); _base = State(initialValue:existing?.base ?? (nim ? Endpoint.nvidia : "")); _stream = State(initialValue:existing?.stream ?? true)
+    init(existing:Provider?,nim:Bool,openAI:Bool = false) {
+        self.existing = existing; _fileParts = State(initialValue:existing?.fileParts ?? false); _usage = State(initialValue:existing?.requestUsage ?? false); _name = State(initialValue:existing?.name ?? (openAI ? "OpenAI" : nim ? "NVIDIA NIM" : "")); _base = State(initialValue:existing?.base ?? (openAI ? "https://api.openai.com/v1" : nim ? Endpoint.nvidia : "")); _stream = State(initialValue:existing?.stream ?? true)
     }
     private func save() {
         do { _ = try studio.saveProvider(existing:existing?.id,name:name,base:base,key:existing == nil || replace ? key : nil,manual:model,stream:stream,requestUsage:usage,fileParts:fileParts); key = ""; dismiss() } catch { self.error = error.localizedDescription }

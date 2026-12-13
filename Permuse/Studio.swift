@@ -4,9 +4,24 @@ import UIKit
 import LocalAuthentication
 
 @MainActor final class Studio: ObservableObject {
-    enum Tab: Hashable { case chat, library, providers }
+    enum Tab: Hashable { case chat, images, explore, library, providers }
     @Published private(set) var library: Library
     @Published var tab: Tab = .chat
+    @Published var assistantSheet: AssistantDestination?
+    @Published var excludedTurnIDs = Set<UUID>()
+    @Published var includeInstructions = true
+    @Published var imagePromptSeed: String?
+    @Published var assistantInput: String?
+    lazy var skills = AssistantSkillsStore(folder:disk.folder.appendingPathComponent("AssistantSkills",isDirectory:true))
+    var pendingToolFromChat: AssistantDestination?
+    func showAssistant(_ destination: AssistantDestination) {
+        if destination == .images { tab = .images } else { assistantSheet = destination }
+    }
+    func runCommand(_ command: AssistantCommand) {
+        guard !locked, !ephemeral, library.lastThread == thread?.id else {return}
+        if command.destination == .images { imagePromptSeed = command.input } else { assistantInput = command.input }
+        draft = ""; showAssistant(command.destination)
+    }
     @Published private(set) var working: UUID?
     @Published private(set) var scanning = Set<UUID>()
     @Published private(set) var discoveryNotes: [UUID:String] = [:]
@@ -34,6 +49,7 @@ import LocalAuthentication
     }
     func relockProjects() {
         guard hasProtectedProjects else {return}
+        assistantSheet = nil; pendingToolFromChat = nil; imagePromptSeed = nil; assistantInput = nil
         if let working,library.threads.first(where:{$0.id==working}).map({projectPrivacy.protectedProjects.contains($0.project ?? UUID())}) == true {stop()}
         checkpoint()
         for t in library.threads where projectPrivacy.protectedProjects.contains(t.project ?? UUID()) {
@@ -105,7 +121,7 @@ import LocalAuthentication
     }
     func provider(_ id: UUID?) -> Provider? { library.providers.first { $0.id == id } }
     var busyHere: Bool { working != nil && working == library.lastThread }
-    var canSend: Bool { !locked && working == nil && !preparingBrief && routeProvider != nil && routeModel != nil && !draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
+    var canSend: Bool { !locked && (library.lastThread == nil || thread != nil) && working == nil && !preparingBrief && routeProvider != nil && routeModel != nil && !draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
     func persist() {
         guard !locked, !ephemeral else { return }; do { try disk.save(library); lastWrite = Date() }
         catch { notice = "Could not save the library. Your changes are still in memory. Check device storage and unlock the phone before closing Permuse." }
@@ -168,9 +184,10 @@ import LocalAuthentication
     private var draftKey: String { library.lastThread?.uuidString ?? "new" }
     func open(_ id: UUID?) {
         if let id, !visibleThreads.contains(where:{$0.id == id}) {notice="Unlock the project to open this conversation.";return}
+        if id != library.lastThread { excludedTurnIDs.removeAll(); includeInstructions = true; assistantInput = nil; imagePromptSeed = nil }
         rememberSharedText(); drafts[draftKey] = draft; imageDrafts[draftKey] = imageDraft; uploadDrafts[draftKey] = uploadDraft; library.lastThread = id; uploadDraft = uploadDrafts[draftKey]; imageDraft = imageDrafts[draftKey]; draft = drafts[draftKey] ?? thread?.sharedText ?? ""; tab = .chat; persist()
     }
-    func newChat() { open(nil) }
+    func newChat() { if !ephemeral { skills.discardDraftSkill() }; open(nil) }
     func togglePin(_ id: UUID) {
         guard let index = library.threads.firstIndex(where: { $0.id == id }) else { return }
         let pinned = library.threads[index].pinned == true
@@ -284,6 +301,14 @@ import LocalAuthentication
             library.threads.insert(t,at:0); open(t.id); draft = shared; try disk.save(library); try FileManager.default.removeItem(at:url); checkInbox()
         } catch { notice = "Could not import the shared draft." }
     }
+    var completeHistory: [Entry] { thread?.messages.filter { $0.state == .complete } ?? [] }
+    var includedHistory: [Entry] { completeHistory.filter { !excludedTurnIDs.contains($0.id) } }
+    var turnInstructions: String {
+        guard !locked, library.lastThread == thread?.id else { return "" }
+        let base = thread?.instructions ?? (thread == nil ? pendingInstructions : nil)
+        let extra = ephemeral ? "" : skills.turnInstructions(threadID:thread?.id,projectID:thread?.project,isTemporary:false,isLocked:!canAccess(thread?.project))
+        return [base ?? "",extra].filter { !$0.isEmpty }.joined(separator:"\n\n")
+    }
     func send() {
         guard canSend, let p = routeProvider, let model = routeModel else { return }
         let question = draft.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -294,12 +319,14 @@ import LocalAuthentication
         var attachID: UUID?; var uploadRef: StoredUpload?
         var context = [Turn]()
         do {
-            if let instructions = thread?.instructions ?? (thread == nil ? pendingInstructions : nil), !instructions.isEmpty { context.append(Turn(role:.system,content:instructions)) }
-            guard uploadDraft == nil && !(thread?.messages.contains { $0.upload != nil } ?? false) || (p.fileParts == true && !ephemeral) else { throw LocalFailure("This conversation includes an original file. Enable file attachments on a compatible provider, or use extracted text in a new chat.") }
+            let instructions = includeInstructions ? turnInstructions : ""
+            if !instructions.isEmpty { context.append(Turn(role:.system,content:instructions)) }
+            let history = includedHistory
+            guard uploadDraft == nil && !history.contains(where:{ $0.upload != nil }) || (p.fileParts == true && !ephemeral) else { throw LocalFailure("This conversation includes an original file. Enable file attachments on a compatible provider, or leave the file out in Send preview.") }
             var fileBytes = uploadDraft?.data.count ?? 0
             guard fileBytes <= 32_000_000 else { throw LocalFailure("The original file exceeds 32 MB.") }
             var bytes = imageDraft?.count ?? 0
-            for e in thread?.messages ?? [] where e.state == .complete {
+            for e in history {
                 let image = try e.imageID.flatMap { ephemeral ? volatileImages[$0] : try disk.image($0) }; bytes += image?.count ?? 0
                 guard bytes < 12_000_000 else { throw LocalFailure("This chat has too many images to send. Start a new chat or branch from an earlier message.") }
                 let file = try e.upload.map { try disk.upload($0) }; fileBytes += file?.data.count ?? 0
@@ -310,10 +337,12 @@ import LocalAuthentication
         } catch { notice = error.localizedDescription; return }
         if thread == nil {
             var t = ChatThread(reasoningEffort:effort,route:.init(providerID:p.id,providerName:p.name,model:model)); t.title = String(question.split(whereSeparator: { $0.isWhitespace }).joined(separator:" ").prefix(64))
+            if !ephemeral { do { try skills.bindDraftSkill(to:t.id,projectID:nil,isTemporary:false,isLocked:locked) } catch { notice=error.localizedDescription; return } }
             t.instructions = pendingInstructions; pendingInstructions = nil; uploadDrafts["new"] = nil; imageDrafts["new"] = nil; library.threads.insert(t,at:0); drafts["new"] = nil; library.lastThread = t.id
             pendingEffort = nil
         }
         guard let ti = library.threads.firstIndex(where: { $0.id == library.lastThread }) else { return }
+        excludedTurnIDs.removeAll(); includeInstructions = true
         draft = ""; drafts[draftKey] = nil; let id = library.threads[ti].id
         library.threads[ti].sharedText = nil; library.threads[ti].messages.append(Entry(role:.user,text:question,imageID:attachID,upload:uploadRef)); uploadDraft=nil; uploadDrafts[draftKey]=nil; imageDraft = nil; imageDrafts[draftKey] = nil; responseStart = Date()
         library.threads[ti].messages.append(Entry(role:.assistant,text:"",state:.writing)); library.threads[ti].updated = Date()

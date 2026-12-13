@@ -5,7 +5,7 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 ## Included
 
 - Near-black graphite UI with warm neutral text, native system Dynamic Type, VoiceOver labels, and Reduce Motion behavior.
-- Chat, Library, and Providers tabs.
+- Chat, Images, Explore, Library, and Providers.
 - Custom HTTPS provider profiles and an NVIDIA NIM preset (`https://integrate.api.nvidia.com/v1`).
 - Per-provider model discovery from `/models`, searchable models, and an explicit exact-ID manual fallback.
 - Models show readable names (for example, `gpt-6.2-sol` → **GPT 6.2 Sol**). The picker shows and searches both the display name and the exact API ID; requests always use the latter.
@@ -13,6 +13,25 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 - Atomic, protected local conversation history.
 - Streaming OpenAI-compatible `/chat/completions`, cancellation, bounded responses, partial reply recovery, and no automatic retry.
 - Conversation routes pinned to the provider UUID and model selected when the thread begins.
+
+## New in 1.5
+
+Open **Images** from the sidebar or tap **Create image** in a new chat. Select a saved provider, enter an image model ID that it supports, and describe the result. **Edit** accepts a photo or a gallery image. Open a finished image to share it, reuse its prompt, edit it, or attach it to a chat draft. The local gallery is separate from conversations. Generation and editing require the corresponding OpenAI-compatible image endpoints; the image model can differ from your chat model.
+
+Open **Explore**, or type a command in the composer:
+
+| Command | Action |
+| --- | --- |
+| /image followed by a description | Open Images with the prompt ready, review the destination and tap Generate. |
+| /skills | Pick or create a skill, import or export instruction Markdown, and manage global or project memories. Only notes you explicitly save are remembered. Temporary chats do not use them. |
+| /plugins | Run the calculator, unit converter or date tool offline. Connect an HTTPS MCP server using Streamable HTTP, JSON or SSE replies and an optional bearer token. Review calls before running them, then edit the result before adding it to your draft. |
+| /voice | Start a hands-free conversation using iPhone speech recognition, the selected chat model, and spoken replies. Pause or interrupt at any time. |
+| /search followed by a question | Search with a provider supporting the Responses API web search tool. Results show provider-supplied HTTPS citations. |
+| /canvas followed by text | Request a rewrite of one paragraph, compare, accept or undo the change, and return your document to chat. |
+| /preview | Review instructions, earlier messages and attachments, and omit items from the next request. |
+| /help | See capabilities, permissions and provider requirements. |
+
+**Providers → OpenAI API** sets the official API base URL. A ChatGPT subscription does not supply API credentials or cover API charges. Permuse does not sign in to ChatGPT, sync its history or install GPT Store apps. Its skills are declarative instructions; remote plugins use MCP. Provider capabilities and fees vary. Images, canvas, web and remote plugin calls can incur charges outside the chat token meter.
 
 ## New in 1.4
 
@@ -79,7 +98,7 @@ See [private releases](https://github.com/YoussefElb-Dev/permuse-ios/releases) f
 
 ## Configure a provider
 
-1. Open **Providers** and choose NVIDIA NIM or Custom provider.
+1. Open **Providers** and choose OpenAI API, NVIDIA NIM or Custom provider.
 2. Enter the provider's HTTPS API root, its bearer key, and optionally an exact model ID.
 3. Save. Permuse asks that provider's `/models` endpoint and keeps its catalog separate from every other provider.
 4. Start a new conversation, choose a model, and send. The composer always shows the pinned provider and model.

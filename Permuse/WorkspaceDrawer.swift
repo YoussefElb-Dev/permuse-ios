@@ -35,6 +35,8 @@ struct WorkspaceDrawer: View {
                         Button { studio.newChat(); close() } label: {
                             Label("New chat", systemImage: "square.and.pencil").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(minHeight: 46).foregroundStyle(Ink.canvas).background(Ink.accent, in: RoundedRectangle(cornerRadius: 14))
                         }.padding(.vertical, 6)
+                        nav("Images", "photo.on.rectangle", .images).accessibilityIdentifier("drawer-images")
+                        nav("Explore tools", "square.grid.2x2", .explore).accessibilityIdentifier("drawer-explore")
                         nav("Library", "books.vertical", .library).accessibilityIdentifier("drawer-library")
                         nav("Providers", "slider.horizontal.3", .providers)
                         Divider().padding(.vertical, 7)

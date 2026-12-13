@@ -32,6 +32,8 @@ struct ChatView: View {
                     effortButton
                     Spacer()
                 }
+                Button { composing = false; reader.stop(); studio.assistantSheet = .voice } label: { Image(systemName:"waveform").frame(width:44,height:44).floating() }
+                    .accessibilityLabel("Voice conversation").accessibilityIdentifier("open-voice")
                 Button { composing = false; withAnimation(motion.selection) { studio.newChat(); follow = true } } label: { Image(systemName: "square.and.pencil").frame(width: 44, height: 44).floating() }
                     .accessibilityLabel("New conversation").accessibilityIdentifier("newChat")
             }.buttonStyle(Press()).foregroundStyle(Ink.paper).padding(.horizontal, 14)
@@ -41,7 +43,9 @@ struct ChatView: View {
             }.frame(maxWidth:.infinity,maxHeight:.infinity).animation(motion.selection,value:studio.library.lastThread)
             composer
         }.canvas()
-        .sheet(isPresented:$toolsSheet) { ConversationTools { target in jumpTo = target }.environmentObject(studio).presentationDragIndicator(.visible) }
+        .sheet(isPresented:$toolsSheet,onDismiss:{
+            if let item = studio.pendingToolFromChat { studio.pendingToolFromChat = nil; studio.showAssistant(item) }
+        }) { ConversationTools { target in jumpTo = target }.environmentObject(studio).presentationDragIndicator(.visible) }
         .sheet(item:$branching) { BranchPicker(entry:$0).environmentObject(studio).presentationDragIndicator(.visible) }
         .sheet(isPresented:$routeSheet) { RouteSheet().environmentObject(studio).presentationDragIndicator(.visible) }
         .sensoryFeedback(.impact(weight:.light),trigger:pulse)
@@ -87,7 +91,17 @@ struct ChatView: View {
             Seal(size: 40)
             Text("What’s on your mind?").font(.system(.largeTitle, design: .serif)).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
             routeButton
+            if !studio.ephemeral { ViewThatFits(in:.horizontal) {
+                HStack(spacing:8) { starter(.images); starter(.skills) }
+                VStack(spacing:4) { starter(.images); starter(.skills) }
+            } }
         }.padding(20)
+    }
+    private func starter(_ item: AssistantDestination) -> some View {
+        Button { composing = false; studio.showAssistant(item) } label: {
+            Label(item == .images ? "Create image" : "Use a skill", systemImage:item.icon)
+                .font(.subheadline).padding(.horizontal,14).frame(minHeight:44).panel(radius:22)
+        }.buttonStyle(Press()).accessibilityIdentifier("starter-" + item.rawValue)
     }
     private func transcript(_ thread:ChatThread) -> some View {
         ScrollViewReader { proxy in
@@ -152,6 +166,8 @@ struct ChatView: View {
                     ZStack {
                         if studio.busyHere {
                             Button { studio.stop(); pulse += 1 } label: { Image(systemName:"stop.fill").frame(width:44,height:44).foregroundStyle(Ink.canvas).background(Ink.accent,in:Circle()).contentTransition(motion.glyph) }.buttonStyle(Press()).accessibilityLabel("Stop response").accessibilityIdentifier("stop").transition(motion.appear)
+                        } else if !studio.ephemeral, let command = AssistantCommand.parse(studio.draft) {
+                            Button { composing = false; studio.runCommand(command) } label: { Image(systemName:command.destination.icon).frame(width:44,height:44).foregroundStyle(Ink.canvas).background(Ink.accent,in:Circle()) }.buttonStyle(Press()).accessibilityLabel("Open " + command.destination.title).accessibilityIdentifier("run-command")
                         } else {
                             Button { composing = false; follow = true; studio.send(); pulse += 1 } label: { Image(systemName:"arrow.up").font(.body.weight(.bold)).frame(width:44,height:44).foregroundStyle(studio.canSend ? Ink.canvas : Ink.muted).background(studio.canSend ? Ink.accent : Ink.raised,in:Circle()).contentTransition(motion.glyph) }.buttonStyle(Press()).disabled(!studio.canSend).accessibilityLabel("Send message").accessibilityIdentifier("send").transition(motion.appear)
                         }

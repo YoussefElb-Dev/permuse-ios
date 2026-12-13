@@ -33,6 +33,11 @@ struct PortalClient: PortalServing {
     func discover(base: URL, key: String) async throws -> [String] {
         try await withBytes(Wire.catalog(base:base,key:key)) { bytes,_ in try Wire.models(await bounded(bytes)) }
     }
+    func search(base:URL,key:String,model:String,question:String) async throws -> ResearchAnswer {
+        let request=try ResearchWire.request(base:base,key:key,model:model,question:question)
+        do { return try await withBytes(request) { bytes,_ in try ResearchWire.answer(await bounded(bytes)) } }
+        catch PortalError.status(let status) where [400,404,405,422].contains(status) {throw ResearchFailure.unsupported}
+    }
     func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?, requestUsage: Bool,
                receive: @escaping @Sendable (String) async -> Void) async throws -> ReplyInfo {
         let request = try Wire.chat(base:base,key:key,model:model,messages:context,stream:stream,effort:effort,requestUsage:requestUsage)

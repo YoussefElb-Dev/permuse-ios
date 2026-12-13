@@ -52,6 +52,14 @@ struct ConversationTools: View {
     var body: some View {
         NavigationStack { List {
             DeviceToolLinks(close: { dismiss() })
+            if !studio.ephemeral {
+                Section("Assistant tools") {
+                    ForEach([AssistantDestination.images, .skills, .plugins, .voice, .web, .canvas, .preview]) { destination in
+                        Button { studio.pendingToolFromChat = destination; dismiss() } label: { Label(destination.title,systemImage:destination.icon) }
+                            .accessibilityIdentifier("tool-" + destination.rawValue)
+                    }
+                }
+            }
             if !studio.sharedDrafts.isEmpty { Section("Shared inbox") { ForEach(Array(studio.sharedDrafts.enumerated()),id:\.element) { index,url in
                 Button("Open shared draft \(index + 1)") { studio.importDraft(url); dismiss() }
             } } }

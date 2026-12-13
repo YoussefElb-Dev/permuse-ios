@@ -13,8 +13,8 @@ settings:
     SWIFT_VERSION: "5.0"
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "1.4.0"
-    CURRENT_PROJECT_VERSION: "5"
+    MARKETING_VERSION: "1.5.0"
+    CURRENT_PROJECT_VERSION: "6"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     GENERATE_INFOPLIST_FILE: YES
     SUPPORTS_MACCATALYST: NO
@@ -38,8 +38,8 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         NSLocationWhenInUseUsageDescription: Use your current location once so you can review it and add it to a chat draft.
         NSCameraUsageDescription: Take a photo for a question or scan a document for its text.
-        NSMicrophoneUsageDescription: Capture your voice when you start dictating a chat draft.
-        NSSpeechRecognitionUsageDescription: Transcribe speech into editable text for your draft.
+        NSMicrophoneUsageDescription: Capture your voice when you start dictation or a hands-free conversation.
+        NSSpeechRecognitionUsageDescription: Transcribe speech for a chat draft or a voice conversation you start.
         NSCalendarsFullAccessUsageDescription: Show events you select for a chat or save an event you review.
         NSRemindersFullAccessUsageDescription: Show reminders you select for a chat or save a reminder you review.
         NSContactsUsageDescription: Let you choose contact details to add to a chat draft.
@@ -55,8 +55,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.permuse.iphone
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: "1.4.0"
-        CURRENT_PROJECT_VERSION: "5"
+        MARKETING_VERSION: "1.5.0"
+        CURRENT_PROJECT_VERSION: "6"
         CODE_SIGN_ENTITLEMENTS: Shared/Permuse.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   PermuseShare:

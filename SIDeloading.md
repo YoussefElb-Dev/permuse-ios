@@ -2,11 +2,11 @@
 
 The release is a generic **iPhoneOS arm64 device build**, not a Simulator app. An unsigned IPA cannot be installed just by opening it in Files.
 
-1. Sign in to the private repository and download `Permuse-1.4.0-unsigned.ipa` and `SHA256SUMS`, or use the delivery files. Compare the SHA-256 **before** signing: `shasum -a 256 Permuse-1.4.0-unsigned.ipa` (macOS) or `Get-FileHash .\Permuse-1.4.0-unsigned.ipa -Algorithm SHA256` (PowerShell).
+1. Sign in to the private repository and download `Permuse-1.5.0-unsigned.ipa` and `SHA256SUMS`, or use the delivery files. Compare the SHA-256 **before** signing: `shasum -a 256 Permuse-1.5.0-unsigned.ipa` (macOS) or `Get-FileHash .\Permuse-1.5.0-unsigned.ipa -Algorithm SHA256` (PowerShell).
 2. On your computer, open a trusted personal signing tool such as Sideloadly, USB-connect and unlock your iPhone, and trust the computer if prompted. Choose the iPhone and the downloaded **IPA**, not the source ZIP.
 3. Sign with your own Apple account/team and start installation. Let the signer use a bundle identifier that your team can provision. Keep the same team and identifier for updates. Signing changes the file hash; never give your Apple or provider credentials to this repository or its CI.
 4. If prompted on the phone, enable **Settings → Privacy & Security → Developer Mode**, restart, and trust your developer app under **Settings → General → VPN & Device Management** if shown. With a free Personal Team you typically need to re-sign every seven days; your actual signing profile controls expiry.
-5. Open **Permuse → Providers → NVIDIA NIM** (or **Custom provider**). Enter your provider key *in the app*, save, and select a chat model. If discovery is unavailable, enter the exact model ID. Start a new conversation and send a short message. The selected provider receives that conversation; Permuse has no backend relay.
+5. Open **Permuse → Providers → OpenAI API** (or **NVIDIA NIM** or **Custom provider**). Enter your provider key *in the app*, save, and select a chat model. If discovery is unavailable, enter the exact model ID. Start a new conversation and send a short message. The selected provider receives that conversation; Permuse has no backend relay.
 
 Physical installation and live provider access need your hardware and account. Passing simulator tests and a verified device archive do not prove either one.
 

@@ -20,7 +20,7 @@ def inspect(path):
         plist = plistlib.loads(archive.read(prefix + 'Info.plist'))
         assert plist['CFBundlePackageType'] == 'APPL' and plist['CFBundleIdentifier'] == 'app.permuse.iphone'
         assert plist['CFBundleSupportedPlatforms'] == ['iPhoneOS'] and plist['MinimumOSVersion'] == '17.0'
-        expected = {'UIDeviceFamily': [1], 'CFBundleShortVersionString': '1.4.0', 'CFBundleVersion': '5'}
+        expected = {'UIDeviceFamily': [1], 'CFBundleShortVersionString': '1.5.0', 'CFBundleVersion': '6'}
         for key, value in expected.items():
             assert plist.get(key) == value, f'{key}: expected {value!r}, got {plist.get(key)!r}'
         for usage in ('NSLocationWhenInUseUsageDescription', 'NSCameraUsageDescription', 'NSMicrophoneUsageDescription',
