@@ -90,6 +90,12 @@ import UIKit
         drafts[draftKey] = draft; library.lastThread = id; draft = drafts[draftKey] ?? ""; tab = .chat; persist()
     }
     func newChat() { open(nil) }
+    func togglePin(_ id: UUID) {
+        guard let index = library.threads.firstIndex(where: { $0.id == id }) else { return }
+        let pinned = library.threads[index].pinned == true
+        library.threads[index].pinned = pinned ? nil : true
+        persist()
+    }
     func rename(_ id: UUID, to raw: String) {
         let t = raw.trimmingCharacters(in:.whitespacesAndNewlines); guard !t.isEmpty, let i = library.threads.firstIndex(where: { $0.id == id }) else { return }
         library.threads[i].title = String(t.prefix(100)); persist()

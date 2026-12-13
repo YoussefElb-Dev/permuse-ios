@@ -21,6 +21,7 @@ struct Entry: Identifiable, Codable, Equatable {
     var id = UUID(); let role: Role; var text: String; var state: EntryState = .complete; var note: String?
 }
 struct ChatThread: Identifiable, Codable, Equatable {
+    var pinned: Bool? = nil // Older libraries omit this key.
     var id = UUID(); let route: ChatRoute; var title = "New conversation"; var updated = Date(); var messages: [Entry] = []
     var context: [Turn] { messages.compactMap { entry in
         guard entry.state == .complete, !entry.text.isEmpty else { return nil }; return Turn(role:entry.role, content:entry.text)

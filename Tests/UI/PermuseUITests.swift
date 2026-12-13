@@ -64,7 +64,19 @@ final class PermuseUITests: XCTestCase {
         let result = app.staticTexts.matching(NSPredicate(format:"label CONTAINS[c] %@", "change your mind")).firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 15))
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Permuse fixture conversation"; shot.lifetime = .keepAlways; add(shot)
+        app.buttons["sidebar"].tap(); app.buttons["Pin chat"].tap()
+        XCTAssertTrue(app.staticTexts["Pinned"].exists)
+        let menu = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); menu.name = "Pinned conversation drawer"; menu.lifetime = .keepAlways; add(menu)
         app.terminate(); app.launchArguments = ["-PermuseUITest", "-KeepLibrary"]; app.launch()
+        app.buttons["sidebar"].tap()
+        XCTAssertTrue(app.buttons["Unpin chat"].waitForExistence(timeout: 3))
+        app.buttons["Unpin chat"].tap(); XCTAssertFalse(app.staticTexts["Pinned"].exists)
+        let lookup = app.textFields["drawer-search"]
+        lookup.tap(); lookup.typeText("unmatchedxyz")
+        XCTAssertTrue(app.staticTexts["No matching chats"].exists)
+        app.buttons["Clear search"].tap(); lookup.tap(); lookup.typeText("change your mind")
+        let match = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "drawer-thread-")).firstMatch
+        XCTAssertTrue(match.isHittable); match.tap(); XCTAssertTrue(result.waitForExistence(timeout: 5))
         app.buttons["sidebar"].tap(); app.buttons["drawer-library"].tap()
         let row = app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@", "thread-")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 8)); row.tap()

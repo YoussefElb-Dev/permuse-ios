@@ -44,9 +44,6 @@ private struct Workspace: View {
         GeometryReader { geometry in
             let width = min(360, geometry.size.width * 0.80)
             ZStack(alignment: .leading) {
-                if sidebar {
-                    drawer.frame(width: width).transition(.move(edge: .leading))
-                }
                 VStack(spacing: 0) {
                     switch studio.tab {
                     case .chat: ChatView { setDrawer(true) }
@@ -56,10 +53,16 @@ private struct Workspace: View {
                     if studio.tab != .chat { dock.fixedSize(horizontal: false, vertical: true) }
                 }
                 .background(Ink.canvas)
-                .overlay { if sidebar { Color.black.opacity(0.16).contentShape(Rectangle()).onTapGesture { setDrawer(false) } } }
                 .accessibilityHidden(sidebar)
-                .offset(x: sidebar ? width : 0)
-            }.frame(maxWidth: .infinity, alignment: .leading).background(Ink.surface).clipped()
+                .allowsHitTesting(!sidebar)
+                if sidebar {
+                    Color.black.opacity(0.42).ignoresSafeArea().onTapGesture { setDrawer(false) }.accessibilityHidden(true)
+                    WorkspaceDrawer(close: { setDrawer(false) }, navigate: go)
+                        .frame(width: width)
+                        .background { Ink.surface.ignoresSafeArea(.container, edges: .vertical) }
+                        .transition(.move(edge: .leading))
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }.background { Ink.canvas.ignoresSafeArea() }
         .sensoryFeedback(.selection, trigger: studio.tab)
     }
@@ -85,28 +88,5 @@ private struct Workspace: View {
                 .background(selected ? Ink.raised : .clear, in: Capsule())
         }.buttonStyle(Press()).accessibilityLabel(name).accessibilityIdentifier("tab-" + name)
             .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-    private var drawer: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack { Text("Permuse").font(.title2.weight(.semibold)); Spacer(); Button { setDrawer(false) } label: { Image(systemName: "xmark").frame(width: 44, height: 44).floating() }.accessibilityLabel("Close sidebar") }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Kicker("Workspace").padding(.vertical, 8)
-                    drawerLink("Library", icon: "books.vertical") { go(.library) }
-                        .accessibilityIdentifier("drawer-library")
-                    drawerLink("Providers", icon: "slider.horizontal.3") { go(.providers) }
-                    Kicker("Recent chats").padding(.top, 24).padding(.bottom, 8)
-                    if studio.library.threads.isEmpty { Text("Your conversations will appear here.").font(.subheadline).foregroundStyle(Ink.muted).padding(.vertical, 8) }
-                    ForEach(studio.library.threads.sorted { $0.updated > $1.updated }.prefix(12)) { t in
-                        drawerLink(t.title, icon: "bubble.left") { studio.open(t.id); setDrawer(false) }
-                    }
-                }
-            }
-            Button { studio.newChat(); setDrawer(false) } label: { Label("New chat", systemImage: "square.and.pencil").font(.headline).foregroundStyle(Ink.canvas).padding(.horizontal, 20).frame(minHeight: 48).background(Ink.paper, in: Capsule()) }.frame(maxWidth: .infinity)
-        }.padding(16).buttonStyle(Press()).foregroundStyle(Ink.paper).background(Ink.surface)
-            .accessibilityAction(.escape) { setDrawer(false) }
-    }
-    private func drawerLink(_ name: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { HStack(spacing: 14) { Image(systemName: icon).frame(width: 22); Text(name).lineLimit(2); Spacer() }.padding(.vertical, 8).frame(minHeight: 48) }
     }
 }
