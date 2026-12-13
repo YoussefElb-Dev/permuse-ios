@@ -86,7 +86,7 @@ private actor EffortRecorder: PortalServing {
     struct Request: Sendable { let model: String; let effort: ReasoningEffort? }
     private(set) var requests: [Request] = []
     func discover(base: URL, key: String) async throws -> [String] { ["gpt-6.2-sol"] }
-    func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?, receive: @escaping @Sendable (String) async -> Void) async throws {
-        requests.append(Request(model: model, effort: effort)); await receive("OK")
+    func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?, requestUsage: Bool, receive: @escaping @Sendable (String) async -> Void) async throws -> ReplyInfo {
+        requests.append(Request(model: model, effort: effort)); await receive("OK"); return ReplyInfo()
     }
 }

@@ -8,6 +8,9 @@ struct ChatView: View {
     @Environment(\.dynamicTypeSize) var type
     @AppMotion private var motion
     @FocusState private var composing: Bool
+    @State private var toolsSheet = false
+    @State private var branching: Entry?
+    @State private var jumpTo: UUID?, highlighted: UUID?
     @State private var routeSheet = false
     @State private var effortSheet = false
     @State private var follow = true
@@ -35,6 +38,8 @@ struct ChatView: View {
             }.frame(maxWidth:.infinity,maxHeight:.infinity).animation(motion.selection,value:studio.library.lastThread)
             composer
         }.canvas()
+        .sheet(isPresented:$toolsSheet) { ConversationTools { target in jumpTo = target }.environmentObject(studio).presentationDragIndicator(.visible) }
+        .sheet(item:$branching) { BranchPicker(entry:$0).environmentObject(studio).presentationDragIndicator(.visible) }
         .sheet(isPresented:$routeSheet) { RouteSheet().environmentObject(studio).presentationDragIndicator(.visible) }
         .sensoryFeedback(.impact(weight:.light),trigger:pulse)
         .onChange(of:studio.library.lastThread) { _,_ in follow = true; atEnd = true }
@@ -85,14 +90,22 @@ struct ChatView: View {
                 ScrollView {
                     LazyVStack(alignment:.leading,spacing:24) {
                         Text(thread.title).font(.system(.title2,design:.serif)).accessibilityAddTraits(.isHeader)
-                        ForEach(thread.messages) { entry in MessageRow(entry:entry,model:ModelName.display(thread.route.model)).id(entry.id).transition(motion.appear) }
+                        ForEach(thread.messages) { entry in
+                            MessageRow(entry:entry,model:ModelName.display(entry.model ?? thread.route.model)).equatable()
+                                .padding(.vertical,2).background(highlighted == entry.id ? Ink.accent.opacity(0.13) : .clear,in:RoundedRectangle(cornerRadius:12))
+                                .contextMenu { Button { branching = entry } label: { Label("Branch from here",systemImage:"arrow.triangle.branch") }.disabled(entry.state == .writing) }
+                                .accessibilityAction(named:"Branch from here") { if entry.state != .writing { branching = entry } }
+                                .id(entry.id).transition(motion.appear)
+                        }
                         Color.clear.frame(height:1).id("last").accessibilityHidden(true).onAppear { atEnd = true }.onDisappear { atEnd = false }
                     }.frame(maxWidth:640,alignment:.leading).padding(.horizontal,20).padding(.vertical,18).animation(motion.selection,value:thread.messages.count)
                 }.scrollDismissesKeyboard(.interactively)
                 .simultaneousGesture(DragGesture(minimumDistance:18).onChanged { if $0.translation.height > 8 { follow = false } }.onEnded { if $0.translation.height < 0 && atEnd { follow = true } })
                 .onAppear { proxy.scrollTo("last",anchor:.bottom) }
                 .onChange(of:thread.id) { _,_ in withAnimation(motion.selection) { proxy.scrollTo("last",anchor:.bottom) } }
-                .onChange(of:thread.messages.last?.text.count) { _,_ in if follow { proxy.scrollTo("last",anchor:.bottom) } }
+                .onChange(of:jumpTo) { _,target in if let target { follow = false; withAnimation(motion.selection) { proxy.scrollTo(target,anchor:.center); highlighted = target }; jumpTo = nil } }
+                .task(id:highlighted) { guard highlighted != nil else { return }; try? await Task.sleep(for:.seconds(2)); if !Task.isCancelled { withAnimation(motion.feedback) { highlighted = nil } } }
+                .onChange(of:thread.messages.last?.text.utf8.count) { _,_ in if follow { proxy.scrollTo("last",anchor:.bottom) } }
                 .onChange(of:thread.messages.count) { _,_ in follow = true; withAnimation(motion.selection) { proxy.scrollTo("last",anchor:.bottom) } }
                 if !follow && !atEnd { Button { follow = true; withAnimation(motion.feedback) { proxy.scrollTo("last",anchor:.bottom) } } label: { Image(systemName:"arrow.down").frame(width:44,height:44).panel(radius:22) }.padding(10).accessibilityLabel("Jump to latest message") }
             }
@@ -120,7 +133,11 @@ struct ChatView: View {
         VStack(spacing: 5) {
                 if studio.thread != nil { routeButton.transition(motion.appear) }
                 if studio.thread != nil && studio.routeProvider == nil { Text("Provider removed. Start a new conversation to use another provider.").font(.footnote).foregroundStyle(Ink.accent).transition(motion.appear) }
-                HStack(alignment:.bottom,spacing:8) {
+                if studio.imageDraft != nil {
+                    HStack { Label("Image attached",systemImage:"photo"); Spacer(); Button { withAnimation(motion.feedback) { studio.imageDraft = nil } } label: { Image(systemName:"xmark.circle.fill").frame(width:44,height:44) }.accessibilityLabel("Remove image") }.font(.caption).padding(.horizontal).transition(motion.appear)
+                }
+                HStack(alignment:.bottom,spacing:4) {
+                    Button { composing = false; toolsSheet = true } label: { Image(systemName:studio.sharedDrafts.isEmpty ? "plus.circle" : "tray.full.fill").font(.title3).frame(width:44,height:44).contentTransition(motion.glyph) }.buttonStyle(Press()).accessibilityLabel("Chat tools").accessibilityIdentifier("chat-tools")
                     TextField("Message Permuse…",text:$studio.draft,axis:.vertical).lineLimit(1...6).textFieldStyle(.plain).font(.body).focused($composing).accessibilityLabel("Message").accessibilityIdentifier("composer").padding(.vertical,12).padding(.leading,14)
                     ZStack {
                         if studio.busyHere {
@@ -129,23 +146,27 @@ struct ChatView: View {
                             Button { composing = false; follow = true; studio.send(); pulse += 1 } label: { Image(systemName:"arrow.up").font(.body.weight(.bold)).frame(width:44,height:44).foregroundStyle(studio.canSend ? Ink.canvas : Ink.muted).background(studio.canSend ? Ink.accent : Ink.raised,in:Circle()).contentTransition(motion.glyph) }.buttonStyle(Press()).disabled(!studio.canSend).accessibilityLabel("Send message").accessibilityIdentifier("send").transition(motion.appear)
                         }
                     }.frame(width:44,height:44).animation(motion.feedback,value:studio.busyHere)
-                }.padding(5).floating(28)
+                }.padding(5).floating(28).animation(motion.feedback,value:studio.canSend)
                 if let id = studio.working, !studio.busyHere { Button("View active reply") { studio.open(id) }.font(.caption).frame(minHeight:44).transition(motion.appear) }
-        }.frame(maxWidth:640).padding(.horizontal,14).padding(.vertical,5)
+        }.animation(motion.selection,value:studio.imageDraft != nil).frame(maxWidth:640).padding(.horizontal,14).padding(.vertical,5)
     }
 }
-struct MessageRow: View {
+struct MessageRow: View, Equatable {
+    static func == (lhs: Self,rhs: Self) -> Bool { lhs.entry == rhs.entry && lhs.model == rhs.model }
     var entry: Entry; var model: String
     @AppMotion private var motion
     var body: some View {
         if entry.role == .user {
-            HStack { Spacer(minLength:20); VStack(alignment:.leading,spacing:7) { Text(verbatim:entry.text).font(.body).textSelection(.enabled) }.padding(14).background(Ink.raised, in: RoundedRectangle(cornerRadius: 19)) }
+            HStack { Spacer(minLength:20); VStack(alignment:.leading,spacing:7) { if entry.imageID != nil { Label("Attached image",systemImage:"photo").font(.caption).foregroundStyle(Ink.accent) }; Text(verbatim:entry.text).font(.body).textSelection(.enabled) }.padding(14).background(Ink.raised, in: RoundedRectangle(cornerRadius: 19)) }
         } else {
             VStack(alignment:.leading,spacing:9) {
                 HStack(spacing:8) { Seal(size:23); Text(model).font(.caption.weight(.semibold)).foregroundStyle(Ink.muted).lineLimit(2) }.accessibilityElement(children:.combine).accessibilityLabel("Assistant, \(model)")
                 if entry.state == .writing && entry.text.isEmpty { Waiting().transition(motion.appear) }
                 else if !entry.text.isEmpty {
                     if entry.state == .writing { Text(verbatim:entry.text).font(.body).lineSpacing(4).textSelection(.enabled) } else { AnswerView(text:entry.text) }
+                }
+                if let elapsed = entry.elapsed {
+                    HStack { Label(String(format:"%.1f s",elapsed),systemImage:"clock"); if let total = entry.usage?.total { Text("· " + String(total) + " tokens") } }.font(.caption).foregroundStyle(Ink.muted).transition(motion.appear)
                 }
                 if let note = entry.note { Label(note,systemImage:entry.state == .stopped ? "stop.circle" : "exclamationmark.circle").font(.footnote).foregroundStyle(Ink.accent).transition(motion.appear) }
                 if !entry.text.isEmpty && entry.state != .writing { CopyControl(text:entry.text,label:"Copy reply").transition(motion.appear) }

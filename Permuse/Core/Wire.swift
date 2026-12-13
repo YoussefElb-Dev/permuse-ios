@@ -6,11 +6,12 @@ public enum ReasoningEffort: String, CaseIterable, Codable, Sendable {
     var title: String { rawValue.capitalized }
 }
 
-public enum Role: String, Codable, Sendable { case user, assistant }
+public enum Role: String, Codable, Sendable { case user, assistant, system }
 public struct Turn: Codable, Equatable, Sendable {
     public let role: Role
     public let content: String
-    public init(role: Role, content: String) { self.role = role; self.content = content }
+    public var image: Data?
+    public init(role: Role, content: String, image: Data? = nil) { self.role = role; self.content = content; self.image = image }
 }
 public enum Delta: Equatable { case piece(String, finished: Bool), end }
 public enum Wire {
@@ -45,13 +46,24 @@ public enum Wire {
         var r = URLRequest(url: base.appendingPathComponent("models")); r.timeoutInterval = 30
         r.setValue("application/json", forHTTPHeaderField: "Accept"); authorize(&r, key); return r
     }
-    public static func chat(base: URL, key: String, model: String, messages: [Turn], stream: Bool, effort: ReasoningEffort? = nil) throws -> URLRequest {
+    public static func chat(base: URL, key: String, model: String, messages: [Turn], stream: Bool, effort: ReasoningEffort? = nil, requestUsage: Bool = false) throws -> URLRequest {
         struct Body: Encodable {
-            let model: String; let messages: [Turn]; let stream: Bool; let reasoning_effort: ReasoningEffort?
+            let model: String; let messages: [MessageBody]; let stream: Bool; let reasoning_effort: ReasoningEffort?; let stream_options: [String:Bool]?
         }
         var r = URLRequest(url: base.appendingPathComponent("chat").appendingPathComponent("completions")); r.httpMethod = "POST"; r.timeoutInterval = 120
         r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.setValue(stream ? "text/event-stream, application/json" : "application/json", forHTTPHeaderField: "Accept")
-        authorize(&r, key); r.httpBody = try JSONEncoder().encode(Body(model: model, messages: messages, stream: stream, reasoning_effort: effort)); return r
+        authorize(&r, key); r.httpBody = try JSONEncoder().encode(Body(model: model, messages: messages.map(MessageBody.init), stream: stream, reasoning_effort: effort, stream_options: stream && requestUsage ? ["include_usage":true] : nil)); return r
+    }
+    private struct MessageBody: Encodable {
+        let turn: Turn
+        enum Keys: CodingKey { case role, content }
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: Keys.self); try c.encode(turn.role, forKey: .role)
+            if let image = turn.image {
+                struct Part: Encodable { let type: String; var text: String?; var image_url: [String:String]? }
+                try c.encode([Part(type:"text",text:turn.content),Part(type:"image_url",image_url:["url":"data:image/jpeg;base64," + image.base64EncodedString()])], forKey:.content)
+            } else { try c.encode(turn.content,forKey:.content) }
+        }
     }
     private static func authorize(_ request: inout URLRequest, _ key: String) {
         if !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }

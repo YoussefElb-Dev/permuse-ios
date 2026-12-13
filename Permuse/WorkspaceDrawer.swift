@@ -30,7 +30,7 @@ struct WorkspaceDrawer: View {
                 if !query.isEmpty { Button { withAnimation(motion.feedback) { query = "" } } label: { Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44).contentTransition(motion.glyph) }.accessibilityLabel("Clear search").transition(motion.appear) }
             }.padding(.leading, 13).frame(minHeight: 44).background(Ink.raised, in: RoundedRectangle(cornerRadius: 14))
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 2) {
                     if term.isEmpty {
                         Button { studio.newChat(); close() } label: {
                             Label("New chat", systemImage: "square.and.pencil").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(minHeight: 46).foregroundStyle(Ink.canvas).background(Ink.accent, in: RoundedRectangle(cornerRadius: 14))
@@ -45,7 +45,7 @@ struct WorkspaceDrawer: View {
                         Text(term.isEmpty ? "Start a chat above. Your conversations will appear here." : "Try a title, model, or phrase from a message.").font(.subheadline).foregroundStyle(Ink.muted)
                     } else { conversationRows(items) }
                 }.padding(.horizontal, 2).padding(.bottom, 8).animation(motion.selection,value:term)
-                    .animation(motion.feedback, value: studio.library.threads.map { $0.pinned })
+
             }.scrollDismissesKeyboard(.interactively)
         }.padding(.horizontal, 16).padding(.top, 2).frame(maxHeight: .infinity, alignment: .top)
             .buttonStyle(Press()).foregroundStyle(Ink.paper).accessibilityAction(.escape, close)
@@ -66,13 +66,10 @@ struct WorkspaceDrawer: View {
         let grouped = term.isEmpty
         let pinned = grouped ? items.filter { $0.pinned == true } : []
         let remaining = grouped ? items.filter { $0.pinned != true } : items
-        if !pinned.isEmpty {
-            heading("Pinned")
-            ForEach(pinned) { conversationRow($0) }
-        }
-        if !remaining.isEmpty {
-            heading(grouped ? "Recent" : "Matches")
-            ForEach(remaining) { conversationRow($0) }
+        ForEach(pinned + remaining) { t in
+            if t.id == pinned.first?.id { heading("Pinned") }
+            if t.id == remaining.first?.id { heading(grouped ? "Recent" : "Matches") }
+            conversationRow(t)
         }
     }
     private func conversationRow(_ t: ChatThread) -> some View {
@@ -86,7 +83,7 @@ struct WorkspaceDrawer: View {
             Button { guard interactive else { return }; studio.togglePin(t.id) } label: {
                 Image(systemName: t.pinned == true ? "pin.fill" : "pin")
                     .font(.subheadline).foregroundStyle(t.pinned == true ? Ink.accent : Ink.muted)
-                    .frame(width: 44, height: 44).contentShape(Rectangle()).contentTransition(motion.glyph)
+                    .frame(width: 44, height: 44).contentShape(Rectangle()).contentTransition(motion.glyph).animation(motion.feedback,value:t.pinned)
             }.accessibilityLabel(t.pinned == true ? "Unpin chat" : "Pin chat")
                 .accessibilityIdentifier("drawer-pin-" + t.id.uuidString).accessibilityValue(t.title)
         }.padding(.leading, 8).background(studio.library.lastThread == t.id ? Ink.raised : .clear, in: RoundedRectangle(cornerRadius: 12))

@@ -2,7 +2,7 @@ import Foundation
 
 protocol PortalServing {
     func discover(base: URL, key: String) async throws -> [String]
-    func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?, receive: @escaping @Sendable (String) async -> Void) async throws
+    func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?, requestUsage: Bool, receive: @escaping @Sendable (String) async -> Void) async throws -> ReplyInfo
 }
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
@@ -33,19 +33,20 @@ struct PortalClient: PortalServing {
     func discover(base: URL, key: String) async throws -> [String] {
         try await withBytes(Wire.catalog(base:base,key:key)) { bytes,_ in try Wire.models(await bounded(bytes)) }
     }
-    func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?,
-               receive: @escaping @Sendable (String) async -> Void) async throws {
-        let request = try Wire.chat(base:base,key:key,model:model,messages:context,stream:stream,effort:effort)
-        try await withBytes(request) { bytes,http in
+    func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?, requestUsage: Bool,
+               receive: @escaping @Sendable (String) async -> Void) async throws -> ReplyInfo {
+        let request = try Wire.chat(base:base,key:key,model:model,messages:context,stream:stream,effort:effort,requestUsage:requestUsage)
+        return try await withBytes(request) { bytes,http in
             if http.mimeType?.lowercased().contains("json") == true || !stream {
-                let text = try Wire.full(await bounded(bytes)); try Task.checkCancellation(); await receive(text); return
+                let data = try await bounded(bytes); let text = try Wire.full(data); try Task.checkCancellation(); await receive(text); return (try? JSONDecoder().decode(ReplyInfo.self,from:data)) ?? ReplyInfo()
             }
             var frames = EventFrames(), size = 0, produced = false, finished = false
+            var info = ReplyInfo()
             func emit(_ value: String) async throws -> Bool {
-                try Task.checkCancellation(); switch try Wire.event(value) {
+                try Task.checkCancellation(); if let meta = try? JSONDecoder().decode(ReplyInfo.self,from:Data(value.utf8)) { info.model = meta.model ?? info.model; info.usage = meta.usage ?? info.usage }; switch try Wire.event(value) {
                 case .end: finished = true; return true
                 case .piece(let text, let last):
-                    if !text.isEmpty { produced = true; await receive(text) }; if last { finished = true }; return last
+                    if !text.isEmpty { produced = true; await receive(text) }; if last { finished = true }; return last && !requestUsage
                 }
             }
             for try await byte in bytes {
@@ -53,7 +54,7 @@ struct PortalClient: PortalServing {
                 if let value = try frames.push(byte), try await emit(value) { break }
             }
             if !finished, let value = try frames.finish() { _ = try await emit(value) }
-            try Task.checkCancellation(); guard finished else { throw PortalError.unfinished }; guard produced else { throw PortalError.emptyReply }
+            try Task.checkCancellation(); guard finished else { throw PortalError.unfinished }; guard produced else { throw PortalError.emptyReply }; return info
         }
     }
 }

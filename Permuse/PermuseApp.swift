@@ -13,7 +13,7 @@ import SwiftUI
         WindowGroup {
             RootView().environmentObject(studio).preferredColorScheme(.dark).tint(Ink.accent)
                 .onChange(of:phase) { _, newPhase in
-                    if newPhase == .active { if studio.locked { studio.reload() } else { studio.refreshStale() } }
+                    if newPhase == .active { studio.checkInbox(); if studio.locked { studio.reload() } else { studio.refreshStale() } }
                     if newPhase == .background { studio.checkpoint() }
                 }
         }
@@ -28,7 +28,7 @@ struct RootView: View {
             else { Workspace().transition(motion.screen) }
         }
         .animation(motion.selection,value:studio.locked)
-        .task { studio.refreshStale() }
+        .task { studio.checkInbox(); studio.refreshStale() }
         .alert("Permuse",isPresented:Binding(get:{ studio.notice != nil },set:{ if !$0 { studio.notice = nil } })) { Button("OK") { studio.notice = nil } } message: { Text(studio.notice ?? "") }
     }
     private var lockedView: some View {

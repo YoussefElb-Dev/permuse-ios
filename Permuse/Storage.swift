@@ -51,3 +51,17 @@ struct ShelfDisk {
         let data = try JSONEncoder().encode(lib); try data.write(to:file,options:[.atomic,.completeFileProtection])
     }
 }
+
+extension ShelfDisk {
+    func storeImage(_ data: Data) throws -> UUID {
+        let id = UUID(); try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        try data.write(to:folder.appendingPathComponent(id.uuidString + ".jpg"),options:[.atomic,.completeFileProtection]); return id
+    }
+    func image(_ id: UUID) throws -> Data { try Data(contentsOf:folder.appendingPathComponent(id.uuidString + ".jpg")) }
+    func pruneImages(for library: Library) {
+        let keep = Set(library.threads.flatMap { $0.messages.compactMap(\.imageID) })
+        for url in (try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil)) ?? [] where url.pathExtension == "jpg" {
+            if let id = UUID(uuidString:url.deletingPathExtension().lastPathComponent), !keep.contains(id) { try? FileManager.default.removeItem(at:url) }
+        }
+    }
+}

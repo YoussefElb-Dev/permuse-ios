@@ -12,6 +12,11 @@ import UIKit
     @Published var notice: String?
     @Published private(set) var locked: Bool
     @Published var draft = ""
+    @Published var imageDraft: Data?
+    @Published var sharedDrafts: [URL] = []
+    private var imageDrafts: [String:Data] = [:]
+    private var pendingInstructions: String?
+    private var responseStart = Date()
     @Published private var pendingEffort: ReasoningEffort?
     private var drafts: [String:String] = [:]
     private let disk: ShelfDisk, vault: TokenVault, client: PortalServing
@@ -51,7 +56,7 @@ import UIKit
         guard !locked else { return }
         for p in library.providers where !checkedThisSession.contains(p.id) && (p.checked ?? .distantPast).timeIntervalSinceNow < -86400 { refresh(p.id) }
     }
-    func saveProvider(existing: UUID?, name raw: String, base: String, key: String?, manual: String, stream: Bool) throws -> UUID {
+    func saveProvider(existing: UUID?, name raw: String, base: String, key: String?, manual: String, stream: Bool, requestUsage: Bool = false) throws -> UUID {
         guard !locked else { throw LocalFailure("The local library is unavailable.") }
         let name = raw.trimmingCharacters(in:.whitespacesAndNewlines), url = try Endpoint.base(base)
         guard !name.isEmpty, name.count <= 80 else { throw LocalFailure("Give this provider a name of up to 80 characters.") }
@@ -61,7 +66,7 @@ import UIKit
         var part = provider(existing) ?? Provider(name:name,base:url.absoluteString)
         guard part.base == url.absoluteString else { throw LocalFailure("Add a new provider to change the destination URL.") }
         if let key { try vault.set(key.trimmingCharacters(in:.whitespaces),for:part.id) }
-        part.name = name; part.stream = stream; if !model.isEmpty { part.useManual(model) }
+        part.name = name; part.stream = stream; part.requestUsage = requestUsage; if !model.isEmpty { part.useManual(model) }
         if let i = library.providers.firstIndex(where: { $0.id == part.id }) { library.providers[i] = part } else { library.providers.append(part) }
         if library.chosen == nil { library.chosen = part.id }; persist(); refresh(part.id); return part.id
     }
@@ -93,11 +98,11 @@ import UIKit
     func deleteProvider(_ id: UUID) throws {
         try vault.remove(id); jobs[id]?.cancel(); jobs[id] = nil; generations[id] = nil; scanning.remove(id); discoveryNotes[id] = nil
         if let w = working, library.threads.first(where: { $0.id == w })?.route.providerID == id { stop() }
-        library.providers.removeAll { $0.id == id }; if library.chosen == id { library.chosen = library.providers.first?.id }; persist()
+        library.presets?.removeAll { $0.route.providerID == id }; library.providers.removeAll { $0.id == id }; if library.chosen == id { library.chosen = library.providers.first?.id }; persist()
     }
     private var draftKey: String { library.lastThread?.uuidString ?? "new" }
     func open(_ id: UUID?) {
-        drafts[draftKey] = draft; library.lastThread = id; draft = drafts[draftKey] ?? ""; tab = .chat; persist()
+        drafts[draftKey] = draft; imageDrafts[draftKey] = imageDraft; library.lastThread = id; imageDraft = imageDrafts[draftKey]; draft = drafts[draftKey] ?? thread?.sharedText ?? ""; tab = .chat; persist()
     }
     func newChat() { open(nil) }
     func togglePin(_ id: UUID) {
@@ -112,7 +117,33 @@ import UIKit
     }
     func deleteThread(_ id: UUID) {
         if working == id { stop() }; library.threads.removeAll { $0.id == id }; drafts[id.uuidString] = nil
-        if library.lastThread == id { library.lastThread = nil; draft = drafts["new"] ?? "" }; persist()
+        if library.lastThread == id { library.lastThread = nil; draft = drafts["new"] ?? ""; imageDraft = imageDrafts["new"] }; persist(); disk.pruneImages(for:library)
+    }
+    func branch(at entry: UUID, to route: ChatRoute) {
+        guard !locked, provider(route.providerID)?.models.contains(route.model) == true, let copy = thread?.branch(through:entry,to:route) else { return }
+        library.threads.insert(copy,at:0); open(copy.id)
+    }
+    func savePreset(_ name: String, instructions: String) {
+        guard let p = routeProvider, let model = routeModel, !locked else { return }
+        let title = name.trimmingCharacters(in:.whitespacesAndNewlines); guard !title.isEmpty else { return }
+        var items = library.presets ?? []; items.append(ModelPreset(name:String(title.prefix(80)),route:.init(providerID:p.id,providerName:p.name,model:model),effort:reasoningEffort,instructions:String(instructions.prefix(8000)))); library.presets = items; persist()
+    }
+    func removePreset(_ id: UUID) { library.presets?.removeAll { $0.id == id }; persist() }
+    func applyPreset(_ preset: ModelPreset) {
+        guard !locked, provider(preset.route.providerID) != nil else { return }
+        do { try useModel(preset.route.model,provider:preset.route.providerID,manual:true) } catch { notice = error.localizedDescription; return }
+        newChat(); pendingEffort = preset.effort; pendingInstructions = preset.instructions
+    }
+    func checkInbox() { sharedDrafts = SharedInbox.pending() }
+    func importDraft(_ url: URL) {
+        guard !locked, sharedDrafts.contains(url) else { return }
+        do {
+            let shared = try String(contentsOf:url,encoding:.utf8)
+            // An imported draft is its own conversation; never overwrite a typed draft.
+            guard let p = routeProvider, let model = routeModel else { notice = "Choose a provider and model first. Your shared text will stay in the inbox."; return }
+            var t = ChatThread(route:.init(providerID:p.id,providerName:p.name,model:model)); t.title = "Shared draft"; t.sharedText = shared
+            library.threads.insert(t,at:0); open(t.id); draft = shared; try disk.save(library); try FileManager.default.removeItem(at:url); checkInbox()
+        } catch { notice = "Could not import the shared draft." }
     }
     func send() {
         guard canSend, let p = routeProvider, let model = routeModel else { return }
@@ -121,20 +152,32 @@ import UIKit
         let key: String, base: URL
         do { key = try vault.get(p.id); base = try Endpoint.base(p.base) } catch { notice = safe(error); return }
         let effort = reasoningEffort // Snapshot this turn before changing the active draft or starting async work.
+        var attachID: UUID?
+        var context = [Turn]()
+        do {
+            if let instructions = thread?.instructions ?? (thread == nil ? pendingInstructions : nil), !instructions.isEmpty { context.append(Turn(role:.system,content:instructions)) }
+            var bytes = imageDraft?.count ?? 0
+            for e in thread?.messages ?? [] where e.state == .complete {
+                let image = try e.imageID.map { try disk.image($0) }; bytes += image?.count ?? 0
+                guard bytes < 12_000_000 else { throw LocalFailure("This chat has too many images to send. Start a new chat or branch from an earlier message.") }
+                context.append(Turn(role:e.role,content:e.text,image:image))
+            }
+            context.append(Turn(role:.user,content:question,image:imageDraft)); if let data = imageDraft { attachID = try disk.storeImage(data) }
+        } catch { notice = error.localizedDescription; return }
         if thread == nil {
             var t = ChatThread(reasoningEffort:effort,route:.init(providerID:p.id,providerName:p.name,model:model)); t.title = String(question.split(whereSeparator: { $0.isWhitespace }).joined(separator:" ").prefix(64))
-            library.threads.insert(t,at:0); drafts["new"] = nil; library.lastThread = t.id
+            t.instructions = pendingInstructions; pendingInstructions = nil; imageDrafts["new"] = nil; library.threads.insert(t,at:0); drafts["new"] = nil; library.lastThread = t.id
             pendingEffort = nil
         }
         guard let ti = library.threads.firstIndex(where: { $0.id == library.lastThread }) else { return }
         draft = ""; drafts[draftKey] = nil; let id = library.threads[ti].id
-        library.threads[ti].messages.append(Entry(role:.user,text:question)); let context = library.threads[ti].context
+        library.threads[ti].sharedText = nil; library.threads[ti].messages.append(Entry(role:.user,text:question,imageID:attachID)); imageDraft = nil; imageDrafts[draftKey] = nil; responseStart = Date()
         library.threads[ti].messages.append(Entry(role:.assistant,text:"",state:.writing)); library.threads[ti].updated = Date()
         let token = UUID(); ticket = token; working = id; persist()
         response = Task { [weak self, client] in
             do {
-                try await client.reply(base:base,key:key,model:model,context:context,stream:p.stream,effort:effort) { [weak self] text in await self?.accept(text,token:token) }
-                guard !Task.isCancelled else { return }; self?.finish(token,.complete,nil)
+                let info = try await client.reply(base:base,key:key,model:model,context:context,stream:p.stream,effort:effort,requestUsage:p.requestUsage == true) { [weak self] text in await self?.accept(text,token:token) }
+                guard !Task.isCancelled else { return }; self?.finish(token,.complete,nil,info)
             } catch { guard !Task.isCancelled, let self else { return }; self.finish(token,.failed,self.safe(error)) }
         }
     }
@@ -150,9 +193,9 @@ import UIKit
         guard !buffer.isEmpty, let i = library.threads.firstIndex(where: { $0.id == working }), let m = library.threads[i].messages.indices.last else { return }
         library.threads[i].messages[m].text += buffer; buffer = ""; if Date().timeIntervalSince(lastWrite) > 1 { persist() }
     }
-    private func finish(_ token: UUID, _ state: EntryState, _ note: String?) {
+    private func finish(_ token: UUID, _ state: EntryState, _ note: String?, _ info: ReplyInfo? = nil) {
         guard ticket == token, let i = library.threads.firstIndex(where: { $0.id == working }), let m = library.threads[i].messages.indices.last else { return }
-        flushBuffer(); library.threads[i].messages[m].state = state; library.threads[i].messages[m].note = note
+        flushBuffer(); library.threads[i].messages[m].elapsed = Date().timeIntervalSince(responseStart); library.threads[i].messages[m].usage = info?.usage; library.threads[i].messages[m].model = info?.model ?? library.threads[i].route.model; library.threads[i].messages[m].state = state; library.threads[i].messages[m].note = note
         library.threads[i].updated = Date(); ticket = nil; working = nil; response = nil; persist()
         if UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification:.announcement,argument: state == .complete ? "Reply complete" : (note ?? "Reply stopped")) }
     }

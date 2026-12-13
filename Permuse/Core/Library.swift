@@ -3,7 +3,7 @@ import Foundation
 struct Provider: Identifiable, Codable, Equatable {
     var id = UUID(); var name: String; let base: String
     var discovered: [String] = [], manual: [String] = []; var selected: String?
-    var checked: Date?; var stream = true
+    var checked: Date?; var stream = true; var requestUsage: Bool?
     var models: [String] { Array(Set(discovered + manual)).sorted() }
     var host: String { URL(string: base)?.host ?? base }
     mutating func useManual(_ raw: String) {
@@ -19,10 +19,13 @@ struct ChatRoute: Codable, Equatable { let providerID: UUID; let providerName: S
 enum EntryState: String, Codable { case complete, writing, stopped, failed }
 struct Entry: Identifiable, Codable, Equatable {
     var id = UUID(); let role: Role; var text: String; var state: EntryState = .complete; var note: String?
+    var imageID: UUID?; var model: String?; var usage: TokenUsage?; var elapsed: Double?
 }
 struct ChatThread: Identifiable, Codable, Equatable {
     var pinned: Bool? = nil // Older libraries omit this key.
     var reasoningEffort: ReasoningEffort? = nil // Missing in older libraries; nil is the provider default.
+    var instructions: String? = nil
+    var parent: UUID? = nil; var sharedText: String? = nil
     var id = UUID(); let route: ChatRoute; var title = "New conversation"; var updated = Date(); var messages: [Entry] = []
     var context: [Turn] { messages.compactMap { entry in
         guard entry.state == .complete, !entry.text.isEmpty else { return nil }; return Turn(role:entry.role, content:entry.text)
@@ -30,6 +33,7 @@ struct ChatThread: Identifiable, Codable, Equatable {
 }
 struct Library: Codable, Equatable {
     var version = 1; var providers: [Provider] = []; var chosen: UUID?; var threads: [ChatThread] = []; var lastThread: UUID?
+    var presets: [ModelPreset]?
     mutating func recover() {
         for t in threads.indices {
             for m in threads[t].messages.indices where threads[t].messages[m].state == .writing {

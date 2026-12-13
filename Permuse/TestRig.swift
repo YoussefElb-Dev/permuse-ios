@@ -30,11 +30,11 @@ struct FixtureService: PortalServing {
     func discover(base:URL,key:String) async throws -> [String] {
         if base.host == "manual.example" { throw PortalError.status(404) }; return ["atelier/brief", "atelier/longform", "gpt-6.2-sol"]
     }
-    func reply(base:URL,key:String,model:String,context:[Turn],stream:Bool,effort:ReasoningEffort?,receive:@escaping @Sendable (String) async -> Void) async throws {
+    func reply(base:URL,key:String,model:String,context:[Turn],stream:Bool,effort:ReasoningEffort?,requestUsage:Bool,receive:@escaping @Sendable (String) async -> Void) async throws -> ReplyInfo {
         if offline { throw URLError(.notConnectedToInternet) }
         try await Task.sleep(for:.milliseconds(800)); await receive("Start with the question you want to answer. ")
-        if hold { try await Task.sleep(for:.seconds(3600)); return }
-        try await Task.sleep(for:.seconds(2)); await receive("Then write one sentence that would change your mind.")
+        if hold { try await Task.sleep(for:.seconds(3600)); return ReplyInfo() }
+        try await Task.sleep(for:.seconds(2)); await receive("Then write one sentence that would change your mind."); return ReplyInfo(model:model,usage:.init(prompt_tokens:5,completion_tokens:12,total_tokens:17))
     }
 }
 #endif

@@ -12,3 +12,5 @@ xcuserdata/
 Permuse.xcodeproj/
 Permuse/Info.plist
 __pycache__/
+
+ShareExtension/Info.plist
