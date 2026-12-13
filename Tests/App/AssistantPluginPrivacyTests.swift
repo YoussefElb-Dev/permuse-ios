@@ -3,6 +3,27 @@ import XCTest
 @testable import Permuse
 
 final class AssistantPluginPrivacyTests: XCTestCase {
+    @MainActor func testThreadSwitchAndRelockBlockOldResultWithoutChangingDraft() throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        let route = ChatRoute(providerID: UUID(), providerName: "Fixture", model: "local")
+        let first = ChatThread(route: route), other = ChatThread(route: route)
+        try disk.save(Library(threads: [first, other], lastThread: first.id))
+        let studio = Studio(disk: disk, vault: MemoryVault(), client: FixtureService(), privacy: ProjectPrivacy(protectedProjects: [UUID()]))
+        let origin = AssistantPluginDraftOrigin(studio)
+        try origin.append("edited", to: studio)
+        XCTAssertEqual(studio.draft, "edited")
+        studio.open(other.id)
+        studio.draft = "other draft"
+        XCTAssertThrowsError(try origin.append("old result", to: studio))
+        XCTAssertEqual(studio.draft, "other draft")
+        let beforeLock = AssistantPluginDraftOrigin(studio)
+        studio.relockProjects()
+        XCTAssertEqual(studio.thread?.id, other.id)
+        XCTAssertThrowsError(try beforeLock.append("pre-lock result", to: studio))
+        XCTAssertEqual(studio.draft, "other draft")
+    }
+
     func testOptionalPluginCredentialIsPairedWithEndpointAndCanBeForgotten() throws {
         let service = AssistantPluginCredentials.service
         XCTAssertNotEqual(service, KeychainVault().service)

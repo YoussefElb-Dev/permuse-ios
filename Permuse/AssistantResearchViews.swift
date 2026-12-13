@@ -12,7 +12,8 @@ struct AssistantWebView:View {
     @EnvironmentObject private var studio:Studio
     @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
-    @State private var question="",note=""
+    @State private var question=""
+    @State private var note=""
     @State private var answer:ResearchAnswer?
     @State private var origin:ToolRoute?
     @State private var ticket: UUID?
@@ -63,9 +64,15 @@ struct AssistantCanvasView:View {
     @EnvironmentObject private var studio:Studio
     @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
-    @State private var document="",request="",note="",suggestion="",snapshot=""
+    @State private var document=""
+    @State private var request=""
+    @State private var note=""
+    @State private var suggestion=""
+    @State private var snapshot=""
     @State private var selected=0
-    @State private var undo:String?, origin:ToolRoute?, ticket:UUID?
+    @State private var undo:String?
+    @State private var origin:ToolRoute?
+    @State private var ticket:UUID?
     @State private var seeded=false
     private var parts:[String] {CanvasRevision.paragraphs(document)}
     var body:some View {

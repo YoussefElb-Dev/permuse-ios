@@ -45,6 +45,7 @@ struct AssistantPluginInvocation: Identifiable, Sendable {
     init(endpoint: AssistantPluginEndpoint, tool: AssistantPluginTool, input: String) throws {
         guard input.utf8.count <= AssistantPluginWire.argumentLimit else { throw AssistantPluginError("Keep arguments under 16 KiB.") }
         let object = try AssistantPluginWire.object(Data(input.utf8))
+        if let schema = AssistantPluginSchema(tool.schema) { try schema.validate(object) }
         self.endpoint = endpoint
         self.name = tool.name
         arguments = try AssistantPluginWire.printJSON(object)

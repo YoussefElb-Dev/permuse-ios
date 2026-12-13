@@ -111,9 +111,20 @@ private struct AssistantPluginArgumentsView: View {
     let client: AssistantPluginClient
     let tool: AssistantPluginTool
     let append: (String) throws -> Void
+    private let schema: AssistantPluginSchema?
+    @State private var entries: [String: String] = [:]
+    @State private var rawMode = false
+    @State private var rawEdited = false
     @State private var arguments = "{}"
     @State private var review: AssistantPluginInvocation?
     @State private var failure: String?
+
+    init(client: AssistantPluginClient, tool: AssistantPluginTool, append: @escaping (String) throws -> Void) {
+        self.client = client
+        self.tool = tool
+        self.append = append
+        schema = AssistantPluginSchema(tool.schema)
+    }
 
     var body: some View {
         Form {
@@ -122,12 +133,36 @@ private struct AssistantPluginArgumentsView: View {
                 if !tool.detail.isEmpty { Text(verbatim: tool.detail) }
                 DisclosureGroup("Input schema") { Text(verbatim: tool.schema).font(.footnote.monospaced()).textSelection(.enabled) }
             }
-            Section {
-                TextEditor(text: $arguments).font(.body.monospaced()).frame(minHeight: 120)
+            if let schema {
+                Picker("Argument editor", selection: Binding(get: { rawMode }, set: { raw in
+                    if raw, !rawEdited, let partial = try? schema.arguments(entries, requireAll: false) { arguments = partial }
+                    rawMode = raw
+                    failure = nil
+                })) {
+                    Text("Guided form").tag(false)
+                    Text("Raw JSON").tag(true)
+                }.pickerStyle(.segmented)
+                if !rawMode {
+                    Section {
+                        if schema.fields.isEmpty { Text("No named fields. Use raw JSON if you need additional arguments.") }
+                        ForEach(schema.fields) { field in editor(for: field) }
+                    } header: { Text("Arguments") } footer: { Text("Leave optional fields unset to omit them. Review uses the visible editor.") }
+                }
+            }
+            if schema == nil || rawMode { Section {
+                TextEditor(text: Binding(get: { arguments }, set: { arguments = $0; rawEdited = true }))
+                    .font(.body.monospaced()).frame(minHeight: 120)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive().accessibilityLabel("JSON arguments")
-            } header: { Text("Arguments (JSON object)") } footer: { Text("Use {} if the tool takes no arguments. Include only what you intend to send.") }
+            } header: { Text("Arguments (JSON object)") } footer: {
+                Text(schema == nil ? "This schema uses raw JSON. See the input schema above. Use {} for no arguments." : "The form and raw editor keep separate edits. Review uses the JSON shown here.")
+            } }
             Button("Review call") {
-                do { review = try .init(endpoint: client.endpoint, tool: tool, input: arguments); failure = nil }
+                do {
+                    let input: String
+                    if let schema, !rawMode { input = try schema.arguments(entries) } else { input = arguments }
+                    review = try .init(endpoint: client.endpoint, tool: tool, input: input)
+                    failure = nil
+                }
                 catch { failure = error.localizedDescription }
             }
             if let failure { Text(verbatim: failure) }
@@ -136,6 +171,25 @@ private struct AssistantPluginArgumentsView: View {
         .sheet(item: $review) { call in
             AssistantPluginConfirmView(client: client, call: call, append: append)
         }
+    }
+
+    private func editor(for field: AssistantPluginSchema.Field) -> some View {
+        let value = Binding<String>(get: { entries[field.id] ?? "" }, set: { entries[field.id] = $0 })
+        let label = field.id + (field.required ? " (required)" : " (optional)")
+        return VStack(alignment: .leading, spacing: 4) {
+            if !field.choices.isEmpty {
+                Picker(label, selection: value) {
+                    Text(field.required ? "Choose a value" : "Not set").tag("")
+                    ForEach(field.choices, id: \.self) { option in Text(verbatim: option).tag(option) }
+                }
+            } else {
+                Text(verbatim: label).font(.subheadline)
+                TextField(field.kind == .integer ? "Whole number" : (field.kind == .number ? "Number" : "Text"), text: value)
+                    .keyboardType(field.kind == .string ? .default : .numbersAndPunctuation)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityLabel(label)
+            }
+            if !field.detail.isEmpty { Text(verbatim: field.detail).font(.footnote).foregroundStyle(.secondary) }
+        }.privacySensitive()
     }
 }
 

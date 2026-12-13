@@ -3,7 +3,46 @@ import SwiftUI
 struct PluginsView: View {
     @EnvironmentObject private var studio: Studio
 
+    var body: some View { AssistantPluginHome(origin: AssistantPluginDraftOrigin(studio)) }
+}
+
+/// Capture before running any tool. Checking and appending are one synchronous main-actor operation.
+@MainActor struct AssistantPluginDraftOrigin {
+    private let owner: ObjectIdentifier
+    private let thread: UUID?
+    private let epoch: Int
+    private let accessible: Bool
+
+    init(_ studio: Studio) {
+        owner = ObjectIdentifier(studio)
+        thread = studio.library.lastThread
+        epoch = studio.privacyEpoch
+        accessible = !studio.locked && studio.library.lastThread == studio.thread?.id
+    }
+
+    func matches(_ studio: Studio) -> Bool {
+        accessible && !studio.locked && owner == ObjectIdentifier(studio) && epoch == studio.privacyEpoch &&
+            thread == studio.library.lastThread && thread == studio.thread?.id
+    }
+
+    func append(_ text: String, to studio: Studio) throws {
+        guard matches(studio) else { throw AssistantPluginError("The conversation or lock status changed. Reopen Plugins from the intended chat and run the tool again.") }
+        try studio.appendDeviceText(text)
+    }
+}
+
+private struct AssistantPluginHome: View {
+    @EnvironmentObject private var studio: Studio
+    @State private var origin: AssistantPluginDraftOrigin
+    init(origin: AssistantPluginDraftOrigin) { _origin = State(initialValue: origin) }
+
     var body: some View {
+        if !origin.matches(studio) {
+            ContentUnavailableView("Conversation changed", systemImage: "lock", description: Text("Reopen Plugins from the unlocked conversation you want to use."))
+        } else { tools }
+    }
+
+    private var tools: some View {
         List {
             Section {
                 ForEach(AssistantPluginLocalKind.allCases, id: \.self) { kind in
@@ -23,7 +62,7 @@ struct PluginsView: View {
         .navigationTitle("Plugins")
     }
 
-    private func append(_ text: String) throws { try studio.appendDeviceText(text) }
+    private func append(_ text: String) throws { try origin.append(text, to: studio) }
 }
 
 private enum AssistantPluginLocalKind: String, CaseIterable {
