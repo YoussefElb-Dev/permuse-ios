@@ -20,9 +20,13 @@ def inspect(path):
         plist = plistlib.loads(archive.read(prefix + 'Info.plist'))
         assert plist['CFBundlePackageType'] == 'APPL' and plist['CFBundleIdentifier'] == 'app.permuse.iphone'
         assert plist['CFBundleSupportedPlatforms'] == ['iPhoneOS'] and plist['MinimumOSVersion'] == '17.0'
-        expected = {'UIDeviceFamily': [1], 'CFBundleShortVersionString': '1.3.0', 'CFBundleVersion': '4'}
+        expected = {'UIDeviceFamily': [1], 'CFBundleShortVersionString': '1.4.0', 'CFBundleVersion': '5'}
         for key, value in expected.items():
             assert plist.get(key) == value, f'{key}: expected {value!r}, got {plist.get(key)!r}'
+        for usage in ('NSLocationWhenInUseUsageDescription', 'NSCameraUsageDescription', 'NSMicrophoneUsageDescription',
+                      'NSSpeechRecognitionUsageDescription', 'NSCalendarsFullAccessUsageDescription', 'NSRemindersFullAccessUsageDescription'):
+            assert isinstance(plist.get(usage), str) and plist[usage].strip(), 'missing purpose string: ' + usage
+        assert 'location' not in plist.get('UIBackgroundModes', []) and 'NSLocationAlwaysAndWhenInUseUsageDescription' not in plist
         ext = prefix + 'PlugIns/PermuseShare.appex/'
         extension = plistlib.loads(archive.read(ext + 'Info.plist'))
         assert extension['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.share-services' and extension['CFBundleVersion'] == plist['CFBundleVersion']

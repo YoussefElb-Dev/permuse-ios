@@ -80,6 +80,24 @@ final class PermuseUITests: XCTestCase {
         XCTAssertTrue(note.waitForExistence(timeout: 8)); XCTAssertTrue(app.buttons["send"].exists)
         XCTAssertFalse(app.buttons["stop"].exists)
     }
+    func testManualLocationReviewAddsTextWithoutSendingOrAskingForGPS() {
+        let app = app()
+        app.buttons["chat-tools"].tap()
+        let location = app.buttons["device-location"]
+        XCTAssertTrue(location.waitForExistence(timeout:5)); location.tap()
+        let field = app.textFields["City or place"]
+        XCTAssertTrue(field.waitForExistence(timeout:5)); field.tap(); field.typeText("Toronto")
+        app.buttons["Review place"].tap(); app.buttons["Add to chat"].tap()
+        let composer = app.descendants(matching:.any).matching(identifier:"composer").firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout:5)); XCTAssertTrue((composer.value as? String)?.contains("Toronto") == true)
+        XCTAssertFalse(app.buttons["send"].isEnabled); XCTAssertFalse(app.buttons["stop"].exists)
+    }
+    func testDriveBrowserOffersFileSelectionWithoutConnectingAnAccount() {
+        let app = app(); app.buttons["chat-tools"].tap(); app.buttons["device-drive"].tap()
+        XCTAssertTrue(app.buttons["choose-drive-files"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["Connect a folder"].exists)
+        XCTAssertTrue(app.buttons["Ask your imported files"].exists)
+    }
     func testEmptyWorkspaceOffersProviderConnection() {
         let app = app(); XCTAssertTrue(app.buttons["connectProvider"].waitForExistence(timeout:5))
         XCTAssertFalse(app.buttons["reasoning-effort"].exists)

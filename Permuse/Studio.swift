@@ -42,6 +42,21 @@ import LocalAuthentication
         if let t=thread,projectPrivacy.protectedProjects.contains(t.project ?? UUID()) {library.lastThread=nil;draft="";imageDraft=nil;uploadDraft=nil;focusEntry=nil}
         unlockedProjects.removeAll(); privacyEpoch += 1
     }
+    var visibleDrives: [DriveGrant] { (library.driveGrants ?? []).filter {canAccess($0.project)} }
+    func changeDrive(_ grant:DriveGrant, removing:Bool = false) throws {
+        guard !locked,!ephemeral,canAccess(grant.project) else {throw LocalFailure("Unlock this workspace before changing connected folders.")}
+        var copy=library;var grants=copy.driveGrants ?? []
+        grants.removeAll { $0.id == grant.id }; if !removing {grants.append(grant)}
+        copy.driveGrants=grants;try disk.save(copy);library=copy
+    }
+    func appendDeviceText(_ raw:String) throws {
+        guard !locked, library.lastThread == nil || thread != nil else { throw LocalFailure("Unlock the conversation before adding to this draft.") }
+        let text = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !text.isEmpty else { throw LocalFailure("There’s no text to add yet.") }
+        let next = draft + (draft.isEmpty ? "" : "\n\n") + text
+        guard next.utf8.count <= 100_000 else { throw LocalFailure("Shorten the selection or draft to fit in 100 KB.") }
+        draft = next
+    }
     func commitSource(_ source:SourceFile) throws {
         guard !ephemeral,!locked,canAccess(source.project) else {throw LocalFailure("Unlock the project before importing.")}
         var saved=library;var b=saved.workbench ?? Workbench();b.files.append(source);saved.workbench=b

@@ -17,6 +17,8 @@ struct ChatView: View {
     @State private var follow = true
     @State private var atEnd = true
     @State private var pulse = 0
+    @StateObject private var reader = ReplyReader()
+    @Environment(\.scenePhase) private var scenePhase
     var body: some View {
         VStack(spacing:0) {
             HStack {
@@ -43,7 +45,9 @@ struct ChatView: View {
         .sheet(item:$branching) { BranchPicker(entry:$0).environmentObject(studio).presentationDragIndicator(.visible) }
         .sheet(isPresented:$routeSheet) { RouteSheet().environmentObject(studio).presentationDragIndicator(.visible) }
         .sensoryFeedback(.impact(weight:.light),trigger:pulse)
-        .onChange(of:studio.library.lastThread) { _,_ in follow = true; atEnd = true }
+        .onChange(of:studio.library.lastThread) { _,_ in reader.stop(); follow = true; atEnd = true }
+        .onChange(of:scenePhase) { _,phase in if phase != .active {reader.stop()} }
+        .onDisappear {reader.stop()}
     }
     private var sidebarGlyph: some View {
         Image(systemName: "sidebar.left").frame(width: 44, height: 44).floating().contentTransition(motion.glyph)
@@ -94,7 +98,7 @@ struct ChatView: View {
                         ForEach(thread.messages) { entry in
                             MessageRow(entry:entry,model:ModelName.display(entry.model ?? thread.route.model)).equatable()
                                 .padding(.vertical,2).background(highlighted == entry.id ? Ink.accent.opacity(0.13) : .clear,in:RoundedRectangle(cornerRadius:12))
-                                .contextMenu { if entry.role == .user { Button("Edit and resend") { studio.editPrompt(entry) } }; Button("Bookmark message") { studio.bookmark(entry,text:entry.text) }; Button { branching = entry } label: { Label("Branch from here",systemImage:"arrow.triangle.branch") }.disabled(entry.state == .writing) }
+                                .contextMenu { if entry.role == .assistant && entry.state != .writing && !entry.text.isEmpty {Button("Read aloud"){reader.read(entry)}}; if entry.role == .user { Button("Edit and resend") { studio.editPrompt(entry) } }; Button("Bookmark message") { studio.bookmark(entry,text:entry.text) }; Button { branching = entry } label: { Label("Branch from here",systemImage:"arrow.triangle.branch") }.disabled(entry.state == .writing) }
                                 .accessibilityAction(named:"Branch from here") { if entry.state != .writing { branching = entry } }
                                 .id(entry.id).transition(motion.appear)
                         }
@@ -133,6 +137,7 @@ struct ChatView: View {
     }
     private var composer: some View {
         VStack(spacing: 5) {
+                if reader.active != nil { Button {reader.stop()} label:{Label("Stop reading aloud",systemImage:"stop.circle")}.font(.subheadline).frame(minHeight:44) }
                 if studio.thread != nil { routeButton.transition(motion.appear) }
                 if studio.thread != nil && studio.routeProvider == nil { Text("Provider removed. Start a new conversation to use another provider.").font(.footnote).foregroundStyle(Ink.accent).transition(motion.appear) }
                 if let file = studio.uploadDraft {

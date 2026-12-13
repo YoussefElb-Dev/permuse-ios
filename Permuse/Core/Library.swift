@@ -34,7 +34,7 @@ struct ChatThread: Identifiable, Codable, Equatable {
 }
 struct Library: Codable, Equatable {
     var version = 1; var providers: [Provider] = []; var chosen: UUID?; var threads: [ChatThread] = []; var lastThread: UUID?
-    var presets: [ModelPreset]?; var workbench: Workbench?
+    var presets: [ModelPreset]?; var workbench: Workbench?; var driveGrants: [DriveGrant]?
     mutating func recover() {
         for t in threads.indices {
             for m in threads[t].messages.indices where threads[t].messages[m].state == .writing {

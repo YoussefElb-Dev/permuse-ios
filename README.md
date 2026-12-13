@@ -14,6 +14,17 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 - Streaming OpenAI-compatible `/chat/completions`, cancellation, bounded responses, partial reply recovery, and no automatic retry.
 - Conversation routes pinned to the provider UUID and model selected when the thread begins.
 
+## New in 1.4
+
+Tap **+** beside the composer. **Drive & Files** can open iCloud Drive or any compatible location enabled in the iPhone Files app, including Google Drive and OneDrive. Sign in to the cloud provider’s iOS app, enable it in **Files → Browse → … → Edit**, then choose files (up to 32 MB each). Where the provider supports folder selection, choose **Connect a folder** to browse and search it again later. For a Google-native document that Files cannot export, use the Google Docs app to export PDF or DOCX and share that copy. Previously imported copies remain on the phone when a folder is disconnected.
+
+**Ask your imported files** searches their extracted text on this device. Select passages across documents, add a question and review the draft. Cloud folder browsing searches names; content search covers only files already imported. Files, events, contact information and location are not automatically added to future drafts. As with other messages, anything you send becomes part of that conversation’s history.
+
+- **Location** lets you type a place or request a single location fix. Approximate coordinates are the default; exact coordinates require a separate selection and iOS Precise Location access. There is no background location tracking.
+- **Camera, scan & voice** lets you ask about a photo, turn selected scan pages into editable text, or dictate a message. Use an image-capable model for photos. Long-press an assistant reply and choose **Read aloud** for speech playback.
+- **Personal organizer** lets you select individual contact details, events from a seven-day window, or reminders from one of your lists. You can also explicitly create a calendar event or reminder.
+- **Permissions & connections** shows the current access settings. iOS requests permission when you use a tool. You can revoke access from Settings or disconnect a folder in Drive & Files.
+
 ## New in 1.3
 
 Long-press a question to **Edit and resend**, then swipe between versions under **+ → Compare prompt versions**. Use the conversation map to return to another branch. Save whole messages from their menus, or bookmark just one code block.
