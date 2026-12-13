@@ -1,6 +1,7 @@
 import SwiftUI
 struct HistoryView: View {
     @EnvironmentObject var studio:Studio
+    @AppMotion private var motion
     @State private var query = ""
     @State private var renameID: UUID?
     @State private var title = ""
@@ -13,16 +14,16 @@ struct HistoryView: View {
             if items.isEmpty {
                 VStack(alignment:.leading,spacing:15) { Image(systemName:"books.vertical").font(.title2).foregroundStyle(Ink.accent); Text(query.isEmpty ? "No conversations yet" : "No matches").font(.headline); Text(query.isEmpty ? "Send a message and the conversation will appear here." : "Try another title, model, or phrase.").font(.subheadline).foregroundStyle(Ink.muted); if query.isEmpty { Button("Go to chat") { studio.tab = .chat }.frame(minHeight:44) } }.padding(.vertical,15).listRowSeparator(.hidden).listRowBackground(Ink.canvas)
             } else { ForEach(items) { t in
-                Button { studio.open(t.id) } label: { VStack(alignment:.leading,spacing:9) {
+                Button { withAnimation(motion.selection) { studio.open(t.id) } } label: { VStack(alignment:.leading,spacing:9) {
                     HStack(alignment:.firstTextBaseline) { Text(t.title).font(.body.weight(.medium)).foregroundStyle(Ink.paper).lineLimit(2); Spacer(); Image(systemName:"chevron.right").font(.caption).foregroundStyle(Ink.muted) }
                     Text("\(t.route.providerName) · \(t.updated.formatted(date:.abbreviated,time:.shortened))").font(.caption2).foregroundStyle(Ink.muted)
-                }.padding(.vertical,8).frame(maxWidth:.infinity,alignment:.leading) }.buttonStyle(Press()).accessibilityIdentifier("thread-\(t.id.uuidString)").accessibilityHint("Opens this conversation").listRowBackground(Ink.canvas)
+                } }.buttonStyle(Press()).accessibilityIdentifier("thread-\(t.id.uuidString)").accessibilityHint("Opens this conversation").listRowBackground(Ink.canvas).transition(motion.appear)
                     .swipeActions(edge:.trailing,allowsFullSwipe:false) { Button(role:.destructive) { deleteID = t.id } label: { Label("Delete",systemImage:"trash") }; Button { title = t.title; renameID = t.id } label: { Label("Rename",systemImage:"pencil") }.tint(Ink.raised) }
                     .contextMenu { Button("Rename") { title = t.title; renameID = t.id }; Button("Delete",role:.destructive) { deleteID = t.id } }
             } }
-        }.listStyle(.plain).scrollContentBackground(.hidden).background(Ink.canvas).foregroundStyle(Ink.paper)
+        }.listStyle(.plain).scrollContentBackground(.hidden).background(Ink.canvas).foregroundStyle(Ink.paper).animation(motion.selection,value:query)
         .navigationTitle("Library").navigationBarTitleDisplayMode(.inline).searchable(text:$query,prompt:"Search conversations")
-        .toolbar { ToolbarItem(placement:.topBarTrailing) { Button { studio.newChat() } label: { Image(systemName:"square.and.pencil") }.accessibilityLabel("New conversation") } }
+        .toolbar { ToolbarItem(placement:.topBarTrailing) { Button { withAnimation(motion.selection) { studio.newChat() } } label: { Image(systemName:"square.and.pencil").contentTransition(motion.glyph) }.accessibilityLabel("New conversation") } }
         .alert("Rename conversation",isPresented:Binding(get:{renameID != nil},set:{if !$0 {renameID = nil}})) { TextField("Title",text:$title); Button("Save") { if let id = renameID { studio.rename(id,to:title) } }; Button("Cancel",role:.cancel) {} }
         .confirmationDialog("Delete this conversation?",isPresented:Binding(get:{deleteID != nil},set:{if !$0 {deleteID = nil}}),titleVisibility:.visible) { Button("Delete conversation",role:.destructive) { if let id = deleteID { studio.deleteThread(id) } }; Button("Cancel",role:.cancel) {} } message:{ Text("This removes the transcript from this iPhone. It cannot be undone.") }
     }

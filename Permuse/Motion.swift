@@ -1,0 +1,33 @@
+import SwiftUI
+
+/// Gesture, navigation, and feedback use separate timings. Never attach these to streamed text
+/// or to the whole Studio: a token, keystroke, or disk write isn't a new visual state.
+struct MotionProfile {
+    let reduced: Bool
+    var feedback: Animation { .easeOut(duration: reduced ? 0.10 : 0.16) }
+    var settle: Animation { reduced ? feedback : .spring(duration: 0.36, bounce: 0.08) }
+    var selection: Animation { reduced ? feedback : .smooth(duration: 0.23) }
+    var appear: AnyTransition {
+        reduced ? .opacity : .asymmetric(insertion: .offset(y: 8).combined(with: .opacity), removal: .opacity)
+    }
+    var screen: AnyTransition { reduced ? .opacity : .opacity.combined(with: .scale(scale: 0.985)) }
+    var glyph: ContentTransition { reduced ? .opacity : .symbolEffect(.replace) }
+    func panelX(_ fraction: CGFloat, width: CGFloat, sign: CGFloat) -> CGFloat {
+        sign * (fraction - 1) * width
+    }
+    func panelAlpha(_ fraction: CGFloat) -> Double { Double(fraction) }
+}
+
+@propertyWrapper struct AppMotion: DynamicProperty {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    #if DEBUG
+    private static let fixture = CommandLine.arguments.contains("-PermuseUITest") && CommandLine.arguments.contains("-ReduceMotionFixture")
+    #endif
+    var wrappedValue: MotionProfile {
+        #if DEBUG
+        return MotionProfile(reduced: reduced || Self.fixture)
+        #else
+        return MotionProfile(reduced: reduced)
+        #endif
+    }
+}

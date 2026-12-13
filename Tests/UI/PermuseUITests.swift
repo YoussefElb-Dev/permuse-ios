@@ -2,8 +2,56 @@ import XCTest
 import UIKit
 
 final class PermuseUITests: XCTestCase {
-    private func app() -> XCUIApplication {
-        let app = XCUIApplication(); app.launchArguments = ["-PermuseUITest"]; app.launch(); return app
+    private func app(_ flags: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication(); app.launchArguments = ["-PermuseUITest"] + flags; app.launch(); return app
+    }
+    private func drag(_ app: XCUIApplication, from: CGFloat, to: CGFloat) {
+        let a = app.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.52))
+        let b = app.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.52))
+        a.press(forDuration: 0.12, thenDragTo: b, withVelocity: .slow, thenHoldForDuration: 0.18)
+    }
+    private func send(_ question: String, in app: XCUIApplication) {
+        let field = app.descendants(matching: .any).matching(identifier: "composer").firstMatch
+        field.tap(); field.typeText(question); app.buttons["send"].tap()
+    }
+    func testDrawerPullCanCancelThenCloseAndReopenFromEdge() {
+        let app = app(); app.buttons["sidebar"].tap()
+        drag(app, from: 0.69, to: 0.61)
+        XCTAssertTrue(app.buttons["Close sidebar"].isHittable)
+        drag(app, from: 0.69, to: 0.15)
+        XCTAssertTrue(app.buttons["sidebar"].waitForExistence(timeout: 3))
+        drag(app, from: 0.035, to: 0.69)
+        XCTAssertTrue(app.textFields["drawer-search"].waitForExistence(timeout: 3))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.53)).tap()
+        XCTAssertTrue(app.buttons["sidebar"].isHittable)
+    }
+    // The same test is recorded on the native simulator for the motion preview.
+    func testMotionWalkthrough() {
+        let app = app(["-MotionFixture"])
+        app.buttons["sidebar"].tap(); app.buttons["Pin chat"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Pinned"].exists)
+        drag(app, from: 0.68, to: 0.12)
+        XCTAssertTrue(app.buttons["sidebar"].waitForExistence(timeout: 3))
+        send("Where should I begin?", in: app)
+        let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "change your mind")).firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["Copy reply"].exists)
+    }
+    func testReducedMotionCanDismissAndStopWithPartialText() {
+        let app = app(["-MotionFixture", "-ReduceMotionFixture", "-HoldReplyFixture"])
+        app.buttons["sidebar"].tap(); app.buttons["Close sidebar"].tap()
+        send("Keep what arrives", in: app)
+        let partial = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Start with the question")).firstMatch
+        XCTAssertTrue(partial.waitForExistence(timeout: 8)); app.buttons["stop"].tap()
+        XCTAssertTrue(app.staticTexts["Stopped by you."].waitForExistence(timeout: 3))
+        XCTAssertTrue(partial.exists); XCTAssertTrue(app.buttons["send"].exists)
+    }
+    func testFailedRequestReturnsControlToComposer() {
+        let app = app(["-MotionFixture", "-OfflineReplyFixture"])
+        send("A fixture error", in: app)
+        let note = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "offline")).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 8)); XCTAssertTrue(app.buttons["send"].exists)
+        XCTAssertFalse(app.buttons["stop"].exists)
     }
     func testEmptyWorkspaceOffersProviderConnection() {
         let app = app(); XCTAssertTrue(app.buttons["connectProvider"].waitForExistence(timeout:5))

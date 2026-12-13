@@ -6,7 +6,17 @@ import Foundation
     static func make() -> Studio {
         let file = ShelfDisk(folder:FileManager.default.temporaryDirectory.appendingPathComponent("Permuse-UI-Fixture",isDirectory:true))
         if !CommandLine.arguments.contains("-KeepLibrary") { try? FileManager.default.removeItem(at:file.folder) }
-        return Studio(disk:file,vault:MemoryVault(),client:FixtureService())
+        let flags = CommandLine.arguments
+        if flags.contains("-MotionFixture"), !flags.contains("-KeepLibrary") {
+            var provider = Provider(name: "Studio", base: "https://fixture.example/v1")
+            provider.updateCatalog(["atelier/brief"])
+            let route = ChatRoute(providerID: provider.id, providerName: provider.name, model: "atelier/brief")
+            let threads = ["Reading notes", "Ideas for the weekend"].map { title in
+                ChatThread(route: route, title: title, messages: [Entry(role: .user, text: title)])
+            }
+            try? file.save(Library(providers: [provider], chosen: provider.id, threads: threads))
+        }
+        return Studio(disk:file,vault:MemoryVault(),client:FixtureService(hold: flags.contains("-HoldReplyFixture"), offline: flags.contains("-OfflineReplyFixture")))
     }
 }
 final class MemoryVault: TokenVault {
@@ -14,11 +24,16 @@ final class MemoryVault: TokenVault {
     func get(_ id:UUID) throws -> String { values[id] ?? "" }; func set(_ value:String,for id:UUID) throws { values[id] = value }; func remove(_ id:UUID) throws { values[id] = nil }
 }
 struct FixtureService: PortalServing {
+    let hold: Bool
+    let offline: Bool
+    init(hold: Bool = false, offline: Bool = false) { self.hold = hold; self.offline = offline }
     func discover(base:URL,key:String) async throws -> [String] {
         if base.host == "manual.example" { throw PortalError.status(404) }; return ["atelier/brief", "atelier/longform"]
     }
     func reply(base:URL,key:String,model:String,context:[Turn],stream:Bool,receive:@escaping @Sendable (String) async -> Void) async throws {
+        if offline { throw URLError(.notConnectedToInternet) }
         try await Task.sleep(for:.milliseconds(800)); await receive("Start with the question you want to answer. ")
+        if hold { try await Task.sleep(for:.seconds(3600)); return }
         try await Task.sleep(for:.seconds(2)); await receive("Then write one sentence that would change your mind.")
     }
 }

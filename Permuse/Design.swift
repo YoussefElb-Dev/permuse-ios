@@ -90,10 +90,10 @@ struct Waiting: View {
     }
 }
 struct CopyControl: View {
-    var text: String; var label = "Copy"; @State private var copied = false; @State private var sequence = 0
+    var text: String; var label = "Copy"; @State private var copied = false; @State private var sequence = 0; @AppMotion private var motion
     var body: some View {
-        Button { UIPasteboard.general.setItems([["public.utf8-plain-text":text]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(300)]); copied = true; sequence += 1 } label: {
-            Label(copied ? "Copied" : label,systemImage:copied ? "checkmark" : "doc.on.doc").font(.caption.weight(.medium)).foregroundStyle(copied ? Ink.accent : Ink.muted).frame(minHeight:44)
+        Button { UIPasteboard.general.setItems([["public.utf8-plain-text":text]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(300)]); withAnimation(motion.feedback) { copied = true; sequence += 1 } } label: {
+            Label(copied ? "Copied" : label,systemImage:copied ? "checkmark" : "doc.on.doc").font(.caption.weight(.medium)).foregroundStyle(copied ? Ink.accent : Ink.muted).frame(minHeight:44).contentTransition(motion.glyph)
         }.buttonStyle(Press()).sensoryFeedback(.success,trigger:sequence).task(id:sequence) { if copied { try? await Task.sleep(for:.seconds(2)); if !Task.isCancelled { copied = false } } }
     }
 }

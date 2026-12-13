@@ -4,6 +4,7 @@ struct WorkspaceDrawer: View {
     @EnvironmentObject private var studio: Studio
     @State private var query = ""
     @FocusState private var searching: Bool
+    @AppMotion private var motion
     let close: () -> Void
     let navigate: (Studio.Tab) -> Void
 
@@ -25,12 +26,12 @@ struct WorkspaceDrawer: View {
             HStack(spacing: 9) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Ink.muted)
                 TextField("Search chats", text: $query).focused($searching).submitLabel(.search).onSubmit { searching = false }.accessibilityIdentifier("drawer-search")
-                if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44) }.accessibilityLabel("Clear search") }
+                if !query.isEmpty { Button { withAnimation(motion.feedback) { query = "" } } label: { Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44).contentTransition(motion.glyph) }.accessibilityLabel("Clear search").transition(motion.appear) }
             }.padding(.leading, 13).frame(minHeight: 44).background(Ink.raised, in: RoundedRectangle(cornerRadius: 14))
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if term.isEmpty {
-                        Button { studio.newChat(); close() } label: {
+                        Button { withAnimation(motion.selection) { studio.newChat(); close() } } label: {
                             Label("New chat", systemImage: "square.and.pencil").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(minHeight: 46).foregroundStyle(Ink.canvas).background(Ink.accent, in: RoundedRectangle(cornerRadius: 14))
                         }.padding(.vertical, 6)
                         nav("Library", "books.vertical", .library).accessibilityIdentifier("drawer-library")
@@ -45,14 +46,16 @@ struct WorkspaceDrawer: View {
                         group("Pinned", items.filter { $0.pinned == true })
                         group("Recent", items.filter { $0.pinned != true })
                     } else { group("Matches", items) }
-                }.padding(.horizontal, 2).padding(.bottom, 8)
+                }.padding(.horizontal, 2).padding(.bottom, 8).animation(motion.selection,value:term)
             }.scrollDismissesKeyboard(.interactively)
         }.padding(.horizontal, 16).padding(.top, 2).frame(maxHeight: .infinity, alignment: .top)
             .buttonStyle(Press()).foregroundStyle(Ink.paper).accessibilityAction(.escape, close)
+            .animation(motion.feedback,value:studio.library.lastThread)
+            .animation(motion.feedback,value:studio.library.threads.map { $0.pinned })
     }
 
     private func nav(_ title: String, _ symbol: String, _ tab: Studio.Tab) -> some View {
-        Button { navigate(tab) } label: {
+        Button { withAnimation(motion.selection) { navigate(tab) } } label: {
             HStack(spacing: 12) { Image(systemName: symbol).foregroundStyle(Ink.muted).frame(width: 24); Text(title); Spacer(); Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Ink.muted) }.padding(.horizontal, 8).frame(minHeight: 44)
         }
     }
@@ -61,14 +64,14 @@ struct WorkspaceDrawer: View {
             Text(title).font(.caption.weight(.semibold)).foregroundStyle(Ink.muted).accessibilityAddTraits(.isHeader).padding(.leading, 8).padding(.top, 12)
             ForEach(threads) { t in
                 HStack(spacing: 0) {
-                    Button { studio.open(t.id); close() } label: {
+                    Button { withAnimation(motion.selection) { studio.open(t.id); close() } } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(t.title).font(.body.weight(.medium)).lineLimit(2)
                             Text(t.route.model).font(.caption).foregroundStyle(Ink.muted).lineLimit(1)
                         }.padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading).frame(minHeight: 44)
                     }.accessibilityIdentifier("drawer-thread-" + t.id.uuidString)
                     Button { studio.togglePin(t.id) } label: {
-                        Image(systemName: t.pinned == true ? "pin.fill" : "pin").font(.subheadline).foregroundStyle(t.pinned == true ? Ink.accent : Ink.muted).frame(width: 44, height: 44)
+                        Image(systemName: t.pinned == true ? "pin.fill" : "pin").font(.subheadline).foregroundStyle(t.pinned == true ? Ink.accent : Ink.muted).frame(width: 44, height: 44).contentTransition(motion.glyph)
                     }.accessibilityLabel(t.pinned == true ? "Unpin chat" : "Pin chat").accessibilityValue(t.title)
                 }.padding(.leading, 8).background(studio.library.lastThread == t.id ? Ink.raised : .clear, in: RoundedRectangle(cornerRadius: 12))
             }

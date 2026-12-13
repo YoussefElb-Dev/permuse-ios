@@ -3,6 +3,7 @@ import SwiftUI
 /// No web view, remote images or embedded content. Stream raw text; format only once a turn ends.
 struct AnswerView: View {
     let text: String
+    @AppMotion private var motion
     struct Block { var code: Bool; var language: String; var lines: [String] }
     private var blocks: [Block] {
         var out = [Block](), part = Block(code:false,language:"",lines:[])
@@ -26,6 +27,6 @@ struct AnswerView: View {
                 HStack { Kicker(block.language.isEmpty ? "Code" : block.language); Spacer(); CopyControl(text:block.lines.joined(separator:"\n"),label:"Copy code") }.padding(.horizontal,12)
                 Divider(); ScrollView(.horizontal) { Text(verbatim:block.lines.joined(separator:"\n")).font(.system(.callout,design:.monospaced)).textSelection(.enabled).padding(12) }
             }.background(Ink.surface, in: RoundedRectangle(cornerRadius: 14)) } else { Text(inline(block.lines)).font(.system(.body, design: .serif)).lineSpacing(5).textSelection(.enabled).fixedSize(horizontal:false,vertical:true) }
-        } }.frame(maxWidth:.infinity,alignment:.leading)
+        } }.frame(maxWidth:.infinity,alignment:.leading).animation(motion.selection,value:blocks.count)
     }
 }

@@ -3,6 +3,7 @@ import SwiftUI
 private struct EditorRequest: Identifiable { var id = UUID(); var existing: Provider?; var nim = false }
 struct ProvidersView: View {
     @EnvironmentObject var studio: Studio
+    @AppMotion private var motion
     @State private var editor: EditorRequest?
     var body: some View {
         NavigationStack {
@@ -14,14 +15,14 @@ struct ProvidersView: View {
                             VStack(alignment:.leading,spacing:10) {
                                 HStack(alignment:.firstTextBaseline) { Text(p.name).font(.headline); Spacer(); Image(systemName:"chevron.right").font(.caption) }; Text(p.host).font(.system(.footnote,design:.monospaced)).foregroundStyle(Ink.muted)
                                 Label(studio.scanning.contains(p.id) ? "Discovering models…" : studio.discoveryNotes[p.id] != nil ? "Discovery needs attention" : "\(p.models.count) available · \(p.selected ?? "No model selected")",systemImage:studio.discoveryNotes[p.id] != nil ? "exclamationmark.circle" : "square.stack.3d.up").font(.caption).foregroundStyle(Ink.accent).multilineTextAlignment(.leading)
-                            }.padding(.vertical, 10).overlay(alignment:.bottom) { Divider() }
+                            }.padding(.vertical, 10).overlay(alignment:.bottom) { Divider() }.animation(motion.feedback,value:studio.scanning.contains(p.id))
                         }.buttonStyle(Press()).accessibilityIdentifier("provider-\(p.name)")
-                    } }
+                    }.animation(motion.selection,value:studio.library.providers.map { $0.id }) }
                 }
                 VStack(alignment:.leading,spacing:10) {
                     Kicker("Add a connection")
-                    Button { editor = EditorRequest(nim:true) } label:{ HStack(alignment:.center,spacing:12) { Image(systemName:"cpu").font(.title2).foregroundStyle(Ink.accent).accessibilityHidden(true); VStack(alignment:.leading,spacing:5) { Text("NVIDIA NIM").font(.headline); Text("Hosted API preset").font(.footnote).foregroundStyle(Ink.muted) }; Spacer(); Image(systemName:"plus.circle").foregroundStyle(Ink.accent) }.padding(.vertical, 10) }.buttonStyle(Press()).accessibilityIdentifier("addNIM")
-                    Button { editor = EditorRequest() } label:{ HStack(spacing:12) { Image(systemName:"server.rack").foregroundStyle(Ink.accent); Text("Custom provider"); Spacer(); Image(systemName:"plus.circle").foregroundStyle(Ink.muted) }.frame(minHeight:48) }.buttonStyle(Press()).accessibilityIdentifier("addCustom")
+                    Button { withAnimation(motion.selection) { editor = EditorRequest(nim:true) } } label:{ HStack(alignment:.center,spacing:12) { Image(systemName:"cpu").font(.title2).foregroundStyle(Ink.accent).accessibilityHidden(true); VStack(alignment:.leading,spacing:5) { Text("NVIDIA NIM").font(.headline); Text("Hosted API preset").font(.footnote).foregroundStyle(Ink.muted) }; Spacer(); Image(systemName:"plus.circle").foregroundStyle(Ink.accent) }.padding(.vertical, 10) }.buttonStyle(Press()).accessibilityIdentifier("addNIM")
+                    Button { withAnimation(motion.selection) { editor = EditorRequest() } } label:{ HStack(spacing:12) { Image(systemName:"server.rack").foregroundStyle(Ink.accent); Text("Custom provider"); Spacer(); Image(systemName:"plus.circle").foregroundStyle(Ink.muted) }.frame(minHeight:48) }.buttonStyle(Press()).accessibilityIdentifier("addCustom")
                 }
                 NoteBox(icon:"lock.shield",text:"No Permuse account or relay. Prompts and conversation context go directly to the selected provider when you send. Its own data policy applies.")
             }.padding(20).frame(maxWidth:640) }.canvas().navigationTitle("Providers").navigationBarTitleDisplayMode(.inline)
@@ -62,6 +63,7 @@ struct ProviderDetail: View {
     @State private var selecting = false
     @State private var deleting = false
     @State private var error: String?
+    @AppMotion private var motion
     var body: some View {
         Group { if let p = studio.provider(id) {
             ScrollView { VStack(alignment:.leading,spacing:20) {
@@ -70,11 +72,11 @@ struct ProviderDetail: View {
                     if studio.scanning.contains(id) { Label("Discovering models…",systemImage:"magnifyingglass").font(.footnote).foregroundStyle(Ink.accent) }
                     else if let note = studio.discoveryNotes[id] { NoteBox(icon:"exclamationmark.circle",text:"\(note) You can still choose a cached model or enter an ID manually.") }
                     else if let checked = p.checked { Text("\(p.discovered.count) discovered · Updated \(checked.formatted(date:.abbreviated,time:.shortened))").font(.footnote).foregroundStyle(Ink.muted) }
-                    Button { selecting = true } label:{ ActionLabel(title:"Choose or enter model",filled:true) }.buttonStyle(Press()).accessibilityIdentifier("chooseModel")
+                    Button { withAnimation(motion.selection) { selecting = true } } label:{ ActionLabel(title:"Choose or enter model",filled:true) }.buttonStyle(Press()).accessibilityIdentifier("chooseModel")
                     Button { studio.refresh(id) } label: { Label("Refresh catalog",systemImage:"arrow.clockwise").frame(minHeight:44) }.buttonStyle(Press()).disabled(studio.scanning.contains(id))
                 }.padding(.vertical, 10)
-                Button { editing = true } label:{ ActionLabel(title:"Edit provider",icon:"slider.horizontal.3") }.buttonStyle(Press())
-                Button("Remove provider",role:.destructive) { deleting = true }.frame(minHeight:44)
+                Button { withAnimation(motion.selection) { editing = true } } label:{ ActionLabel(title:"Edit provider",icon:"slider.horizontal.3") }.buttonStyle(Press())
+                Button("Remove provider",role:.destructive) { withAnimation(motion.selection) { deleting = true } }.frame(minHeight:44)
             }.padding(20).frame(maxWidth:640) }.canvas()
             .sheet(isPresented:$editing) { ProviderEditor(existing:p,nim:false).environmentObject(studio) }
             .sheet(isPresented:$selecting) { NavigationStack { ModelList(fixed:id) { selecting = false }.navigationTitle("Choose model").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement:.cancellationAction) { Button("Close") { selecting = false } } } }.presentationDragIndicator(.visible) }
@@ -91,12 +93,13 @@ struct ModelList: View {
     @State private var manual = ""
     @State private var error: String?
     @State private var manualOpen = false
+    @AppMotion private var motion
     init(fixed:UUID?,done:@escaping () -> Void) { self.fixed = fixed; self.done = done; _selected = State(initialValue:fixed) }
     var body: some View {
         let current = selected ?? fixed ?? studio.library.chosen ?? studio.library.providers.first?.id
         let p = studio.provider(current)
         List {
-            if fixed == nil { Section("Provider") { Picker("Provider",selection:Binding<UUID?>(get:{current},set:{ selected = $0; search = ""; manual = "" })) { ForEach(studio.library.providers) { x in Text(x.name).tag(Optional(x.id)) } } } }
+            if fixed == nil { Section("Provider") { Picker("Provider",selection:Binding<UUID?>(get:{current},set:{ withAnimation(motion.selection) { selected = $0; search = ""; manual = "" } })) { ForEach(studio.library.providers) { x in Text(x.name).tag(Optional(x.id)) } } } }
             if let p {
                 Section { DisclosureGroup(isExpanded:$manualOpen) {
                     TextField("Exact model ID",text:$manual).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("manualID")
@@ -112,5 +115,5 @@ struct ModelList: View {
             }
         }.listStyle(.plain).scrollContentBackground(.hidden).background(Ink.canvas).alert("Check model ID",isPresented:Binding(get:{error != nil},set:{if !$0 {error = nil}})) { Button("OK") { error = nil } } message:{ Text(error ?? "") }
     }
-    private func choose(_ value:String,_ id:UUID,_ isManual:Bool) { do { try studio.useModel(value,provider:id,manual:isManual); done() } catch { self.error = error.localizedDescription } }
+    private func choose(_ value:String,_ id:UUID,_ isManual:Bool) { do { try studio.useModel(value,provider:id,manual:isManual); withAnimation(motion.selection) { done() } } catch { self.error = error.localizedDescription } }
 }
