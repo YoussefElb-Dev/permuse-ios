@@ -5,6 +5,7 @@ struct WorkspaceDrawer: View {
     @State private var query = ""
     @FocusState private var searching: Bool
     @AppMotion private var motion
+    let interactive: Bool
     let close: () -> Void
     let navigate: (Studio.Tab) -> Void
 
@@ -31,7 +32,7 @@ struct WorkspaceDrawer: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if term.isEmpty {
-                        Button { withAnimation(motion.selection) { studio.newChat(); close() } } label: {
+                        Button { studio.newChat(); close() } label: {
                             Label("New chat", systemImage: "square.and.pencil").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(minHeight: 46).foregroundStyle(Ink.canvas).background(Ink.accent, in: RoundedRectangle(cornerRadius: 14))
                         }.padding(.vertical, 6)
                         nav("Library", "books.vertical", .library).accessibilityIdentifier("drawer-library")
@@ -50,12 +51,13 @@ struct WorkspaceDrawer: View {
             }.scrollDismissesKeyboard(.interactively)
         }.padding(.horizontal, 16).padding(.top, 2).frame(maxHeight: .infinity, alignment: .top)
             .buttonStyle(Press()).foregroundStyle(Ink.paper).accessibilityAction(.escape, close)
+            .onChange(of: interactive) { _, ready in if !ready { searching = false } }
             .animation(motion.feedback,value:studio.library.lastThread)
             .animation(motion.feedback,value:studio.library.threads.map { $0.pinned })
     }
 
     private func nav(_ title: String, _ symbol: String, _ tab: Studio.Tab) -> some View {
-        Button { withAnimation(motion.selection) { navigate(tab) } } label: {
+        Button { navigate(tab) } label: {
             HStack(spacing: 12) { Image(systemName: symbol).foregroundStyle(Ink.muted).frame(width: 24); Text(title); Spacer(); Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Ink.muted) }.padding(.horizontal, 8).frame(minHeight: 44)
         }
     }
@@ -64,7 +66,7 @@ struct WorkspaceDrawer: View {
             Text(title).font(.caption.weight(.semibold)).foregroundStyle(Ink.muted).accessibilityAddTraits(.isHeader).padding(.leading, 8).padding(.top, 12)
             ForEach(threads) { t in
                 HStack(spacing: 0) {
-                    Button { withAnimation(motion.selection) { studio.open(t.id); close() } } label: {
+                    Button { studio.open(t.id); close() } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(t.title).font(.body.weight(.medium)).lineLimit(2)
                             Text(t.route.model).font(.caption).foregroundStyle(Ink.muted).lineLimit(1)

@@ -5,7 +5,7 @@ import SwiftUI
 struct MotionProfile {
     let reduced: Bool
     var feedback: Animation { .easeOut(duration: reduced ? 0.10 : 0.16) }
-    var settle: Animation { reduced ? feedback : .spring(duration: 0.36, bounce: 0.08) }
+    var settle: Animation { reduced ? feedback : .spring(duration: 0.34, bounce: 0) }
     var selection: Animation { reduced ? feedback : .smooth(duration: 0.23) }
     var appear: AnyTransition {
         reduced ? .opacity : .asymmetric(insertion: .offset(y: 8).combined(with: .opacity), removal: .opacity)
@@ -13,9 +13,9 @@ struct MotionProfile {
     var screen: AnyTransition { reduced ? .opacity : .opacity.combined(with: .scale(scale: 0.985)) }
     var glyph: ContentTransition { reduced ? .opacity : .symbolEffect(.replace) }
     func panelX(_ fraction: CGFloat, width: CGFloat, sign: CGFloat) -> CGFloat {
-        sign * (fraction - 1) * width
+        reduced ? 0 : sign * (fraction - 1) * width
     }
-    func panelAlpha(_ fraction: CGFloat) -> Double { Double(fraction) }
+    func panelAlpha(_ fraction: CGFloat) -> Double { reduced ? Double(fraction) : 1 }
 }
 
 @propertyWrapper struct AppMotion: DynamicProperty {
