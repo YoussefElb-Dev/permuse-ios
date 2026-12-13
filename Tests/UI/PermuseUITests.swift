@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class PermuseUITests: XCTestCase {
     private func app() -> XCUIApplication {
@@ -16,6 +17,24 @@ final class PermuseUITests: XCTestCase {
     func testSidebarCanOpenLibraryAndReturnToChat() {
         let app = app(); app.buttons["sidebar"].tap()
         XCTAssertTrue(app.buttons["Close sidebar"].waitForExistence(timeout: 3))
+        let shot = XCUIScreen.main.screenshot()
+        let capture = XCTAttachment(screenshot: shot); capture.name = "Open drawer"; capture.lifetime = .keepAlways; add(capture)
+        guard let image = shot.image.cgImage else { return XCTFail("Missing screen capture") }
+        // The clear gutter just inside the leading edge must be one surface,
+        // including the status-bar and home-indicator regions.
+        func sample(_ y: Int) -> [UInt8] {
+            guard let pixel = image.cropping(to: CGRect(x: 12, y: y, width: 1, height: 1)) else { return [] }
+            var rgba = [UInt8](repeating: 0, count: 4)
+            rgba.withUnsafeMutableBytes { bytes in
+                let ctx = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                ctx?.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            }
+            return Array(rgba.prefix(3))
+        }
+        let surface = sample(image.height / 2)
+        XCTAssertTrue(surface.contains { $0 > 12 })
+        XCTAssertEqual(sample(12), surface, "Top band differs from drawer")
+        XCTAssertEqual(sample(image.height - 13), surface, "Bottom band differs from drawer")
         app.buttons["drawer-library"].tap()
         XCTAssertTrue(app.staticTexts["Conversations"].waitForExistence(timeout: 3))
         app.buttons["tab-Chat"].tap()
