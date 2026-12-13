@@ -94,7 +94,7 @@ struct ChatView: View {
                         ForEach(thread.messages) { entry in
                             MessageRow(entry:entry,model:ModelName.display(entry.model ?? thread.route.model)).equatable()
                                 .padding(.vertical,2).background(highlighted == entry.id ? Ink.accent.opacity(0.13) : .clear,in:RoundedRectangle(cornerRadius:12))
-                                .contextMenu { Button { branching = entry } label: { Label("Branch from here",systemImage:"arrow.triangle.branch") }.disabled(entry.state == .writing) }
+                                .contextMenu { if entry.role == .user { Button("Edit and resend") { studio.editPrompt(entry) } }; Button("Bookmark message") { studio.bookmark(entry,text:entry.text) }; Button { branching = entry } label: { Label("Branch from here",systemImage:"arrow.triangle.branch") }.disabled(entry.state == .writing) }
                                 .accessibilityAction(named:"Branch from here") { if entry.state != .writing { branching = entry } }
                                 .id(entry.id).transition(motion.appear)
                         }
@@ -102,7 +102,8 @@ struct ChatView: View {
                     }.frame(maxWidth:640,alignment:.leading).padding(.horizontal,20).padding(.vertical,18).animation(motion.selection,value:thread.messages.count)
                 }.scrollDismissesKeyboard(.interactively)
                 .simultaneousGesture(DragGesture(minimumDistance:18).onChanged { if $0.translation.height > 8 { follow = false } }.onEnded { if $0.translation.height < 0 && atEnd { follow = true } })
-                .onAppear { proxy.scrollTo("last",anchor:.bottom) }
+                .onAppear { if let dest = studio.focusEntry { proxy.scrollTo(dest,anchor:.center); highlighted = dest; follow = false; studio.focusEntry = nil } else { proxy.scrollTo("last",anchor:.bottom) } }
+                .onChange(of:studio.focusEntry) { _,dest in if let dest { jumpTo = dest; studio.focusEntry = nil } }
                 .onChange(of:thread.id) { _,_ in withAnimation(motion.selection) { proxy.scrollTo("last",anchor:.bottom) } }
                 .onChange(of:jumpTo) { _,target in if let target { follow = false; withAnimation(motion.selection) { proxy.scrollTo(target,anchor:.center); highlighted = target }; jumpTo = nil } }
                 .task(id:highlighted) { guard highlighted != nil else { return }; try? await Task.sleep(for:.seconds(2)); if !Task.isCancelled { withAnimation(motion.feedback) { highlighted = nil } } }
@@ -164,7 +165,7 @@ struct MessageRow: View, Equatable {
                 HStack(spacing:8) { Seal(size:23); Text(model).font(.caption.weight(.semibold)).foregroundStyle(Ink.muted).lineLimit(2) }.accessibilityElement(children:.combine).accessibilityLabel("Assistant, \(model)")
                 if entry.state == .writing && entry.text.isEmpty { Waiting().transition(motion.appear) }
                 else if !entry.text.isEmpty {
-                    if entry.state == .writing { Text(verbatim:entry.text).font(.body).lineSpacing(4).textSelection(.enabled) } else { AnswerView(text:entry.text) }
+                    if entry.state == .writing { Text(verbatim:entry.text).font(.body).lineSpacing(4).textSelection(.enabled) } else { AnswerView(text:entry.text,entry:entry) }
                 }
                 if let elapsed = entry.elapsed {
                     HStack { Label(String(format:"%.1f s",elapsed),systemImage:"clock"); if let total = entry.usage?.total { Text("· " + String(total) + " tokens") } }.font(.caption).foregroundStyle(Ink.muted).transition(motion.appear)

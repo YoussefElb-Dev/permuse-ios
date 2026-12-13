@@ -1,0 +1,32 @@
+import SwiftUI
+import LocalAuthentication
+import AppIntents
+
+struct PrivacyControls: View {
+    @AppStorage("lockLibrary") var enabled = false
+    @State private var message = ""
+    var body: some View { Form { Section("Protect the entire app") {
+        Toggle("Require Face ID or device passcode",isOn:Binding(get:{enabled},set:{value in Task { let la = LAContext(); do { if try await la.evaluatePolicy(.deviceOwnerAuthentication,localizedReason:"Change Permuse privacy settings") { enabled = value } } catch {message=error.localizedDescription} } }));Text(message).font(.footnote)
+    }; Section("Shortcuts and Action Button") {Text("Add Prepare Permuse Draft in Shortcuts. Pass selected text or the output of Dictate Text, and optionally enter a preset name. Assign that shortcut to the Action Button in Settings. Review the draft before sending.") } }.navigationTitle("Privacy and shortcuts") }
+}
+struct PrivacyGate: View {
+    @AppStorage("lockLibrary") var enabled = false
+    @Environment(\.scenePhase) var phase
+    @State private var unlocked = false
+    @State private var message = ""
+    var body: some View { Group { if enabled && !unlocked { VStack(spacing:18){ Image(systemName:"lock.fill");Text("Permuse is locked");Button("Unlock") { Task { do { let ok = try await LAContext().evaluatePolicy(.deviceOwnerAuthentication,localizedReason:"Unlock Permuse"); unlocked=ok } catch {message=error.localizedDescription} } }; Text(message).font(.footnote) }.canvas() } else { RootView() } }.overlay { if enabled && phase != .active { Color.black.ignoresSafeArea() } }.onChange(of:phase){_,p in if p == .background {unlocked=false} }.onChange(of:enabled){_,v in unlocked=v} }
+}
+struct PreparePermuseDraft: AppIntent {
+    static var title: LocalizedStringResource = "Prepare Permuse Draft"
+    static var openAppWhenRun = true
+    @Parameter(title:"Text") var text: String
+    @Parameter(title:"Preset name") var preset: String?
+    @MainActor func perform() async throws -> some IntentResult {
+        guard !text.isEmpty,text.utf8.count <= 100_000 else {throw LocalFailure("Enter up to 100 KB of text.")}
+        let data = try JSONEncoder().encode(ShortcutDraft(text:text,preset:preset));try data.write(to:ShortcutDraft.url,options:[.atomic,.completeFileProtection]);NotificationCenter.default.post(name:.init("ShortcutDraftReady"),object:nil);return .result()
+    }
+}
+struct ShortcutDraft: Codable { let text:String; let preset:String?; static var url:URL { FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("PermuseShortcut.json") } }
+struct PermuseShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] { AppShortcut(intent:PreparePermuseDraft(),phrases:["Prepare a draft in \(.applicationName)"],shortTitle:"Prepare draft",systemImageName:"square.and.pencil") }
+}

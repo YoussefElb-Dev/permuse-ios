@@ -54,6 +54,7 @@ struct ConversationTools: View {
             if !studio.sharedDrafts.isEmpty { Section("Shared inbox") { ForEach(Array(studio.sharedDrafts.enumerated()),id:\.element) { index,url in
                 Button("Open shared draft \(index + 1)") { studio.importDraft(url); dismiss() }
             } } }
+            WorkbenchLinks(close:{ dismiss() })
             Section("Compose") {
                 PhotosPicker(selection:$photo,matching:.images) { Label(importing ? "Preparing image…" : "Attach a screenshot or photo",systemImage:"photo") }.disabled(importing)
                 Text("Choose a vision-capable model. Your image is sent with the conversation when you tap Send.").font(.caption).foregroundStyle(.secondary)

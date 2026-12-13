@@ -25,7 +25,7 @@ extension ChatThread {
         guard let index = messages.firstIndex(where: { $0.id == entryID }), messages[index].state != .writing else { return nil }
         var copy = ChatThread(reasoningEffort: reasoningEffort, route: destination)
         copy.title = String(("Branch · " + title).prefix(100))
-        copy.parent = id
+        copy.project = project; copy.forkEntry = entryID; copy.parent = id
         copy.instructions = instructions
         copy.messages = messages[...index].map { original in var e = original; if e.role == .assistant && e.model == nil { e.model = route.model }; return e }
         return copy
