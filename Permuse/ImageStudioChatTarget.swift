@@ -17,6 +17,7 @@ import Foundation
               studio.library.lastThread == nil || studio.thread != nil else {
             throw LocalFailure("Open an unlocked chat before attaching an image.")
         }
+        if studio.thread != nil, studio.routeProvider == nil { throw LocalFailure("This chat’s provider was removed. Start another chat before attaching the image.") }
         thread = studio.library.lastThread; epoch = studio.privacyEpoch
         provider = studio.routeProvider?.id; model = studio.routeModel
         priorImage = studio.imageDraft; priorFile = studio.uploadDraft

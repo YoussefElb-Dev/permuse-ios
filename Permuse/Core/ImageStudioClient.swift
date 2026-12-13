@@ -16,6 +16,10 @@ struct ImageStudioClient: Sendable {
         case .bytes(let image): return image
         case .download(let url):
             // Always start a new anonymous request, even when the CDN is on the provider's host.
+            let address = url.absoluteString
+            if !key.isEmpty, address.contains(key) || address.removingPercentEncoding?.contains(key) == true {
+                throw ImageStudioError.unsafeURL
+            }
             var download = URLRequest(url: url)
             download.setValue("image/*", forHTTPHeaderField: "Accept")
             let image = try await transport.load(download, limit: ImageStudioWire.maxImageBytes)

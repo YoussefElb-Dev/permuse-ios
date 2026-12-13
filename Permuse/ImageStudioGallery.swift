@@ -15,6 +15,7 @@ struct ImageStudioItem: Identifiable, Codable, Equatable, Sendable {
 /// Each directory is an independent, atomically published gallery entry. The chat
 /// library and its attachment pruning never own any of these files.
 struct ImageStudioGallery: Sendable {
+    static let writeOptions: Data.WritingOptions = [.atomic, .completeFileProtection]
     let directory: URL
     init(libraryFolder: URL) {
         directory = libraryFolder.appendingPathComponent("ImageStudio-v1", isDirectory: true)
@@ -25,7 +26,7 @@ struct ImageStudioGallery: Sendable {
     @ImageStudioIO func items() throws -> [ImageStudioItem] {
         let urls: [URL]
         do { urls = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles]) }
-        catch let e as CocoaError where e.code == .fileReadNoSuchFile { return [] }
+        catch let e as CocoaError where e.code == .fileReadNoSuchFile || e.code == .fileNoSuchFile { return [] }
         return try urls.compactMap { url -> ImageStudioItem? in
             guard let id = UUID(uuidString: url.lastPathComponent) else { return nil }
             let info = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
@@ -66,7 +67,7 @@ struct ImageStudioGallery: Sendable {
         defer { try? fm.removeItem(at: staging) }
         for (name, data) in [("Image.png", image), ("thumbnail.png", thumb), ("details.json", try JSONEncoder().encode(item))] {
             try Task.checkCancellation()
-            try data.write(to: staging.appendingPathComponent(name), options: [.atomic, .completeFileProtection])
+            try data.write(to: staging.appendingPathComponent(name), options: Self.writeOptions)
         }
         try Task.checkCancellation()
         try fm.moveItem(at: staging, to: folder(item.id))

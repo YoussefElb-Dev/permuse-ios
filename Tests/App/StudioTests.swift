@@ -56,6 +56,31 @@ import XCTest
         try vault.remove(id); XCTAssertEqual(try vault.get(id), "")
     }
 
+    func testSkillsMemoryAndPreviewAreEnforcedOnActualRequests() async throws {
+        let disk = ShelfDisk(folder:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at:disk.folder) }
+        var provider = Provider(name:"Test",base:"https://fixture.example/v1"); provider.useManual("fixture/chat")
+        try disk.save(Library(providers:[provider],chosen:provider.id))
+        let client = EffortRecorder(), studio = Studio(disk:disk,vault:MemoryVault(),client:client)
+        let scope = AssistantSkillsScope(studio:studio), skill = AssistantSkill.builtIns[0]
+        try studio.skills.selectSkill(skill.id,in:scope); try studio.skills.setMemoryEnabled(true,in:scope)
+        try studio.skills.saveMemory(.init(projectID:nil,text:"Use metric units."),in:scope)
+        let preview = studio.turnInstructions
+        XCTAssertTrue(preview.contains(skill.instructions)); XCTAssertTrue(preview.contains("Use metric units."))
+        studio.draft="Earlier private note"; studio.send()
+        let finished = try await eventually {studio.working == nil}; XCTAssertTrue(finished)
+        let first = await client.requests; XCTAssertEqual(first.last?.context.first,Turn(role:.system,content:preview))
+        XCTAssertEqual(studio.turnInstructions,preview)
+        studio.excludedTurnIDs = Set(studio.completeHistory.map(\.id)); studio.includeInstructions = false
+        studio.draft="Send only this"; studio.send()
+        let secondFinished = try await eventually {studio.working == nil}; XCTAssertTrue(secondFinished)
+        let second = await client.requests; XCTAssertEqual(second.last?.context,[Turn(role:.user,content:"Send only this")])
+        XCTAssertTrue(studio.excludedTurnIDs.isEmpty); XCTAssertTrue(studio.includeInstructions)
+        let temp = studio.temporary(); temp.draft="A temporary question"; temp.send()
+        let tempFinished = try await eventually {temp.working == nil}; XCTAssertTrue(tempFinished)
+        let all = await client.requests; XCTAssertEqual(all.count,3); XCTAssertEqual(all.last?.context,[Turn(role:.user,content:"A temporary question")])
+    }
+
     func testEffortFollowsTheChatAndIsCapturedAtSendTime() async throws {
         let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         defer { try? FileManager.default.removeItem(at: disk.folder) }
@@ -83,10 +108,10 @@ import XCTest
 }
 
 private actor EffortRecorder: PortalServing {
-    struct Request: Sendable { let model: String; let effort: ReasoningEffort? }
+    struct Request: Sendable { let model: String; let effort: ReasoningEffort?; let context:[Turn] }
     private(set) var requests: [Request] = []
     func discover(base: URL, key: String) async throws -> [String] { ["gpt-6.2-sol"] }
     func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?, requestUsage: Bool, receive: @escaping @Sendable (String) async -> Void) async throws -> ReplyInfo {
-        requests.append(Request(model: model, effort: effort)); await receive("OK"); return ReplyInfo()
+        requests.append(Request(model: model, effort: effort,context:context)); await receive("OK"); return ReplyInfo()
     }
 }

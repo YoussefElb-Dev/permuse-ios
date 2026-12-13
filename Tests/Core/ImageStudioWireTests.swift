@@ -65,6 +65,14 @@ final class ImageStudioWireTests: XCTestCase {
             XCTAssertNil(download.value(forHTTPHeaderField: "Authorization")); XCTAssertNil(download.value(forHTTPHeaderField: "Cookie"))
         }
     }
+
+    func testProviderCannotReflectItsKeyIntoTheDownloadAddress() async throws {
+        let response = Data(#"{"data":[{"url":"https://cdn.example/image?token=private%2Dfixture"}]}"#.utf8)
+        let transport = ImageRecordingTransport(responses: [response])
+        do { _ = try await ImageStudioClient(transport: transport).render(base: base, key: "private-fixture", recipe: recipe, editPNG: nil); XCTFail("Sent a credential-bearing download") }
+        catch { XCTAssertEqual(error as? ImageStudioError, .unsafeURL) }
+        let requests = await transport.requests; XCTAssertEqual(requests.count, 1)
+    }
 }
 
 private actor ImageRecordingTransport: ImageStudioTransport {

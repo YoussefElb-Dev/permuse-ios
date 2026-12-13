@@ -109,10 +109,7 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
             }.navigationTitle("Images").scrollDismissesKeyboard(.interactively)
         }
         .onAppear {
-            if let seed = studio.imagePromptSeed {
-                if studio.library.lastThread == nil || studio.thread != nil { prompt = seed }
-                studio.imagePromptSeed = nil
-            }
+            if let seed = session.consumePromptSeed(from: studio) { prompt = seed }
         }
         .task { if provider == nil { providerID = "" }; await session.reload(gallery) }
         .task(id: source) { await prepareSource() }
@@ -152,7 +149,7 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
                 data = photo.png
             case .gallery(let id): data = try await gallery.editPNG(id)
             }
-            let preview = try await ImageStudioPicture.smallPreview(data)
+            let preview = try await ImageStudioMedia.editPreview(data)
             try Task.checkCancellation(); guard selected == source else { return }
             editPNG = data; editPreview = preview
         } catch {
@@ -172,8 +169,6 @@ private struct ImageStudioPicture: View {
     let thumbnail: Bool
     @State private var image: CGImage?
     @State private var failed = false
-
-    @ImageStudioIO static func smallPreview(_ data: Data) throws -> CGImage { try ImageStudioMedia.raster(data, maxSide: 320) }
 
     var body: some View {
         ZStack {

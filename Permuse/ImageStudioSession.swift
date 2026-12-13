@@ -12,6 +12,12 @@ import SwiftUI
     private var generation = UUID()
     init(client: ImageStudioClient = ImageStudioClient()) { self.client = client }
 
+    func consumePromptSeed(from studio: Studio) -> String? {
+        defer { studio.imagePromptSeed = nil }
+        guard !studio.locked, !studio.ephemeral, studio.library.lastThread == studio.thread?.id else { return nil }
+        return studio.imagePromptSeed
+    }
+
     func reload(_ gallery: ImageStudioGallery) async {
         let token = generation
         do {
@@ -42,7 +48,10 @@ import SwiftUI
                 }
                 status = "Saving to gallery…"
                 let item = try await gallery.save(bytes, recipe: recipe, providerID: providerID, providerName: provider.name, wasEdit: editPNG != nil)
-                guard !Task.isCancelled, generation == token else { return }
+                guard !Task.isCancelled, generation == token else {
+                    // Cancel can win on the UI actor just as the atomic save finishes.
+                    try? await gallery.remove(item.id); return
+                }
                 items.insert(item, at: 0); status = "Saved to your gallery."
             } catch {
                 guard !Task.isCancelled, generation == token else { return }

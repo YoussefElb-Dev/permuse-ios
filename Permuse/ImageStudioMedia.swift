@@ -46,7 +46,7 @@ enum ImageStudioMedia {
         let image = try raster(input, maxSide: maxSide)
         try Task.checkCancellation()
         let output = NSMutableData()
-        guard let target = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil) else {
+        guard let target = CGImageDestinationCreateWithData(output as CFMutableData, UTType.png.identifier as CFString, 1, nil) else {
             throw ImageStudioError.invalidImage
         }
         CGImageDestinationAddImage(target, image, nil)
@@ -54,6 +54,8 @@ enum ImageStudioMedia {
         guard output.length <= ImageStudioWire.maxImageBytes else { throw ImageStudioError.tooLarge }
         return output as Data
     }
+
+    @ImageStudioIO static func editPreview(_ data: Data) throws -> CGImage { try raster(data, maxSide: 320) }
 }
 
 struct ImageStudioPhoto: Transferable {

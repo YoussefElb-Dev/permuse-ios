@@ -12,7 +12,7 @@ import XCTest
         return url
     }
 
-    private func studio(protected: Bool = false) throws -> (Studio, Provider) {
+    private func makeStudio(protected: Bool = false) throws -> (Studio, Provider) {
         var chat = Provider(name: "Chat", base: "https://chat.invalid/v1"); chat.useManual("chat/model")
         let image = Provider(name: "Pictures", base: "https://images.invalid/api/v1")
         let project = UUID(), route = ChatRoute(providerID: chat.id, providerName: chat.name, model: "chat/model")
@@ -26,7 +26,7 @@ import XCTest
     }
 
     func testImageRequestUsesIndependentProviderAndLeavesChatAndDiskHistoryUntouched() async throws {
-        let (studio, imageProvider) = try studio(), initial = studio.library
+        let (studio, imageProvider) = try makeStudio(), initial = studio.library
         studio.draft = "My unsent message"; studio.imageDraft = Data([1,2])
         let transport = ImageStudioAppTransport(response: try JSONSerialization.data(withJSONObject: ["data": [["b64_json": sample]]]))
         let session = ImageStudioSession(client: ImageStudioClient(transport: transport))
@@ -47,9 +47,15 @@ import XCTest
         let saved = try await reopened.items(); XCTAssertEqual(saved, [item])
         let flags = try reopened.directory.resourceValues(forKeys: [.isExcludedFromBackupKey]); XCTAssertEqual(flags.isExcludedFromBackup, true)
         let export = reopened.shareURL(for: item.id), entry = export.deletingLastPathComponent()
+        XCTAssertEqual(ImageStudioGallery.writeOptions, [.atomic, .completeFileProtection])
         for url in [export, entry.appendingPathComponent("thumbnail.png"), entry.appendingPathComponent("details.json")] {
             let info = try FileManager.default.attributesOfItem(atPath: url.path)
-            XCTAssertEqual(info[.protectionKey] as? FileProtectionType, FileProtectionType.complete)
+            #if targetEnvironment(simulator)
+            // Some simulator filesystems omit this attribute even for protected writes.
+            if info[.protectionKey] == nil { continue }
+            #endif
+            let protection = (info[.protectionKey] as? FileProtectionType)?.rawValue ?? info[.protectionKey] as? String
+            XCTAssertEqual(protection, FileProtectionType.complete.rawValue, url.lastPathComponent)
         }
         let details = try String(contentsOf: entry.appendingPathComponent("details.json"), encoding: .utf8)
         XCTAssertFalse(details.contains("image-test-token")); XCTAssertFalse(details.contains("chat-test-token"))
@@ -61,7 +67,7 @@ import XCTest
     }
 
     func testCancelledResponseCannotPopulateGalleryAfterTransportEventuallyReturns() async throws {
-        let (studio, imageProvider) = try studio(), gallery = ImageStudioGallery(libraryFolder: studio.disk.folder)
+        let (studio, imageProvider) = try makeStudio(), gallery = ImageStudioGallery(libraryFolder: studio.disk.folder)
         let arrived = expectation(description: "Provider received request")
         let transport = ImageStudioAppTransport(response: try JSONSerialization.data(withJSONObject: ["data": [["b64_json": sample]]]), arrived: arrived)
         let session = ImageStudioSession(client: ImageStudioClient(transport: transport)); await session.reload(gallery)
@@ -83,7 +89,7 @@ import XCTest
     }
 
     func testAttachConfirmsReplacementPreservesFileAndDraftAndNeverSends() throws {
-        let (studio, _) = try studio()
+        let (studio, _) = try makeStudio()
         studio.imageDraft = Data([11]); studio.uploadDraft = UploadContent(name: "notes.txt", mime: "text/plain", data: Data([21])); studio.draft = "Keep this question"
         let target = try ImageStudioChatTarget(studio: studio)
         XCTAssertTrue(target.needsConfirmation)
@@ -96,12 +102,24 @@ import XCTest
     }
 
     func testLockedOrChangedChatRejectsAttachment() throws {
-        let (locked, _) = try studio(protected: true)
+        let (locked, _) = try makeStudio(protected: true)
         XCTAssertNotNil(locked.library.lastThread); XCTAssertNil(locked.thread)
         XCTAssertThrowsError(try ImageStudioChatTarget(studio: locked)); XCTAssertNil(locked.imageDraft)
-        let (studio, _) = try studio(), original = try ImageStudioChatTarget(studio: studio)
+        let (studio, _) = try makeStudio(), original = try ImageStudioChatTarget(studio: studio)
         studio.newChat(); studio.tab = .images
         XCTAssertThrowsError(try original.attach(Data([1]), to: studio, confirmed: true)); XCTAssertNil(studio.imageDraft)
+    }
+
+    func testSeedIsConsumedOnceAndNeverSubmitsARequest() async throws {
+        let (studio, _) = try makeStudio(), transport = ImageStudioAppTransport(response: Data())
+        let session = ImageStudioSession(client: ImageStudioClient(transport: transport))
+        studio.imagePromptSeed = "Review this prompt"
+        XCTAssertEqual(session.consumePromptSeed(from: studio), "Review this prompt")
+        XCTAssertNil(studio.imagePromptSeed); XCTAssertNil(session.consumePromptSeed(from: studio))
+        let (locked, _) = try makeStudio(protected: true)
+        locked.imagePromptSeed = "Private text"
+        XCTAssertNil(session.consumePromptSeed(from: locked)); XCTAssertNil(locked.imagePromptSeed)
+        let requests = await transport.requests; XCTAssertTrue(requests.isEmpty); XCTAssertFalse(session.busy)
     }
 }
 
