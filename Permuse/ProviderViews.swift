@@ -99,7 +99,7 @@ struct ModelList: View {
         let current = selected ?? fixed ?? studio.library.chosen ?? studio.library.providers.first?.id
         let p = studio.provider(current)
         List {
-            if fixed == nil { Section("Provider") { Picker("Provider",selection:Binding<UUID?>(get:{current},set:{ withAnimation(motion.selection) { selected = $0; search = ""; manual = "" } })) { ForEach(studio.library.providers) { x in Text(x.name).tag(Optional(x.id)) } } } }
+            if fixed == nil { Section("Provider") { Picker("Provider",selection:Binding<UUID?>(get:{current},set:{ newValue in withAnimation(motion.selection) { selected = newValue; search = ""; manual = "" } })) { ForEach(studio.library.providers) { x in Text(x.name).tag(Optional(x.id)) } } } }
             if let p {
                 Section { DisclosureGroup(isExpanded:$manualOpen) {
                     TextField("Exact model ID",text:$manual).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("manualID")
