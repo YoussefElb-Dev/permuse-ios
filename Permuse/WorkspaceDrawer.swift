@@ -43,17 +43,15 @@ struct WorkspaceDrawer: View {
                     if items.isEmpty {
                         Text(term.isEmpty ? "No chats yet" : "No matching chats").font(.headline).padding(.top, 12)
                         Text(term.isEmpty ? "Start a chat above. Your conversations will appear here." : "Try a title, model, or phrase from a message.").font(.subheadline).foregroundStyle(Ink.muted)
-                    } else if term.isEmpty {
-                        group("Pinned", items.filter { $0.pinned == true })
-                        group("Recent", items.filter { $0.pinned != true })
-                    } else { group("Matches", items) }
+                    } else { conversationRows(items) }
                 }.padding(.horizontal, 2).padding(.bottom, 8).animation(motion.selection,value:term)
+                    .animation(motion.feedback, value: studio.library.threads.map { $0.pinned })
             }.scrollDismissesKeyboard(.interactively)
         }.padding(.horizontal, 16).padding(.top, 2).frame(maxHeight: .infinity, alignment: .top)
             .buttonStyle(Press()).foregroundStyle(Ink.paper).accessibilityAction(.escape, close)
             .onChange(of: interactive) { _, ready in if !ready { searching = false } }
             .animation(motion.feedback,value:studio.library.lastThread)
-            .animation(motion.feedback,value:studio.library.threads.map { $0.pinned })
+
     }
 
     private func nav(_ title: String, _ symbol: String, _ tab: Studio.Tab) -> some View {
@@ -61,24 +59,36 @@ struct WorkspaceDrawer: View {
             HStack(spacing: 12) { Image(systemName: symbol).foregroundStyle(Ink.muted).frame(width: 24); Text(title); Spacer(); Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Ink.muted) }.padding(.horizontal, 8).frame(minHeight: 44)
         }
     }
-    @ViewBuilder private func group(_ title: String, _ threads: [ChatThread]) -> some View {
-        if !threads.isEmpty {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Ink.muted).accessibilityAddTraits(.isHeader).padding(.leading, 8).padding(.top, 12)
-            ForEach(threads) { t in
-                HStack(spacing: 0) {
-                    Button { guard interactive else { return }; studio.open(t.id); close() } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(t.title).font(.body.weight(.medium)).lineLimit(2)
-                            Text(t.route.model).font(.caption).foregroundStyle(Ink.muted).lineLimit(1)
-                        }.padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading).frame(minHeight: 44)
-                    }.accessibilityIdentifier("drawer-thread-" + t.id.uuidString)
-                    Button { guard interactive else { return }; studio.togglePin(t.id) } label: {
-                        Label(t.pinned == true ? "Unpin chat" : "Pin chat", systemImage: t.pinned == true ? "pin.fill" : "pin")
-                            .labelStyle(.iconOnly).font(.subheadline).foregroundStyle(t.pinned == true ? Ink.accent : Ink.muted)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.accessibilityIdentifier("drawer-pin-" + t.id.uuidString).accessibilityValue(t.title)
-                }.padding(.leading, 8).background(studio.library.lastThread == t.id ? Ink.raised : .clear, in: RoundedRectangle(cornerRadius: 12))
-            }
+    private func heading(_ title: String) -> some View {
+        Text(title).font(.caption.weight(.semibold)).foregroundStyle(Ink.muted).accessibilityAddTraits(.isHeader).padding(.leading, 8).padding(.top, 12)
+    }
+    @ViewBuilder private func conversationRows(_ items: [ChatThread]) -> some View {
+        let grouped = term.isEmpty
+        let pinned = grouped ? items.filter { $0.pinned == true } : []
+        let remaining = grouped ? items.filter { $0.pinned != true } : items
+        if !pinned.isEmpty {
+            heading("Pinned")
+            ForEach(pinned) { conversationRow($0) }
         }
+        if !remaining.isEmpty {
+            heading(grouped ? "Recent" : "Matches")
+            ForEach(remaining) { conversationRow($0) }
+        }
+    }
+    private func conversationRow(_ t: ChatThread) -> some View {
+        HStack(spacing: 0) {
+            Button { guard interactive else { return }; studio.open(t.id); close() } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(t.title).font(.body.weight(.medium)).lineLimit(2)
+                    Text(t.route.model).font(.caption).foregroundStyle(Ink.muted).lineLimit(1)
+                }.padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading).frame(minHeight: 44)
+            }.accessibilityIdentifier("drawer-thread-" + t.id.uuidString)
+            Button { guard interactive else { return }; studio.togglePin(t.id) } label: {
+                Image(systemName: t.pinned == true ? "pin.fill" : "pin")
+                    .font(.subheadline).foregroundStyle(t.pinned == true ? Ink.accent : Ink.muted)
+                    .frame(width: 44, height: 44).contentShape(Rectangle()).contentTransition(motion.glyph)
+            }.accessibilityLabel(t.pinned == true ? "Unpin chat" : "Pin chat")
+                .accessibilityIdentifier("drawer-pin-" + t.id.uuidString).accessibilityValue(t.title)
+        }.padding(.leading, 8).background(studio.library.lastThread == t.id ? Ink.raised : .clear, in: RoundedRectangle(cornerRadius: 12))
     }
 }

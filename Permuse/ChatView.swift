@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ChatView: View {
+    var drawerObscuresChat = false
     let showDrawer: () -> Void
     @EnvironmentObject var studio: Studio
     @Environment(\.accessibilityReduceMotion) var reduced
@@ -14,8 +15,11 @@ struct ChatView: View {
     var body: some View {
         VStack(spacing:0) {
             HStack {
-                Button { composing = false; showDrawer() } label: { Image(systemName: "sidebar.left").frame(width: 44, height: 44).floating().contentTransition(motion.glyph) }
-                    .accessibilityLabel("Open sidebar").accessibilityIdentifier("sidebar")
+                if drawerObscuresChat { sidebarGlyph.accessibilityHidden(true) }
+                else {
+                    Button { composing = false; showDrawer() } label: { sidebarGlyph }
+                        .accessibilityLabel("Open sidebar").accessibilityIdentifier("sidebar")
+                }
                 Spacer()
                 Button { composing = false; withAnimation(motion.selection) { studio.newChat(); follow = true } } label: { Image(systemName: "square.and.pencil").frame(width: 44, height: 44).floating() }
                     .accessibilityLabel("New conversation").accessibilityIdentifier("newChat")
@@ -29,6 +33,9 @@ struct ChatView: View {
         .sheet(isPresented:$routeSheet) { RouteSheet().environmentObject(studio).presentationDragIndicator(.visible) }
         .sensoryFeedback(.impact(weight:.light),trigger:pulse)
         .onChange(of:studio.library.lastThread) { _,_ in follow = true; atEnd = true }
+    }
+    private var sidebarGlyph: some View {
+        Image(systemName: "sidebar.left").frame(width: 44, height: 44).floating().contentTransition(motion.glyph)
     }
     private var welcome: some View {
         ViewThatFits(in: .vertical) {

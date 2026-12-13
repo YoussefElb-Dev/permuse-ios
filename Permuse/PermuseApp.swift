@@ -63,7 +63,7 @@ private struct Workspace: View {
                 }
                 .background(Ink.canvas)
                 .animation(motion.selection, value: studio.tab)
-                .accessibilityElement(children: .contain)
+                .accessibilityElement(children: drawer == .closed ? .contain : .ignore)
                 .accessibilityHidden(drawer != .closed)
                 .allowsHitTesting(drawer == .closed)
 
@@ -140,7 +140,7 @@ private struct Workspace: View {
     }
     @ViewBuilder private func page(for tab: Studio.Tab) -> some View {
         switch tab {
-        case .chat: ChatView { setDrawer(true) }
+        case .chat: ChatView(drawerObscuresChat: drawer != .closed) { setDrawer(true) }
         case .library: NavigationStack { HistoryView() }
         case .providers: ProvidersView()
         }

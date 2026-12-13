@@ -33,15 +33,24 @@ final class PermuseUITests: XCTestCase {
     func testMotionWalkthrough() {
         let app = app(["-MotionFixture"])
         app.buttons["sidebar"].tap()
-        let pin = app.buttons["Pin chat"].firstMatch
+        let subject = "Reading notes"
+        let pin = app.buttons.matching(NSPredicate(format: "label == %@ AND value == %@", "Pin chat", subject)).firstMatch
+        waitForHit(pin)
         let target = pin.identifier
         XCTAssertTrue(target.hasPrefix("drawer-pin-"))
-        pin.tap()
+        app.buttons[target].tap()
         XCTAssertTrue(app.staticTexts["Pinned"].waitForExistence(timeout: 3))
-        let undo = app.buttons[target]
+        let undo = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", target, "Unpin chat")).firstMatch
         waitForHit(undo)
         XCTAssertEqual(undo.label, "Unpin chat")
+        XCTAssertEqual(undo.value as? String, subject)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == %@ AND value == %@", "Pin chat", "Ideas for the weekend")).firstMatch.isHittable)
         XCTAssertFalse(app.buttons["sidebar"].exists, "Pinning must not open the row behind the moving control")
+        undo.tap()
+        waitForHit(pin)
+        XCTAssertEqual(pin.identifier, target)
+        pin.tap()
+        waitForHit(undo)
         app.buttons["Close sidebar"].tap()
         waitForHit(app.buttons["sidebar"])
         XCTAssertTrue(app.staticTexts["What’s on your mind?"].exists, "Pin must leave the active chat unchanged")
