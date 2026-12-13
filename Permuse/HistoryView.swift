@@ -6,7 +6,7 @@ struct HistoryView: View {
     @State private var renameID: UUID?
     @State private var title = ""
     @State private var deleteID: UUID?
-    private var items: [ChatThread] { studio.library.threads.filter { t in query.isEmpty || t.title.localizedCaseInsensitiveContains(query) || ModelName.matches(t.route.model, query: query) || t.messages.contains { $0.text.localizedCaseInsensitiveContains(query) } }.sorted { $0.updated > $1.updated } }
+    private var items: [ChatThread] { studio.visibleThreads.filter { t in query.isEmpty || t.title.localizedCaseInsensitiveContains(query) || ModelName.matches(t.route.model, query: query) || t.messages.contains { $0.text.localizedCaseInsensitiveContains(query) } }.sorted { $0.updated > $1.updated } }
     var body: some View {
         List {
             Text("Conversations").font(.system(.largeTitle, design: .serif)).accessibilityAddTraits(.isHeader)

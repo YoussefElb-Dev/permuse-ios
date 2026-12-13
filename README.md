@@ -20,7 +20,7 @@ Long-press a question to **Edit and resend**, then swipe between versions under 
 
 **Projects and files** groups chats, instructions and source files. Start a project chat and select the pages or sections to include. **Search all chats** jumps to a matching message. **Prompt templates** support named fields like [language]. **Create handoff brief** asks the current provider for an editable summary to use in a fresh chat.
 
-**Privacy and shortcuts** offers device authentication. A **temporary chat** keeps its transcript and attachments in memory. Closing it discards them locally; the selected provider has its own retention policy. In Shortcuts, pass selected or dictated text and an optional preset to **Prepare Permuse Draft**. You can assign that shortcut to the Action Button on supported iPhones.
+**Privacy and shortcuts** protects the app with Face ID or device passcode. Open a project and choose **Protect with Face ID or passcode** to lock only that project. Protected chats, files, and bookmarks are hidden until you unlock it, and project access expires when the app backgrounds. A **temporary chat** keeps its transcript and attachments in memory. Closing it discards them locally; the selected provider has its own retention policy. In Shortcuts, pass selected or dictated text and an optional preset to **Prepare Permuse Draft**. You can assign that shortcut to the Action Button on supported iPhones.
 
 **Usage and spending** groups reported token usage by provider and model and estimates cost using your input and output prices per million tokens. Missing counts and unknown costs are marked. The monthly budget alert is local to the app.
 

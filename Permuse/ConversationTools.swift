@@ -62,10 +62,10 @@ struct ConversationTools: View {
                 NavigationLink { presets } label: { Label("Model presets",systemImage:"slider.horizontal.3") }
             }
             if let t = studio.thread { Section("This conversation") {
-                NavigationLink("Compare prompt versions") { RevisionPages(current:t,threads:studio.library.threads.filter { $0.project == t.project }) { id in studio.open(id); dismiss() }.navigationTitle("Versions") }
+                NavigationLink("Compare prompt versions") { RevisionPages(current:t,threads:studio.visibleThreads.filter { $0.project == t.project }) { id in studio.open(id); dismiss() }.navigationTitle("Versions") }
                 NavigationLink { find(t) } label: { Label("Find in chat",systemImage:"magnifyingglass") }
                 Button { document = MarkdownDocument(text:t.markdown); exporting = true } label: { Label("Export Markdown",systemImage:"square.and.arrow.up") }
-                if let parent = t.parent,studio.library.threads.contains(where:{$0.id == parent}) { Button { studio.open(parent); dismiss() } label: { Label("Open original chat",systemImage:"arrow.triangle.branch") } }
+                if let parent = t.parent,studio.visibleThreads.contains(where:{$0.id == parent}) { Button { studio.open(parent); dismiss() } label: { Label("Open original chat",systemImage:"arrow.triangle.branch") } }
             } }
         }.navigationTitle("Chat tools").toolbar { Button("Done") { dismiss() } }
         }.fileExporter(isPresented:$exporting,document:document,contentType:MarkdownDocument.readableContentTypes[0],defaultFilename:"Permuse conversation.md") { if case .failure(let error) = $0 { failure = error.localizedDescription } }

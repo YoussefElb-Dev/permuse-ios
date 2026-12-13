@@ -10,11 +10,12 @@ struct PrivacyControls: View {
     }; Section("Shortcuts and Action Button") {Text("Add Prepare Permuse Draft in Shortcuts. Pass selected text or the output of Dictate Text, and optionally enter a preset name. Assign that shortcut to the Action Button in Settings. Review the draft before sending.") } }.navigationTitle("Privacy and shortcuts") }
 }
 struct PrivacyGate: View {
+    @EnvironmentObject var studio: Studio
     @AppStorage("lockLibrary") var enabled = false
     @Environment(\.scenePhase) var phase
     @State private var unlocked = false
     @State private var message = ""
-    var body: some View { Group { if enabled && !unlocked { VStack(spacing:18){ Image(systemName:"lock.fill");Text("Permuse is locked");Button("Unlock") { Task { do { let ok = try await LAContext().evaluatePolicy(.deviceOwnerAuthentication,localizedReason:"Unlock Permuse"); unlocked=ok } catch {message=error.localizedDescription} } }; Text(message).font(.footnote) }.canvas() } else { RootView() } }.overlay { if enabled && phase != .active { Color.black.ignoresSafeArea() } }.onChange(of:phase){_,p in if p == .background {unlocked=false} }.onChange(of:enabled){_,v in unlocked=v} }
+    var body: some View { Group { if enabled && !unlocked { VStack(spacing:18){ Image(systemName:"lock.fill");Text("Permuse is locked");Button("Unlock") { Task { do { let ok = try await LAContext().evaluatePolicy(.deviceOwnerAuthentication,localizedReason:"Unlock Permuse"); unlocked=ok } catch {message=error.localizedDescription} } }; Text(message).font(.footnote) }.canvas() } else { RootView().id(studio.privacyEpoch) } }.overlay { if (enabled || studio.hasProtectedProjects) && phase != .active { Color.black.ignoresSafeArea() } }.onChange(of:phase){_,p in if p == .background {unlocked=false}; if p == .active && (!enabled || unlocked) {studio.takeShortcut()} }.onChange(of:enabled){_,v in unlocked=v} }
 }
 struct PreparePermuseDraft: AppIntent {
     static var title: LocalizedStringResource = "Prepare Permuse Draft"

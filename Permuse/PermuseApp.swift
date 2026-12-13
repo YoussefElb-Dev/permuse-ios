@@ -14,7 +14,7 @@ import SwiftUI
             PrivacyGate().environmentObject(studio).preferredColorScheme(.dark).tint(Ink.accent)
                 .onChange(of:phase) { _, newPhase in
                     if newPhase == .active { studio.checkInbox(); if studio.locked { studio.reload() } else { studio.refreshStale() } }
-                    if newPhase == .background { studio.checkpoint() }
+                    if newPhase == .background { studio.checkpoint(); studio.relockProjects() }
                 }
         }
     }

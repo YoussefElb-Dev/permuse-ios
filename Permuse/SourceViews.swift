@@ -48,7 +48,7 @@ struct SourceShelf: View {
                             let source = try await Task.detached(priority:.userInitiated) {
                                 try SourceImport.read(url,project:project,folder:folder)
                             }.value
-                            studio.updateBench { $0.files.append(source) }
+                            do {try studio.commitSource(source)} catch {try? FileManager.default.removeItem(at:SourceImport.location(source,folder:folder).deletingLastPathComponent());throw error}
                         } catch { failures.append(url.lastPathComponent + " — " + error.localizedDescription) }
                     }
                     if !failures.isEmpty { message = failures.joined(separator:"\n") }
@@ -76,6 +76,9 @@ struct SourceReader: View {
 
     private var original: URL { SourceImport.location(source,folder:studio.disk.folder) }
     var body: some View {
+        Group { if !studio.canAccess(source.project) { Text("Unlock this project to read the file.") } else { content } }
+    }
+    private var content: some View {
         List {
             Section {
                 Text(source.detail).font(.footnote)
@@ -127,6 +130,7 @@ struct SourceReader: View {
         .alert("Source file",isPresented:Binding(get:{message != nil},set:{if !$0 {message=nil}})) {Button("OK") {}} message:{Text(message ?? "")}
     }
     private func addText() {
+        guard studio.canAccess(source.project) else {return}
         let context = selected.sorted().map { source.excerpt($0) }.joined(separator:"\n\n")
         let passage = "[Source: " + source.name + "]\nUse the selected source text as reference. Cite claims using [" + source.tag + " p.N] with its page or section number.\n" + context
         let next = studio.draft + (studio.draft.isEmpty ? "" : "\n\n") + passage
@@ -134,6 +138,7 @@ struct SourceReader: View {
         studio.draft=next; close()
     }
     private func attach() {
+        guard studio.canAccess(source.project) else {return}
         do {
             let data:Data
             if source.kind == "PDF" {

@@ -51,13 +51,11 @@ struct SharedFileInboxView: View {
                     try SourceImport.read(entry.url, project: project, folder: folder)
                 }.value
                 do {
-                    // updateBench reports save failures via a notice. Confirm the write
-                    // here before consuming the only pending inbox copy.
+                    // Consume the shared original only after the library write succeeds.
                     guard !studio.locked, !studio.ephemeral else { throw CocoaError(.fileWriteNoPermission) }
-                    studio.updateBench { $0.files.append(source) }
-                    try studio.disk.save(studio.library)
+                    try studio.commitSource(source)
                 } catch {
-                    studio.deleteSource(source)
+                    try? FileManager.default.removeItem(at:SourceImport.location(source,folder:folder).deletingLastPathComponent())
                     throw error
                 }
                 try SharedInbox.removeFile(entry)

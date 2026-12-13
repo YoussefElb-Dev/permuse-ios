@@ -2,12 +2,14 @@ import SwiftUI
 
 /// Each page reads from an independent transcript. Swiping never changes either transcript.
 struct RevisionPages: View {
+    @EnvironmentObject var studio: Studio
     let current: ChatThread
     let threads: [ChatThread]
     let open: (UUID) -> Void
     @State private var selection: UUID?
     private struct Page: Identifiable { let id: UUID; let title: String; let prompt: String; let answer: String? }
     private var pages: [Page] {
+        guard studio.canAccess(current.project) else {return []}
         let parent: ChatThread; let anchor: UUID
         if current.isRevision == true, let p = threads.first(where:{$0.id == current.parent}), let entry = current.forkEntry { parent=p; anchor=entry }
         else if let child=threads.first(where:{$0.parent == current.id && $0.isRevision == true}),let entry=child.forkEntry { parent=current;anchor=entry }

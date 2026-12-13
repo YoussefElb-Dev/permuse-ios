@@ -40,11 +40,9 @@ struct DeskList: View {
     @State private var name = ""; @State private var instructions = ""
     var body: some View { List {
         NavigationLink("All uploaded files") { SourceShelf(project:nil,close:close) }
-        Section("Projects") { ForEach(studio.bench.desks) { desk in NavigationLink(desk.name) { List {
-            if !desk.instructions.isEmpty { Text(desk.instructions) }; Button("Start a project chat") { studio.beginDesk(desk); close() }
-            NavigationLink("Project files") { SourceShelf(project:desk.id,close:close) }
-            ForEach(studio.library.threads.filter{$0.project == desk.id}) { t in Button(t.title) { studio.open(t.id); close() } }
-        }.navigationTitle(desk.name) } } }
+        Section("Projects") { ForEach(studio.library.workbench?.desks ?? []) { desk in
+            NavigationLink(studio.canAccess(desk.id) ? desk.name : "Locked project") { ProjectRoom(desk:desk,close:close) }
+        } }
         Section("Create project") { TextField("Name",text:$name); TextField("Project instructions",text:$instructions,axis:.vertical); Button("Create") { studio.updateBench{$0.desks.append(.init(name:name,instructions:instructions))}; name=""; instructions="" }.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) }
     }.navigationTitle("Projects and files") }
 }
@@ -56,7 +54,7 @@ struct ArchiveSearch: View {
         if saved { ForEach(studio.bench.clips.filter {term.isEmpty || $0.text.localizedCaseInsensitiveContains(term)}) { clip in Button { go(clip.thread,clip.entry) } label:{Text(verbatim:clip.text).lineLimit(5)}.swipeActions {Button("Remove",role:.destructive) {studio.updateBench{$0.clips.removeAll{$0.id == clip.id}}}} } }
         else {
             Section { TextField("Provider name",text:$provider); Toggle("Updated in the last 30 days",isOn:$recent); Toggle("With attachments",isOn:$filesOnly) }
-            if !term.isEmpty { ForEach(studio.library.threads.filter{t in (provider.isEmpty || t.route.providerName.localizedCaseInsensitiveContains(provider)) && (!recent || t.updated.timeIntervalSinceNow > -2592000)}) { t in
+            if !term.isEmpty { ForEach(studio.visibleThreads.filter{t in (provider.isEmpty || t.route.providerName.localizedCaseInsensitiveContains(provider)) && (!recent || t.updated.timeIntervalSinceNow > -2592000)}) { t in
                 ForEach(t.messages.filter{$0.text.localizedCaseInsensitiveContains(term) && (!filesOnly || $0.imageID != nil || $0.upload != nil || $0.text.contains("[Source:"))}) { e in Button {go(t.id,e.id)} label:{VStack(alignment:.leading){Text(t.title).font(.caption);Text(verbatim:e.text).lineLimit(3)}} }
             } }
         }
@@ -65,11 +63,11 @@ struct ArchiveSearch: View {
 struct ThreadMap: View {
     @EnvironmentObject var studio: Studio; let current: ChatThread; let close: () -> Void
     private var rows: [(ChatThread,Int)] {
-        let all = studio.library.threads; var root = current; var seen = Set<UUID>()
+        let all = studio.visibleThreads; var root = current; var seen = Set<UUID>()
         while let id = root.parent, seen.insert(id).inserted,let parent = all.first(where:{$0.id == id}) {root = parent}; seen.removeAll()
         var out:[(ChatThread,Int)] = []; func visit(_ t:ChatThread,_ depth:Int){guard seen.insert(t.id).inserted else{return};out.append((t,depth));for child in all where child.parent == t.id {visit(child,depth+1)}};visit(root,0);return out
     }
-    var body: some View { List { ForEach(rows,id:\.0.id) { t,depth in Button { studio.open(t.id);close() } label:{ VStack(alignment:.leading){Label(t.title,systemImage:depth == 0 ? "bubble.left" : "arrow.triangle.branch");Text(ModelName.display(t.route.model)).font(.caption);if let parent = t.parent,let fork = t.forkEntry,let e = studio.library.threads.first(where:{$0.id == parent})?.messages.first(where:{$0.id == fork}) {Text(verbatim:e.text).font(.caption).lineLimit(1)} }.padding(.leading,CGFloat(min(depth,5)*12)) } } }.navigationTitle("Conversation map") }
+    var body: some View { List { ForEach(rows,id:\.0.id) { t,depth in Button { studio.open(t.id);close() } label:{ VStack(alignment:.leading){Label(t.title,systemImage:depth == 0 ? "bubble.left" : "arrow.triangle.branch");Text(ModelName.display(t.route.model)).font(.caption);if let parent = t.parent,let fork = t.forkEntry,let e = studio.visibleThreads.first(where:{$0.id == parent})?.messages.first(where:{$0.id == fork}) {Text(verbatim:e.text).font(.caption).lineLimit(1)} }.padding(.leading,CGFloat(min(depth,5)*12)) } } }.navigationTitle("Conversation map") }
 }
 struct Templates: View {
     @EnvironmentObject var studio: Studio; let close: () -> Void
@@ -82,8 +80,29 @@ struct FillTemplate: View {
     var body: some View {Form{ForEach(form.fields,id:\.self){field in TextField(field,text:Binding(get:{values[field] ?? ""},set:{values[field]=$0}))};Text(form.fill(values));Button("Add to draft"){studio.draft += (studio.draft.isEmpty ? "" : "\n\n") + form.fill(values);close()}.disabled(form.fields.contains{(values[$0] ?? "").isEmpty})}.navigationTitle(form.name)}
 }
 struct Handoff: View {
-    @EnvironmentObject var studio:Studio;let close:()->Void; @State private var brief=""; @State private var busy=false; @State private var error=""
-    var body:some View {Form{Text("Ask this chat’s provider to summarize its most recent 80,000 characters. Review the brief before starting a new chat.");Button(busy ? "Preparing…" : "Generate brief"){busy=true; Task{defer{busy=false};do{brief=try await studio.handoff()}catch{self.error=error.localizedDescription}}}.disabled(busy);if !error.isEmpty{Text(error)};TextEditor(text:$brief).frame(minHeight:180);Button("Start chat with edited brief"){studio.startBrief(brief);close()}.disabled(brief.isEmpty)}.navigationTitle("Handoff")}
+    @EnvironmentObject var studio: Studio
+    let close: () -> Void
+    @State private var brief = ""
+    @State private var error = ""
+    @State private var job: Task<Void,Never>?
+    var body: some View {
+        Form {
+            Text("Ask this chat’s provider to summarize its most recent 80,000 characters. Review the brief before starting a new chat.")
+            Button(studio.preparingBrief ? "Preparing…" : "Generate brief") { generate() }
+                .disabled(studio.preparingBrief || studio.working != nil)
+            if !error.isEmpty { Text(error).font(.footnote) }
+            TextEditor(text:$brief).frame(minHeight:180)
+            Button("Start chat with edited brief") { studio.startBrief(brief);close() }
+                .disabled(brief.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || studio.preparingBrief)
+        }.navigationTitle("Handoff").onDisappear { job?.cancel() }
+    }
+    private func generate() {
+        error = ""
+        job = Task {
+            do { brief = try await studio.handoff() }
+            catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        }
+    }
 }
 struct Spending: View {
     @EnvironmentObject var studio: Studio; @State private var input=""; @State private var output=""; @State private var budget=""; @State private var key=""

@@ -14,10 +14,15 @@ final class ShareController: SLComposeServiceViewController {
             let primary = types.first.flatMap { UTType($0) }
             // Some document providers also advertise a text preview or a web link.
             if !fileURL && fileTypes.isEmpty {
-                if primary?.conforms(to: .url) == true { return nil }
+                let named = provider.suggestedName?.isEmpty == false
+                let namedPayload = named && types.contains { id in
+                    guard let type = UTType(id) else { return true }
+                    return !type.conforms(to: .url) && !type.conforms(to: .text)
+                }
+                if primary?.conforms(to: .url) == true && !namedPayload { return nil }
                 if primary?.conforms(to: .text) == true,
                    provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
-                   provider.suggestedName?.isEmpty != false || provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) { return nil }
+                   !named || (!namedPayload && provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)) { return nil }
             }
             let contentType = (fileTypes + types).first { UTType($0)?.conforms(to: .url) != true }
             guard let type = contentType ?? (fileURL ? UTType.fileURL.identifier : nil) else { return nil }

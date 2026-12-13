@@ -76,7 +76,6 @@ enum SharedInbox {
         let input = try FileHandle(forReadingFrom: source)
         defer { try? input.close() }
         let output = try FileHandle(forWritingTo: destination)
-        defer { try? output.close() }
         var count = 0
         while let chunk = try input.read(upToCount: 64 * 1024), !chunk.isEmpty {
             guard chunk.count <= maxFileBytes - count else { throw Failure.tooLarge }
