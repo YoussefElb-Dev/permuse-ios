@@ -50,6 +50,57 @@ struct RootView: View {
     }
 }
 
+/// Keep one hosting controller per destination. UIKit owns the Liquid Glass bar;
+/// SwiftUI navigation stacks inside a tab never borrow another tab's navigation item.
+@available(iOS 26, *)
+private struct NativeSections: UIViewControllerRepresentable {
+    @Binding var selection: Studio.Tab
+    let content: (Studio.Tab) -> AnyView
+    let chatObscured: Bool
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var type
+
+    final class Coordinator: NSObject, UITabBarControllerDelegate {
+        var parent: NativeSections
+        init(_ parent: NativeSections) { self.parent = parent }
+        func tabBarController(_ controller: UITabBarController, didSelect viewController: UIViewController) {
+            guard let i = controller.viewControllers?.firstIndex(of: viewController) else { return }
+            parent.selection = Studio.Tab.destinations[i]
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    private func root(_ tab: Studio.Tab) -> AnyView {
+        AnyView(content(tab).environment(\.layoutDirection, direction).environment(\.scenePhase, phase)
+            .environment(\.dynamicTypeSize, type).preferredColorScheme(.dark).tint(Ink.accent))
+    }
+    func makeUIViewController(context: Context) -> UITabBarController {
+        let controller = UITabBarController()
+        controller.delegate = context.coordinator
+        controller.tabBar.tintColor = UIColor(Ink.paper)
+        controller.viewControllers = Studio.Tab.destinations.map { tab in
+            let host = UIHostingController(rootView: root(tab))
+            host.tabBarItem = UITabBarItem(title: tab.title, image: UIImage(systemName: tab.glyph), tag: 0)
+            host.tabBarItem.accessibilityIdentifier = "tab-" + tab.title
+            return host
+        }
+        return controller
+    }
+    func updateUIViewController(_ controller: UITabBarController, context: Context) {
+        let previous = context.coordinator.parent
+        context.coordinator.parent = self
+        if let index = Studio.Tab.destinations.firstIndex(of: selection), controller.selectedIndex != index {
+            controller.selectedIndex = index
+        }
+        for (index, tab) in Studio.Tab.destinations.enumerated() {
+            if previous.phase != phase || previous.direction != direction || previous.type != type ||
+                (tab == .chat && previous.chatObscured != chatObscured) {
+                (controller.viewControllers?[index] as? UIHostingController<AnyView>)?.rootView = root(tab)
+            }
+        }
+    }
+}
+
 private struct Workspace: View {
     private enum DrawerPhase: Equatable {
         case closed, open, dragging(fromOpen: Bool), settling(toOpen: Bool)
@@ -197,13 +248,10 @@ private struct Workspace: View {
 
     @ViewBuilder private var sections: some View {
         if #available(iOS 26, *), !type.isAccessibilitySize {
-            TabView(selection: $studio.tab) {
-                ForEach(Studio.Tab.destinations, id: \.self) { tab in
-                    Tab(tab.title, systemImage: tab.glyph, value: tab) { page(for: tab).tint(Ink.accent) }
-                        .accessibilityIdentifier("tab-" + tab.title)
-                }
-            }
-            .tint(Ink.paper)
+            NativeSections(selection: $studio.tab, content: { tab in
+                AnyView(page(for: tab).environmentObject(studio))
+            }, chatObscured: drawer != .closed)
+            .ignoresSafeArea(.container, edges: .vertical)
         } else {
             page(for: studio.tab).id(studio.tab).transition(motion.screen)
                 .safeAreaInset(edge: .bottom, spacing: 0) { dock }

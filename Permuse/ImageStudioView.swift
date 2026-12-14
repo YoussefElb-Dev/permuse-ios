@@ -33,6 +33,7 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
     @State private var editPreview: CGImage?
     @State private var pickingError: String?
     @State private var optionsOpen = false
+    @State private var selectedPrint: ImageStudioItem?
     @State private var returnToPrompt = false
     @Environment(\.dynamicTypeSize) private var type
     @AppMotion private var motion
@@ -48,8 +49,7 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
     private var valid: Bool { (try? recipe.validate()) != nil && provider != nil && (!editing || editPNG != nil) }
 
     var body: some View {
-        NavigationStack {
-            ScrollViewReader { reader in
+        ScrollViewReader { reader in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 20) {
                         header
@@ -66,10 +66,13 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
                 .onAppear {
                     if returnToPrompt { reader.scrollTo(Field.prompt, anchor: .top); returnToPrompt = false }
                 }
-            }
-            .background(Ink.canvas)
-            .navigationTitle("Images")
-            .toolbar(.hidden, for: .navigationBar)
+        }
+        .background(Ink.canvas)
+        .sheet(item: $selectedPrint) { item in
+            NavigationStack {
+                ImageStudioDetail(item: item, gallery: gallery, session: session) { edit in reuse(item, forEdit: edit) }
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { selectedPrint = nil } } }
+            }.environmentObject(studio)
         }
         .foregroundStyle(Ink.paper)
         .tint(Ink.accent)
@@ -293,9 +296,7 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
     }
 
     private func galleryCard(_ item: ImageStudioItem) -> some View {
-        NavigationLink {
-            ImageStudioDetail(item: item, gallery: gallery, session: session) { edit in reuse(item, forEdit: edit) }
-        } label: {
+        Button { selectedPrint = item } label: {
             VStack(alignment: .leading, spacing: 0) {
                 Rectangle()
                     .fill(Ink.canvas)
