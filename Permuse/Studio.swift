@@ -10,12 +10,23 @@ import LocalAuthentication
     @Published var assistantSheet: AssistantDestination?
     @Published var excludedTurnIDs = Set<UUID>()
     @Published var includeInstructions = true
-    @Published var autoLocationEnabled = true
+    @Published var autoLocationEnabled: Bool {
+        didSet {
+            guard !ephemeral else { return }
+            preferences.set(autoLocationEnabled, forKey: Self.liveLocationKey)
+            if !autoLocationEnabled {
+                if resolvingLiveContext { stop() }
+                liveContext.clearCache()
+            }
+        }
+    }
     @Published private(set) var resolvingLiveContext = false
     @Published var imagePromptSeed: String?
     @Published var assistantInput: String?
     lazy var skills = AssistantSkillsStore(folder:disk.folder.appendingPathComponent("AssistantSkills",isDirectory:true))
-    private let liveContext = LiveContextProvider()
+    private static let liveLocationKey = "chat.autoLiveLocation"
+    private let preferences: UserDefaults
+    private let liveContext: LiveContextProviding
     var pendingToolFromChat: AssistantDestination?
     func showAssistant(_ destination: AssistantDestination) {
         if destination == .images { tab = .images } else { assistantSheet = destination }
@@ -98,8 +109,11 @@ import LocalAuthentication
     private var response: Task<Void,Never>?, ticket: UUID?, lastWrite = Date.distantPast
     private var flushTask: Task<Void,Never>?, buffer = ""
 
-    init(disk: ShelfDisk = .standard(), vault: TokenVault = KeychainVault(), client: PortalServing = PortalClient(), temporary: Library? = nil, privacy: ProjectPrivacy? = nil) {
+    init(disk: ShelfDisk = .standard(), vault: TokenVault = KeychainVault(), client: PortalServing = PortalClient(), temporary: Library? = nil, privacy: ProjectPrivacy? = nil, liveContext: LiveContextProviding? = nil, preferences: UserDefaults = .standard) {
         self.disk = disk; self.vault = vault; self.client = client
+        self.liveContext = liveContext ?? LiveContextProvider()
+        self.preferences = preferences
+        autoLocationEnabled = temporary == nil && (preferences.object(forKey: Self.liveLocationKey) as? Bool ?? true)
         if let privacy { projectPrivacy = privacy }
         ephemeral = temporary != nil
         if let temp = temporary { library = Library(providers:temp.providers,chosen:temp.chosen); locked = false; return }
@@ -350,17 +364,25 @@ import LocalAuthentication
         library.threads[ti].sharedText = nil; library.threads[ti].messages.append(Entry(role:.user,text:question,imageID:attachID,upload:uploadRef)); uploadDraft=nil; uploadDrafts[draftKey]=nil; imageDraft = nil; imageDrafts[draftKey] = nil; responseStart = Date()
         library.threads[ti].messages.append(Entry(role:.assistant,text:"",state:.writing)); library.threads[ti].updated = Date()
         let token = UUID(); ticket = token; working = id; persist()
-        let wantsLiveLocation = autoLocationEnabled && LiveLocationIntent.needsLocation(question)
+        let wantsLiveLocation = !ephemeral && autoLocationEnabled && LiveLocationIntent.needsLocation(question)
         let wantsLiveWeather = wantsLiveLocation && LiveLocationIntent.needsWeather(question)
+        resolvingLiveContext = wantsLiveLocation
         response = Task { [weak self, client] in
+            guard let self, self.ticket == token, !Task.isCancelled else { return }
             do {
                 var requestContext = context
-                if wantsLiveLocation, let self {
-                    self.resolvingLiveContext = true
-                    let snapshot = await self.liveContext.resolve(includeWeather: wantsLiveWeather)
+                if wantsLiveLocation {
+                    let result = await self.liveContext.resolve(includeWeather: wantsLiveWeather)
+                    guard self.ticket == token, !Task.isCancelled else { return }
                     self.resolvingLiveContext = false
-                    try Task.checkCancellation()
-                    if let snapshot {
+                    switch result {
+                    case .unavailable(let reason):
+                        self.finish(token, .failed, reason.localizedDescription, recordRequest: false)
+                        return
+                    case .cancelled:
+                        self.finish(token, .stopped, "Location lookup stopped.", recordRequest: false)
+                        return
+                    case .resolved(let snapshot):
                         let systemNote = snapshot.systemContext
                         if let first = requestContext.first, first.role == .system {
                             requestContext[0] = Turn(role: .system, content: first.content + "\n\n" + systemNote)
@@ -370,10 +392,9 @@ import LocalAuthentication
                     }
                 }
                 let info = try await client.reply(base:base,key:key,model:model,context:requestContext,stream:p.stream,effort:effort,requestUsage:p.requestUsage == true) { [weak self] text in await self?.accept(text,token:token) }
-                guard !Task.isCancelled else { return }; self?.finish(token,.complete,nil,info)
+                guard !Task.isCancelled else { return }; self.finish(token,.complete,nil,info)
             } catch {
-                await MainActor.run { self?.resolvingLiveContext = false }
-                guard !Task.isCancelled, let self else { return }; self.finish(token,.failed,self.safe(error))
+                guard !Task.isCancelled, self.ticket == token else { return }; self.finish(token,.failed,self.safe(error))
             }
         }
     }
@@ -389,10 +410,10 @@ import LocalAuthentication
         guard !buffer.isEmpty, let i = library.threads.firstIndex(where: { $0.id == working }), let m = library.threads[i].messages.indices.last else { return }
         library.threads[i].messages[m].text += buffer; buffer = ""; if Date().timeIntervalSince(lastWrite) > 1 { persist() }
     }
-    private func finish(_ token: UUID, _ state: EntryState, _ note: String?, _ info: ReplyInfo? = nil) {
+    private func finish(_ token: UUID, _ state: EntryState, _ note: String?, _ info: ReplyInfo? = nil, recordRequest: Bool = true) {
         guard ticket == token, let i = library.threads.firstIndex(where: { $0.id == working }), let m = library.threads[i].messages.indices.last else { return }
         flushBuffer(); library.threads[i].messages[m].elapsed = Date().timeIntervalSince(responseStart); library.threads[i].messages[m].usage = info?.usage; library.threads[i].messages[m].model = info?.model ?? library.threads[i].route.model; library.threads[i].messages[m].state = state; library.threads[i].messages[m].note = note
-        if !ephemeral {
+        if !ephemeral && recordRequest {
             let row = library.threads[i].messages[m]; var route = library.threads[i].route
             route = ChatRoute(providerID:route.providerID,providerName:route.providerName,model:row.model ?? route.model)
             var b = library.workbench ?? Workbench(); let prior = b.month.compactMap(b.estimate).reduce(0,+)
@@ -402,7 +423,11 @@ import LocalAuthentication
         library.threads[i].updated = Date(); ticket = nil; working = nil; response = nil; persist()
         if UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification:.announcement,argument: state == .complete ? "Reply complete" : (note ?? "Reply stopped")) }
     }
-    func stop() { guard let ticket else { return }; resolvingLiveContext = false; response?.cancel(); finish(ticket,.stopped,"Stopped by you.") }
+    func stop() {
+        guard let ticket else { return }
+        let reachedProvider = !resolvingLiveContext
+        resolvingLiveContext = false; response?.cancel(); finish(ticket,.stopped,"Stopped by you.", recordRequest: reachedProvider)
+    }
     private func safe(_ error: Error) -> String {
         if let e = error as? PortalError { return e.localizedDescription }; if let e = error as? KeychainVault.VaultError { return e.localizedDescription }
         if let e = error as? URLError { switch e.code { case .notConnectedToInternet: return "You’re offline. Reconnect and try again."; case .timedOut: return "The provider took too long to respond."; default: return "Could not reach the provider (\(e.code.rawValue)). Check its HTTPS address and your connection." } }

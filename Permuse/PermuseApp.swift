@@ -70,12 +70,8 @@ private struct Workspace: View {
             let contentShift = motion.reduced ? 0 : leadingSign * width * drawerProgress
             let cardRadius: CGFloat = motion.reduced ? 0 : 28 * drawerProgress
 
-            ZStack(alignment: direction == .rightToLeft ? .trailing : .leading) {
-                VStack(spacing: 0) {
-                    ZStack { page(for: studio.tab).id(studio.tab).transition(motion.screen) }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    dock.fixedSize(horizontal: false, vertical: true)
-                }
+            let workspace = ZStack(alignment: direction == .rightToLeft ? .trailing : .leading) {
+                sections
                 .background(Ink.canvas)
                 .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
                 .overlay {
@@ -112,10 +108,13 @@ private struct Workspace: View {
                 // Drawer on top so Reduced Motion fade-in also covers the main surface cleanly.
                 ZStack(alignment: .topLeading) {
                     if drawer != .closed {
-                        WorkspaceDrawer(interactive: drawer == .open, close: { setDrawer(false) }, navigate: go)
+                        WorkspaceDrawer(interactive: drawer == .open, close: { setDrawer(false) }, navigate: { tab in
+                            guard drawer == .open else { return }
+                            go(tab)
+                        })
                             .environment(\.layoutDirection, direction)
                             .frame(width: width).frame(maxHeight: .infinity)
-                            .background { Ink.surface.ignoresSafeArea(.container, edges: .vertical) }
+                            .background { Ink.drawer.ignoresSafeArea(.container, edges: .vertical) }
                             .accessibilityElement(children: .contain)
                             .accessibilityAddTraits(.isModal)
                             .accessibilityHidden(drawer != .open)
@@ -127,14 +126,24 @@ private struct Workspace: View {
                 .allowsHitTesting(drawer == .open)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
             .environment(\.layoutDirection, .leftToRight)
             .coordinateSpace(name: "workspace")
-            .simultaneousGesture(drawerGesture(width: width, extent: geometry.size.width))
-            .onChange(of: touching) { _, down in
-                if !down, case .dragging(let origin) = drawer { setDrawer(origin) }
+
+            if #available(iOS 18, *) {
+                workspace.gesture(DrawerPan(accepts: { x, y, start in
+                    acceptsDrag(x: leadingSign * x, y: y, start: leadingSign > 0 ? start : geometry.size.width - start)
+                }, changed: { delta in
+                    dragChanged(leadingSign * delta, width: width)
+                }, ended: { delta, predicted in
+                    dragEnded(leadingSign * delta, predicted: leadingSign * predicted, width: width)
+                }, cancelled: cancelDrag))
+            } else {
+                workspace.simultaneousGesture(drawerGesture(width: width, extent: geometry.size.width))
+                    .onChange(of: touching) { _, down in if !down { cancelDrag() } }
             }
         }
-        .background { Ink.surface.ignoresSafeArea() }
+        .background { (drawer == .closed ? Ink.canvas : Ink.drawer).ignoresSafeArea() }
         .sensoryFeedback(.selection, trigger: studio.tab)
     }
 
@@ -155,24 +164,50 @@ private struct Workspace: View {
             .updating($touching) { _, down, _ in down = true }
             .onChanged { value in
                 let delta = value.translation.width * sign
-                let fromOpen: Bool
-                switch drawer {
-                case .dragging(let origin): fromOpen = origin
-                case .open, .closed:
-                    fromOpen = drawer == .open
+                if drawer == .open || drawer == .closed {
                     let start = sign > 0 ? value.startLocation.x : extent - value.startLocation.x
-                    guard fromOpen || studio.tab == .chat,
-                          DrawerTravel.accepts(x: delta, y: value.translation.height, start: start, open: fromOpen) else { return }
-                    drawer = .dragging(fromOpen: fromOpen)
-                case .settling: return
+                    guard acceptsDrag(x: delta, y: value.translation.height, start: start) else { return }
                 }
-                drawerProgress = DrawerTravel.fraction(open: fromOpen, delta: delta, width: width)
+                dragChanged(delta, width: width)
             }
             .onEnded { value in
-                guard case .dragging(let fromOpen) = drawer else { return }
-                setDrawer(DrawerTravel.destination(open: fromOpen, delta: sign * value.translation.width,
-                                                   predicted: sign * value.predictedEndTranslation.width, width: width))
+                dragEnded(sign * value.translation.width, predicted: sign * value.predictedEndTranslation.width, width: width)
             }
+    }
+
+    private func acceptsDrag(x: CGFloat, y: CGFloat, start: CGFloat) -> Bool {
+        guard drawer == .open || (drawer == .closed && studio.tab == .chat) else { return false }
+        return DrawerTravel.accepts(x: x, y: y, start: start, open: drawer == .open)
+    }
+
+    private func dragChanged(_ delta: CGFloat, width: CGFloat) {
+        if drawer == .closed || drawer == .open { drawer = .dragging(fromOpen: drawer == .open) }
+        guard case .dragging(let origin) = drawer else { return }
+        drawerProgress = DrawerTravel.fraction(open: origin, delta: delta, width: width)
+    }
+
+    private func dragEnded(_ delta: CGFloat, predicted: CGFloat, width: CGFloat) {
+        guard case .dragging(let origin) = drawer else { return }
+        setDrawer(DrawerTravel.destination(open: origin, delta: delta, predicted: predicted, width: width))
+    }
+
+    private func cancelDrag() {
+        if case .dragging(let origin) = drawer { setDrawer(origin) }
+    }
+
+    @ViewBuilder private var sections: some View {
+        if #available(iOS 26, *), !type.isAccessibilitySize {
+            TabView(selection: $studio.tab) {
+                ForEach(Studio.Tab.destinations, id: \.self) { tab in
+                    Tab(tab.title, systemImage: tab.glyph, value: tab) { page(for: tab).tint(Ink.accent) }
+                        .accessibilityIdentifier("tab-" + tab.title)
+                }
+            }
+            .tint(Ink.paper)
+        } else {
+            page(for: studio.tab).id(studio.tab).transition(motion.screen)
+                .safeAreaInset(edge: .bottom, spacing: 0) { dock }
+        }
     }
 
     @ViewBuilder private func page(for tab: Studio.Tab) -> some View {
@@ -190,7 +225,7 @@ private struct Workspace: View {
         setDrawer(false)
     }
 
-    /// Floating Apple Liquid Glass navigation pill matching the native iOS 26 tab pill.
+    /// Material pill for earlier systems; a single section picker at accessibility sizes.
     @ViewBuilder private var dock: some View {
         Group {
             if type.isAccessibilitySize {
@@ -227,7 +262,6 @@ private struct Workspace: View {
         .padding(.horizontal, 14)
         .padding(.top, 4)
         .padding(.bottom, 6)
-        .background(Ink.canvas)
     }
 
     private func destination(_ tab: Studio.Tab, _ name: String, _ icon: String) -> some View {

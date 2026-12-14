@@ -80,6 +80,21 @@ final class PermuseUITests: XCTestCase {
         XCTAssertTrue(note.waitForExistence(timeout: 8)); XCTAssertTrue(app.buttons["send"].exists)
         XCTAssertFalse(app.buttons["stop"].exists)
     }
+    func testLocalWeatherPromptsForWhenInUseAccessAndExplainsDenial() {
+        let app = XCUIApplication()
+        app.resetAuthorizationStatus(for: .location)
+        app.launchArguments = ["-PermuseUITest", "-MotionFixture", "-WeatherPermissionFixture"]
+        app.launch()
+        send("What's the weather?", in: app)
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        let deny = alert.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Don' AND label ENDSWITH[c] 'Allow'" )).firstMatch
+        XCTAssertTrue(deny.exists); deny.tap()
+        let recovery = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Location Services")).firstMatch
+        XCTAssertTrue(recovery.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["stop"].exists)
+    }
+
     func testManualLocationReviewAddsTextWithoutSendingOrAskingForGPS() {
         let app = app()
         app.buttons["chat-tools"].tap()

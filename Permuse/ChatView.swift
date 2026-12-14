@@ -14,7 +14,6 @@ struct ChatView: View {
     @State private var branching: Entry?
     @State private var jumpTo: UUID?
     @State private var routeSheet = false
-    @State private var effortSheet = false
     @State private var sentReply: UUID?
     @State private var stops = 0
     @StateObject private var reader = ReplyReader()
@@ -106,7 +105,12 @@ struct ChatView: View {
 
     private var effortButton: some View {
         let selected = studio.reasoningEffort?.title ?? "Auto"
-        return Button { composing = false; effortSheet = true } label: {
+        return Menu {
+            Picker("Reasoning effort", selection: Binding(get: { studio.reasoningEffort }, set: { studio.setEffort($0) })) {
+                Text("Auto").tag(nil as ReasoningEffort?)
+                ForEach(ReasoningEffort.allCases, id: \.self) { level in Text(level.title).tag(Optional(level)) }
+            }
+        } label: {
             if studio.thread != nil || type.isAccessibilitySize {
                 glassCircleIcon("slider.horizontal.3")
             } else {
@@ -125,20 +129,14 @@ struct ChatView: View {
         .accessibilityValue(selected)
         .accessibilityIdentifier("reasoning-effort")
         .disabled(studio.locked)
-        .confirmationDialog("Reasoning effort", isPresented: $effortSheet, titleVisibility: .visible) {
-            Button("Auto") { studio.setEffort(nil) }
-            ForEach(ReasoningEffort.allCases, id: \.self) { level in Button(level.title) { studio.setEffort(level) } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Choose how much reasoning to request for the next message. Not all models support explicit levels. Auto uses the provider’s default.")
-        }
+        .accessibilityHint("Choose a level for this chat. Auto uses the provider’s default.")
     }
 
     private var welcome: some View {
         GeometryReader { viewport in
             ScrollView {
                 VStack(spacing: 20) {
-                    Seal(size: 46, tint: Ink.accent)
+                    Seal(size: 46, tint: Ink.ember)
 
                     Text("What’s on your mind?")
                         .font(.system(.largeTitle, design: .serif))

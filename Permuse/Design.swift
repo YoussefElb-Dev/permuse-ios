@@ -2,13 +2,15 @@ import SwiftUI
 import UIKit
 
 enum Ink {
-    static let canvas = Color(red: 0.082, green: 0.090, blue: 0.086)
-    static let surface = Color(red: 0.115, green: 0.125, blue: 0.119)
-    static let raised = Color(red: 0.169, green: 0.181, blue: 0.173)
+    static let canvas = Color(.sRGB, white: 21 / 255, opacity: 1)
+    static let drawer = Color(.sRGB, white: 17 / 255, opacity: 1)
+    static let surface = Color(.sRGB, white: 30 / 255, opacity: 1)
+    static let raised = Color(.sRGB, white: 46 / 255, opacity: 1)
     static let line = Color.white.opacity(0.14)
     static let paper = Color(red: 0.969, green: 0.965, blue: 0.945)
     static let muted = Color(red: 0.700, green: 0.718, blue: 0.702)
     static let accent = Color(red: 0.722, green: 0.808, blue: 0.722)
+    static let ember = Color(red: 0.84, green: 0.47, blue: 0.35)
 }
 
 /// Translucent Apple Liquid Glass surface for floating pills, controls, menus, and sheets.

@@ -58,7 +58,7 @@ struct ConversationTools: View {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Live location & weather")
-                                Text("Automatically share location for weather and nearby questions").font(.caption).foregroundStyle(.secondary)
+                                Text("Share approximate location with your chat provider for local questions. Weather also uses Open-Meteo.").font(.caption).foregroundStyle(.secondary)
                             }
                         } icon: { Image(systemName: "location.fill").foregroundStyle(Ink.accent) }
                     }

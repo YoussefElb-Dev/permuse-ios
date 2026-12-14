@@ -23,6 +23,7 @@ def inspect(path):
         expected = {'UIDeviceFamily': [1], 'CFBundleShortVersionString': '1.7.0', 'CFBundleVersion': '8'}
         for key, value in expected.items():
             assert plist.get(key) == value, f'{key}: expected {value!r}, got {plist.get(key)!r}'
+        assert int(plist['DTSDKName'].removeprefix('iphoneos').split('.')[0]) >= 26, 'release requires the Liquid Glass SDK'
         for usage in ('NSLocationWhenInUseUsageDescription', 'NSCameraUsageDescription', 'NSMicrophoneUsageDescription',
                       'NSSpeechRecognitionUsageDescription', 'NSCalendarsFullAccessUsageDescription', 'NSRemindersFullAccessUsageDescription'):
             assert isinstance(plist.get(usage), str) and plist[usage].strip(), 'missing purpose string: ' + usage

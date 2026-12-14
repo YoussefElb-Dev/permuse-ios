@@ -1,4 +1,5 @@
 import XCTest
+import CoreLocation
 @testable import Permuse
 
 @MainActor final class StudioTests: XCTestCase {
@@ -79,6 +80,56 @@ import XCTest
         let temp = studio.temporary(); temp.draft="A temporary question"; temp.send()
         let tempFinished = try await eventually {temp.working == nil}; XCTAssertTrue(tempFinished)
         let all = await client.requests; XCTAssertEqual(all.count,3); XCTAssertEqual(all.last?.context,[Turn(role:.user,content:"A temporary question")])
+    }
+
+    func testLocalWeatherIsSentOnlyWithUsablePermissionAndConditions() async throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        let domain = UUID().uuidString, client = EffortRecorder()
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: domain))
+        defer { preferences.removePersistentDomain(forName: domain) }
+        var provider = Provider(name: "Fixture", base: "https://fixture.example/v1"); provider.useManual("fixture/chat")
+        try disk.save(Library(providers: [provider], chosen: provider.id))
+        var permission = CLAuthorizationStatus.authorizedWhenInUse, conditions: String? = "Cloudy, 18°C"
+        var fixes = 0
+        let resolver = LiveContextProvider(authorizationStatus: { permission }, isBackground: { false }, locationFetcher: {
+            fixes += 1
+            return .location(CLLocation(latitude: 43.65, longitude: -79.38))
+        }, geocoder: { _ in "Toronto" }, weatherFetcher: { _, _ in conditions })
+        let studio = Studio(disk: disk, vault: MemoryVault(), client: client, liveContext: resolver, preferences: preferences)
+        let question = "What’s the weather?"
+        func ask(_ room: Studio) async throws {
+            room.draft = question; room.send()
+            let done = try await eventually { room.working == nil }; XCTAssertTrue(done)
+        }
+
+        try await ask(studio)
+        let initial = await client.requests
+        XCTAssertEqual(initial.count, 1)
+        XCTAssertEqual(initial.first?.context.last, Turn(role: .user, content: question))
+        XCTAssertTrue(initial.first?.context.first?.content.contains("Cloudy, 18°C") == true)
+        XCTAssertEqual(fixes, 1)
+        XCTAssertFalse(studio.thread?.messages.contains { $0.text.contains("43.65") } ?? true)
+
+        permission = .denied // A cached fix from the last turn must no longer be used.
+        try await ask(studio)
+        XCTAssertEqual(studio.thread?.messages.last?.state, .failed)
+        XCTAssertTrue(studio.thread?.messages.last?.note?.contains("Settings") == true)
+        permission = .authorizedWhenInUse; conditions = nil
+        try await ask(studio)
+        XCTAssertEqual(studio.thread?.messages.last?.note, LiveContextFailure.weatherUnavailable.localizedDescription)
+        XCTAssertEqual(fixes, 2)
+        let afterFailures = await client.requests; XCTAssertEqual(afterFailures.count, 1)
+
+        studio.autoLocationEnabled = false
+        let reopened = Studio(disk: disk, vault: MemoryVault(), client: client, liveContext: resolver, preferences: preferences)
+        XCTAssertFalse(reopened.autoLocationEnabled)
+        try await ask(reopened)
+        let last = await client.requests
+        XCTAssertEqual(last.count, 2)
+        XCTAssertFalse(last.last?.context.contains { $0.role == .system } ?? true)
+        XCTAssertEqual(fixes, 2)
+        XCTAssertFalse(studio.temporary().autoLocationEnabled)
     }
 
     func testEffortFollowsTheChatAndIsCapturedAtSendTime() async throws {

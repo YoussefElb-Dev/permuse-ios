@@ -4,7 +4,7 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 
 ## Included
 
-- Indigo reading surfaces, warm paper text, lavender controls, native Dynamic Type, VoiceOver labels and Reduce Motion support.
+- Graphite reading surfaces, warm paper text, translucent controls, native Dynamic Type, VoiceOver labels and Reduce Motion support.
 - Chat, Images, Explore, Library, and Providers.
 - Custom HTTPS provider profiles and an NVIDIA NIM preset (`https://integrate.api.nvidia.com/v1`).
 - Per-provider model discovery from `/models`, searchable models, and an explicit exact-ID manual fallback.
@@ -13,6 +13,12 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 - Atomic, protected local conversation history.
 - Streaming OpenAI-compatible `/chat/completions`, cancellation, bounded responses, partial reply recovery, and no automatic retry.
 - Conversation routes pinned to the provider UUID and model selected when the thread begins.
+
+## New in 1.7
+
+Chat, the side menu and Images use the graphite glass theme. On iOS 26 the floating tab bar is Apple’s native Liquid Glass control. Earlier iOS versions use a material pill; accessibility text sizes use a section picker.
+
+With a provider and model selected, ask **“What’s the weather?”**. The first local request prompts for iOS location access. Permuse uses approximate coordinates for Open-Meteo and supplies the current conditions to the selected chat provider. Use **Chat tools → Live location** to control automatic lookups, or change the iOS permission in Settings.
 
 ## New in 1.6
 
@@ -87,13 +93,13 @@ To send original bytes, enable **Accept original file attachments** for a provid
 
 ## Build and verify (macOS)
 
-Use Xcode 16.4, including an iOS 18.5 simulator runtime. From the root of a Git checkout:
+Use Xcode 26.2 and the iOS 26.2 simulator runtime. CI also checks the fallback navigation on iOS 18.5. From the root of a Git checkout:
 
 ```sh
-export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+export DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer
 bash scripts/xcodegen.sh  # downloads XcodeGen 2.44.1 and checks its SHA-256
 swift test
-xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.5' -parallel-testing-enabled NO
+xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.2' -parallel-testing-enabled NO
 bash scripts/package.sh   # creates the unsigned arm64 iPhoneOS IPA and source ZIP in dist/
 (cd dist && shasum -a 256 -c SHA256SUMS)
 ```

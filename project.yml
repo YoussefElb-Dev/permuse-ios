@@ -36,7 +36,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CADisableMinimumFrameDurationOnPhone: true
-        NSLocationWhenInUseUsageDescription: Use your current location to answer local questions like weather and nearby places, or to add your location to a chat draft.
+        NSLocationWhenInUseUsageDescription: Share your approximate location with your selected chat provider for local questions and with Open-Meteo for weather. You can also add a place to a draft.
         NSCameraUsageDescription: Take a photo for a question or scan a document for its text.
         NSMicrophoneUsageDescription: Capture your voice when you start dictation or a hands-free conversation.
         NSSpeechRecognitionUsageDescription: Transcribe speech for a chat draft or a voice conversation you start.
