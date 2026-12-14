@@ -19,11 +19,22 @@ public enum LiveLocationIntent {
         "hospital near", "open now near"
     ]
 
+    private static let outsideWeatherTerms = [
+        "hot", "cold", "warm", "cool", "chilly", "freezing", "nice", "wet", "dry", "degrees"
+    ]
+
     /// True if the prompt asks about live weather conditions.
     public static func needsWeather(_ prompt: String) -> Bool {
         let lower = normalized(prompt)
         guard !lower.isEmpty else { return false }
-        return weatherTerms.contains { containsWordOrPhrase(lower, term: $0) }
+        if weatherTerms.contains(where: { containsWordOrPhrase(lower, term: $0) }) {
+            return true
+        }
+        if containsWordOrPhrase(lower, term: "outside") &&
+            outsideWeatherTerms.contains(where: { containsWordOrPhrase(lower, term: $0) }) {
+            return true
+        }
+        return false
     }
 
     /// True if the prompt implicitly depends on the user's current device location
