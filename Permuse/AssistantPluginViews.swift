@@ -48,15 +48,15 @@ private struct AssistantPluginHome: View {
                 ForEach(AssistantPluginLocalKind.allCases, id: \.self) { kind in
                     NavigationLink { AssistantPluginLocalView(kind: kind, append: append) } label: {
                         AssistantToolEntry(title: kind.rawValue, detail: kind.detail, icon: kind.icon)
-                            .accessibilityLabel(kind.rawValue).accessibilityHint(kind.detail)
-                    }
+                    }.accessibilityLabel(Text(verbatim: kind.rawValue))
+                        .accessibilityHint(Text(verbatim: kind.detail))
                 }
             } header: { Text("On this iPhone") } footer: { Text("These tools work offline. You decide which results to add to your draft.") }
             Section {
                 NavigationLink { AssistantPluginRemoteView(append: append) } label: {
                     AssistantToolEntry(title: "Connect to an MCP server", detail: "Inspect a server’s tools before running a call.", icon: "network")
-                        .accessibilityLabel("Connect to an MCP server")
-                }
+                }.accessibilityLabel("Connect to an MCP server")
+                    .accessibilityHint("Inspect a server’s tools before running a call.")
             } header: { Text("Remote tools") } footer: {
                 Text("Connect to see a server’s tools. You review the destination and arguments each time you run one.")
             }
