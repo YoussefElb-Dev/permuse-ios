@@ -2,13 +2,16 @@ import SwiftUI
 import UIKit
 
 enum Ink {
-    static let canvas = Color(red: 0.082, green: 0.090, blue: 0.086)
-    static let surface = Color(red: 0.115, green: 0.125, blue: 0.119)
-    static let raised = Color(red: 0.169, green: 0.181, blue: 0.173)
-    static let line = Color.white.opacity(0.12)
-    static let paper = Color(red: 0.969, green: 0.965, blue: 0.945)
-    static let muted = Color(red: 0.700, green: 0.718, blue: 0.702)
-    static let accent = Color(red: 0.722, green: 0.808, blue: 0.722)
+    private static func swatch(_ rgb: Int) -> Color {
+        Color(.sRGB, red:Double((rgb >> 16) & 255)/255, green:Double((rgb >> 8) & 255)/255, blue:Double(rgb & 255)/255, opacity:1)
+    }
+    static let canvas = swatch(0x171926)
+    static let surface = swatch(0x212436)
+    static let raised = swatch(0x30334A)
+    static let paper = swatch(0xF6F3ED)
+    static let muted = swatch(0xB8B8C9)
+    static let accent = swatch(0xCAC0F5)
+    static let line = muted.opacity(0.22)
 }
 
 /// Reserve glass for controls that float above the reading surface.
@@ -19,7 +22,7 @@ private struct FloatingSurface: ViewModifier {
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
     @ViewBuilder func body(content: Content) -> some View {
         if opaque || contrast == .increased {
-            content.background(Ink.raised, in: shape).overlay { shape.strokeBorder(Ink.muted, lineWidth: 1) }
+            content.background(Ink.raised, in: shape).overlay { shape.strokeBorder(contrast == .increased ? Ink.muted : Ink.line, lineWidth: 1).allowsHitTesting(false) }
         } else {
             #if compiler(>=6.2)
             if #available(iOS 26, *) {
@@ -31,10 +34,8 @@ private struct FloatingSurface: ViewModifier {
         }
     }
     private func fallback(_ content: Content) -> some View {
-        content.background(.thinMaterial, in: shape).overlay {
-            shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0.05), .white.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8)
-                .allowsHitTesting(false)
-        }.shadow(color: .black.opacity(0.15), radius: 5, y: 2)
+        content.background { shape.fill(.regularMaterial).overlay { shape.fill(Ink.surface.opacity(0.66)) } }
+            .overlay { shape.strokeBorder(Ink.line,lineWidth:0.8).allowsHitTesting(false) }
     }
 }
 extension View {
@@ -43,15 +44,26 @@ extension View {
 struct InsetPanel: ViewModifier {
     @Environment(\.colorSchemeContrast) var contrast
     var fill: Color = Ink.surface; var radius: CGFloat = 18
-    func body(content: Content) -> some View { content.background(fill,in:RoundedRectangle(cornerRadius:radius,style:.continuous)).overlay { RoundedRectangle(cornerRadius:radius,style:.continuous).strokeBorder(contrast == .increased ? Ink.muted : Ink.line,lineWidth:contrast == .increased ? 1.5 : 0.7) } }
+    func body(content: Content) -> some View { content.background(fill,in:RoundedRectangle(cornerRadius:radius,style:.continuous)).overlay { RoundedRectangle(cornerRadius:radius,style:.continuous).strokeBorder(contrast == .increased ? Ink.muted : Ink.line,lineWidth:contrast == .increased ? 1.5 : 0.7).allowsHitTesting(false) } }
 }
 extension View {
     func panel(_ fill: Color = Ink.surface, radius: CGFloat = 18) -> some View { modifier(InsetPanel(fill:fill,radius:radius)) }
     func canvas() -> some View { frame(maxWidth:.infinity,maxHeight:.infinity).background(Ink.canvas).foregroundStyle(Ink.paper) }
+    /// Style the scrolling surface only; keep native row semantics, picking and keyboard handling.
+    func folioForm() -> some View {
+        scrollContentBackground(.hidden).background(Ink.canvas).tint(Ink.accent)
+            .environment(\.defaultMinListRowHeight,46)
+            .toolbarBackground(Ink.canvas,for:.navigationBar)
+    }
 }
 struct Press: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) var reduced
-    func makeBody(configuration: Configuration) -> some View { configuration.label.contentShape(Rectangle()).opacity(configuration.isPressed ? 0.72 : 1).scaleEffect(configuration.isPressed && !reduced ? 0.98 : 1).animation(reduced ? nil : .easeOut(duration:0.14), value:configuration.isPressed) }
+    @AppMotion private var motion
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.contentShape(Rectangle()).opacity(enabled ? (configuration.isPressed ? 0.78 : 1) : 0.55)
+            .scaleEffect(configuration.isPressed ? motion.policy.pressScale : 1)
+            .animation(motion.reduced ? nil : .easeOut(duration:configuration.isPressed ? 0.085 : 0.16),value:configuration.isPressed)
+    }
 }
 struct Kicker: View {
     let title: String
@@ -60,12 +72,12 @@ struct Kicker: View {
 }
 struct Seal: View {
     var size: CGFloat = 56
-    var body: some View { Image("Seal").resizable().scaledToFit().frame(width:size,height:size).accessibilityHidden(true) }
+    var body: some View { Image("Seal").renderingMode(.template).resizable().scaledToFit().foregroundStyle(Ink.accent).frame(width:size,height:size).accessibilityHidden(true) }
 }
 struct ActionLabel: View {
     let title: String; var icon: String = "arrow.right"; var filled = false
     var body: some View {
-        HStack { Text(title).font(.headline); Spacer(minLength:8); Image(systemName:icon).font(.body.weight(.semibold)) }
+        HStack { Text(title).font(.headline).multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true); Spacer(minLength:8); Image(systemName:icon).font(.body.weight(.semibold)).accessibilityHidden(true) }
             .padding(.horizontal,16).padding(.vertical,8).frame(minHeight:48)
             .foregroundStyle(filled ? Ink.canvas : Ink.paper).background(filled ? Ink.accent : Ink.raised,in:RoundedRectangle(cornerRadius:14,style:.continuous))
     }
@@ -77,13 +89,14 @@ struct Intro: View {
     }
 }
 struct Waiting: View {
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var glow = false
+    @AppMotion private var motion
+    @Environment(\.scenePhase) private var phase
     var body: some View {
         HStack(spacing:9) {
-            if reduced { Circle().fill(Ink.accent).frame(width:8,height:8) }
-            else { Circle().fill(Ink.accent).frame(width:8,height:8).opacity(glow ? 0.45 : 1).scaleEffect(glow ? 0.85 : 1.12)
-                .onAppear { withAnimation(.easeInOut(duration:0.75).repeatForever(autoreverses:true)) { glow = true } }.accessibilityHidden(true) }
+            Group {
+                if motion.reduced || phase != .active { Image(systemName:"ellipsis").foregroundStyle(Ink.accent) }
+                else { ProgressView().controlSize(.small).tint(Ink.accent) }
+            }.frame(width:20,height:20).accessibilityHidden(true)
             Text("Waiting for reply…").font(.subheadline).foregroundStyle(Ink.muted)
         }.accessibilityElement(children:.combine).accessibilityLabel("Waiting for reply")
     }

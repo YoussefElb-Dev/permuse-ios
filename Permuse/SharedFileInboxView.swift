@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SharedFileInboxView: View {
     @EnvironmentObject private var studio: Studio
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var entries: [SharedInbox.FileEntry] = []
     @State private var importing: UUID?
     @State private var message: String?
@@ -10,11 +11,16 @@ struct SharedFileInboxView: View {
         Section {
             ForEach(entries) { entry in
                 Button { startImport(entry) } label: {
-                    HStack {
-                        Label(entry.url.lastPathComponent, systemImage: "doc")
-                        Spacer()
-                        if importing == entry.id { ProgressView() } else { Text("Import") }
-                    }
+                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 12))
+                    layout {
+                        Label { Text(verbatim: entry.url.lastPathComponent).foregroundStyle(Ink.paper) } icon: {
+                            Image(systemName: "doc").foregroundStyle(Ink.accent)
+                        }
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if importing == entry.id { ProgressView().accessibilityLabel("Importing file") }
+                        else { Text("Import").font(.subheadline.weight(.semibold)).foregroundStyle(Ink.accent) }
+                    }.frame(minHeight: 44)
                 }
                 .swipeActions {
                     Button("Remove", role: .destructive) {
@@ -25,7 +31,10 @@ struct SharedFileInboxView: View {
                 .disabled(importing != nil || studio.locked || studio.ephemeral)
             }
             if let message {
-                Text(message).font(.footnote).foregroundStyle(.red)
+                Label { Text(verbatim: message).foregroundStyle(Ink.paper) } icon: {
+                    Image(systemName: "exclamationmark.circle").foregroundStyle(Ink.accent)
+                }
+                    .font(.subheadline)
                 Button("Refresh inbox") { scan() }
             }
         } header: {

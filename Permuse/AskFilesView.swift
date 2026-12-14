@@ -26,7 +26,7 @@ struct AskFilesView: View {
                 Button("Add question and passages to draft") {add()}.disabled(chosen.isEmpty || question.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 if let error {Text(error).font(.footnote)}
             }
-        }.navigationTitle("Ask your files").navigationBarTitleDisplayMode(.inline)
+        }.folioForm().navigationTitle("Ask your files").navigationBarTitleDisplayMode(.inline)
         .task(id:query) {
             let files=studio.bench.files.filter{studio.thread?.project == nil || $0.project==studio.thread?.project};let term=query
             hits=[];guard !term.isEmpty else {return}

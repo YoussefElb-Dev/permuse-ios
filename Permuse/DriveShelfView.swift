@@ -26,7 +26,7 @@ struct DriveShelfView: View {
                 }}
             }
             Section { NavigationLink("Ask your imported files") { AskFilesView(close:close) }; NavigationLink("Previously imported files") {SourceShelf(project:studio.thread?.project,close:close)} } footer:{Text("Connecting a folder saves read access to that folder. Opening a file imports a local copy for review. Disconnecting stops future browsing; remove any local copies in Previously imported files.")}
-        }.navigationTitle("Drive & Files").navigationBarTitleDisplayMode(.inline)
+        }.folioForm().navigationTitle("Drive & Files").navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented:$picker,allowedContentTypes:folderMode ? [.folder] : [.item],allowsMultipleSelection:!folderMode) { result in
             do {
                 let urls=try result.get(); guard !urls.isEmpty else {return};let project=studio.thread?.project
@@ -83,7 +83,7 @@ struct DriveBrowser: View {
             if listing.capped {Text("Showing bounded results. Narrow the search or open a subfolder.").font(.caption)}
             if listing.skipped>0 {Text("Some items could not be read from this provider.").font(.caption)}
         } else if error==nil {ProgressView("Reading file names…")}
-    }.disabled(importing).navigationTitle(parts.last ?? grant.label).navigationBarTitleDisplayMode(.inline)
+    }.folioForm().disabled(importing).navigationTitle(parts.last ?? grant.label).navigationBarTitleDisplayMode(.inline)
         .searchable(text:$query,prompt:"Find a file by name").toolbar {Button { disconnected=true } label: { Image(systemName:"link.badge.plus").accessibilityLabel("Disconnect folder") }}
         .confirmationDialog("Disconnect this folder?",isPresented:$disconnected){Button("Disconnect",role:.destructive){do{try studio.changeDrive(grant,removing:true);dismiss()}catch{self.error=error.localizedDescription}}}
         .task(id:Search(parts:parts,query:query,reload:reload)) {await search()}

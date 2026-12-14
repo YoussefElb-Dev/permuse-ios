@@ -6,20 +6,17 @@ import UIKit
 @MainActor struct LiveVoiceView: View {
     @EnvironmentObject private var studio: Studio
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric(relativeTo: .title2) private var markSize: CGFloat = 44
+    @AppMotion private var motion
     @StateObject private var session = LiveVoiceSession()
     @FocusState private var typing: Bool
 
     var body: some View {
         List {
             Section {
-                Label {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(status).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                        Text(route).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                } icon: { Image(systemName: statusIcon).foregroundStyle(Ink.accent) }
-                .accessibilityElement(children: .combine)
-                if let notice = session.notice { Text(verbatim: notice).font(.callout) }
+                phaseHeader
+                if let notice = session.notice { AssistantToolNote(notice) }
                 controls
             } header: { Text("Hands-free conversation") } footer: {
                 Text("Start sends each finished turn and this chat’s context to the displayed provider. After a reply is read aloud, the microphone opens for your next turn. Pause at any time.")
@@ -27,7 +24,7 @@ import UIKit
             keyboard
             transcript
         }
-        .navigationTitle("Voice conversation").navigationBarTitleDisplayMode(.inline)
+        .folioForm().navigationTitle("Voice conversation").navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
         .accessibilityHidden(scenePhase != .active || studio.locked)
         .overlay {
@@ -62,6 +59,21 @@ import UIKit
         NotificationCenter.default.publisher(for: name).receive(on: DispatchQueue.main).eraseToAnyPublisher()
     }
 
+    private var phaseHeader: some View {
+        HStack(alignment: .top, spacing: 12) {
+            if !type.isAccessibilitySize {
+                Image(systemName: statusIcon).font(.title3.weight(.medium)).foregroundStyle(Ink.accent)
+                    .frame(width: markSize, height: markSize).background(Ink.accent.opacity(0.10), in: Circle())
+                    .contentTransition(motion.glyph).animation(motion.feedback, value: statusIcon).accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                Text(status).font(.system(.title2, design: .serif).weight(.semibold)).foregroundStyle(Ink.paper)
+                    .contentTransition(.opacity).animation(motion.feedback, value: status).accessibilityAddTraits(.isHeader)
+                Text(verbatim: route).font(.subheadline).foregroundStyle(Ink.muted)
+            }.fixedSize(horizontal: false, vertical: true)
+        }.padding(.vertical, 4).accessibilityElement(children: .combine)
+    }
+
     private var route: String {
         guard let p = studio.routeProvider, let model = studio.routeModel else { return "Choose a provider and model in chat." }
         return "\(p.name) · \(model)\n\(p.host)"
@@ -88,9 +100,12 @@ import UIKit
     private var statusIcon: String {
         switch session.turns.phase {
         case .listening: return session.mic.phase == .recording ? "mic.fill" : "mic"
-        case .speaking, .interrupting: return "speaker.wave.2"
+        case .speaking: return "speaker.wave.2"
+        case .interrupting: return "speaker.slash"
+        case .submitting: return "paperplane"
+        case .waiting: return "hourglass"
         case .paused: return "pause.circle"
-        default: return "waveform"
+        case .stopped: return "waveform"
         }
     }
 
@@ -115,7 +130,7 @@ import UIKit
                 default: EmptyView()
                 }
             case .waiting, .speaking:
-                Text("Microphone off").font(.footnote).foregroundStyle(.secondary)
+                Label("Microphone off", systemImage: "mic.slash").font(.footnote).foregroundStyle(Ink.muted)
                 Button { session.interruptReply() } label: { Label("Interrupt reply", systemImage: "hand.raised") }
                     .accessibilityIdentifier("live-voice-interrupt")
             default: EmptyView()
@@ -151,14 +166,16 @@ import UIKit
                 ForEach(thread.messages) { row in
                     if row.role == .user || row.role == .assistant {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(row.role == .user ? "You" : "Assistant").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                            if !row.text.isEmpty { Text(verbatim: row.text).textSelection(.enabled) }
-                            if row.state == .writing { Text("Reply in progress…").font(.footnote) }
-                            if row.state == .failed || row.state == .stopped { Text(verbatim: row.note ?? "Reply ended.").font(.footnote) }
-                        }.accessibilityElement(children: .combine)
+                            Text(row.role == .user ? "You" : "Assistant").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
+                            if !row.text.isEmpty { Text(verbatim: row.text).font(.body).textSelection(.enabled) }
+                            if row.state == .writing { Text("Reply in progress…").font(.footnote).foregroundStyle(Ink.muted) }
+                            if row.state == .failed || row.state == .stopped {
+                                AssistantToolNote(row.note ?? "Reply ended.", icon: row.state == .failed ? "exclamationmark.triangle" : "stop.circle")
+                            }
+                        }.padding(.vertical, 2).accessibilityElement(children: .combine)
                     }
                 }
-            } else { Text("Sent turns and replies will appear here.").foregroundStyle(.secondary) }
+            } else { AssistantToolNote("Sent turns and replies will appear here.", icon: "text.bubble") }
         } header: { Text("Chat transcript") } footer: {
             Text(studio.ephemeral ? "This is a temporary chat. Permuse does not save a voice recording." : "Sent turns are part of this chat’s history. Permuse does not save a voice recording.")
         }

@@ -14,4 +14,8 @@ The design brief translated the three references into choices a person can inspe
 
 ## Deliberate differences
 
+The 1.6 visual pass starts from captures of the shipped 1.5 welcome screen, conversation, drawer and Images screen. Chat has a reading column and a writing edge; an image starts as a prompt and ends as a print; a library needs a findable index. The shared palette is cloth (#171926), cover (#212436), inset (#30334A), paper (#F6F3ED), secondary text (#B8B8C9) and lavender (#CAC0F5). Display titles use the iOS serif design; controls and reading text use the system sans. Code and exact identifiers use monospace.
+
+Motion belongs to a change a person can point to: switch sections, open a drawer, reveal image options or confirm an action. Direct drags follow the finger, and the drawer settles without a bounce. Reduce Motion removes press scaling and panel travel. A streaming reply should never animate every word or pull someone away from an earlier passage.
+
 Permuse has no hosted account, no shared relay, no provider marketplace, and no automatic cross-provider routing. Discovery is scoped to the saved provider URL, and the route is pinned per conversation so a model change never silently changes where old context is sent.

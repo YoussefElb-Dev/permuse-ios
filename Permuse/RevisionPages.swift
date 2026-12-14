@@ -24,12 +24,30 @@ struct RevisionPages: View {
     }
     var body: some View {
         let cards=pages
-        if cards.isEmpty { ContentUnavailableView("No revisions yet",systemImage:"doc.on.doc",description:Text("Long-press a question and choose Edit and resend.")) }
-        else { TabView(selection:$selection) { ForEach(cards) { page in ScrollView { VStack(alignment:.leading,spacing:16) {
-            Text(page.title).font(.title2.bold()); Text(verbatim:page.prompt); Divider(); Text(verbatim:page.answer ?? "No reply yet").textSelection(.enabled)
-            Button("Open this version") { open(page.id) }
-        }.padding().frame(maxWidth:.infinity,alignment:.leading) }.tag(Optional(page.id)) } }
-            .tabViewStyle(.page(indexDisplayMode:.always)).indexViewStyle(.page(backgroundDisplayMode:.always)).onAppear {selection=current.id}
+        if cards.isEmpty {
+            ContentUnavailableView("No revisions yet", systemImage: "doc.on.doc", description: Text("Long-press a question and choose Edit and resend.")).canvas()
+        } else {
+            TabView(selection: $selection) {
+                ForEach(cards) { page in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text(page.title).font(.system(.title, design: .serif)).accessibilityAddTraits(.isHeader)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Kicker("Question")
+                                Text(verbatim: page.prompt)
+                            }
+                            Divider()
+                            VStack(alignment: .leading, spacing: 5) {
+                                Kicker("Reply")
+                                Text(verbatim: page.answer ?? "No reply yet").textSelection(.enabled)
+                            }
+                            Button("Open this version") { open(page.id) }.frame(minHeight: 44).tint(Ink.accent)
+                        }.frame(maxWidth: 640, alignment: .leading).padding().padding(.bottom, 32).frame(maxWidth: .infinity)
+                    }.tag(Optional(page.id))
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .always)).indexViewStyle(.page(backgroundDisplayMode: .always))
+            .canvas().onAppear { selection = current.id }
         }
     }
 }

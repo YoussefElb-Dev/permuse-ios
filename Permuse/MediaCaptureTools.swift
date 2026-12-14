@@ -33,7 +33,7 @@ import VisionKit
             if let message = draftError ?? images.message ?? voice.message {
                 Section { Label { Text(verbatim: message) } icon: { Image(systemName: "info.circle") } }
             }
-        }
+        }.folioForm()
         .navigationTitle("Camera, scan & voice")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { discard(); close() } } }

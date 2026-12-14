@@ -39,7 +39,7 @@ struct DeviceAccessView: View {
             Section {
                 Button("Open iPhone settings") { if let url=URL(string:UIApplication.openSettingsURLString){openURL(url)} }
             } footer: { Text("Opening this screen checks status. Access is requested when you use a tool. You can change a decision in Settings.") }
-        }.navigationTitle("Permissions").navigationBarTitleDisplayMode(.inline)
+        }.folioForm().navigationTitle("Permissions").navigationBarTitleDisplayMode(.inline)
         .task(id:phase) { if phase == .active { await refresh() } }
     }
     private func refresh() async {

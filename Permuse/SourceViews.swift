@@ -32,7 +32,7 @@ struct SourceShelf: View {
                     Button("Delete",role:.destructive) { studio.deleteSource(source) }
                 }
             }
-        }.navigationTitle("Files")
+        }.folioForm().navigationTitle("Files")
         .fileImporter(isPresented:$picking,allowedContentTypes:[.item],allowsMultipleSelection:true) { result in
             switch result {
             case .success(let urls):
@@ -116,7 +116,7 @@ struct SourceReader: View {
                     Text("The composer stays editable. Send the question after reviewing the selected text.").font(.footnote).foregroundStyle(.secondary)
                 }
             }
-        }.navigationTitle(source.name).navigationBarTitleDisplayMode(.inline)
+        }.folioForm().navigationTitle(source.name).navigationBarTitleDisplayMode(.inline)
         .onAppear { if source.kind == "PDF" {pageCount = PDFDocument(url:original)?.pageCount ?? 0}; page=initialPage; if openOriginal && source.kind == "PDF" {preview=true} }
         .sheet(isPresented:$preview) {
             NavigationStack {
@@ -184,7 +184,7 @@ struct ArticleDraft: View {
                 Toggle(isOn:Binding(get:{selected.contains(index)},set:{if $0{selected.insert(index)}else{selected.remove(index)}})) {Text(verbatim:paragraphs[index])}
             }
             if !paragraphs.isEmpty {Button("Add selected paragraphs") {add()}.disabled(selected.isEmpty)}
-        }.navigationTitle("Webpage").onAppear {if let shared=URL(string:studio.draft),shared.scheme=="https"{url=studio.draft}}
+        }.folioForm().navigationTitle("Webpage").onAppear {if let shared=URL(string:studio.draft),shared.scheme=="https"{url=studio.draft}}
     }
     private func fetch(){busy=true;message="";paragraphs=[];selected=[];Task{defer{busy=false};do{let target=url; paragraphs=try await SourceImport.article(target);fetchedURL=target;selected=[];if paragraphs.isEmpty{message="No readable paragraphs. Share selected text from Safari."}}catch{message=error.localizedDescription}}}
     private func add(){let text="[Source: \(fetchedURL)]\n"+selected.sorted().map{paragraphs[$0]}.joined(separator:"\n\n");let next=studio.draft+(studio.draft.isEmpty ? "":"\n\n")+text;guard next.utf8.count<=100_000 else{message="Choose fewer paragraphs to stay under 100 KB.";return};studio.draft=next;close()}

@@ -13,7 +13,7 @@ struct ProjectRoom: View {
                 Button(studio.projectPrivacy.protectedProjects.contains(desk.id) ? "Remove project lock" : "Protect with Face ID or passcode") {authenticate(protect:!studio.projectPrivacy.protectedProjects.contains(desk.id))}
             } else {Button("Unlock project") {authenticate(protect:nil)}}
             if !message.isEmpty {Text(message).font(.footnote)}
-        }.navigationTitle(studio.canAccess(desk.id) ? desk.name : "Locked project")
+        }.folioForm().navigationTitle(studio.canAccess(desk.id) ? desk.name : "Locked project")
     }
     private func authenticate(protect:Bool?) {Task {do {try await studio.authenticateProject(desk.id,protect:protect)}catch{message=error.localizedDescription}}}
 }

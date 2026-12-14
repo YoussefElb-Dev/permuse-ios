@@ -1,5 +1,18 @@
 #if DEBUG
-import Foundation
+import SwiftUI
+
+/// Exercise the very same SwiftUI environment paths as a system setting, without changing
+/// the simulator for other tests. Neither the modifier nor these flags exist in Release.
+struct FolioTestTraits: ViewModifier {
+    private static let flags = Set(CommandLine.arguments)
+    func body(content: Content) -> some View {
+        content.transformEnvironment(\.dynamicTypeSize) { size in
+            if Self.flags.isSuperset(of:["-PermuseUITest","-FolioLargeType"]) { size = .accessibility3 }
+        }.transformEnvironment(\.layoutDirection) { direction in
+            if Self.flags.isSuperset(of:["-PermuseUITest","-FolioRTL"]) { direction = .rightToLeft }
+        }
+    }
+}
 
 /// Only compiled into Debug. The UI suite never requires a key or sends test prompts to a provider.
 @MainActor enum TestRig {

@@ -44,7 +44,7 @@ struct DeskList: View {
             NavigationLink(studio.canAccess(desk.id) ? desk.name : "Locked project") { ProjectRoom(desk:desk,close:close) }
         } }
         Section("Create project") { TextField("Name",text:$name); TextField("Project instructions",text:$instructions,axis:.vertical); Button("Create") { studio.updateBench{$0.desks.append(.init(name:name,instructions:instructions))}; name=""; instructions="" }.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty) }
-    }.navigationTitle("Projects and files") }
+    }.folioForm().navigationTitle("Projects and files") }
 }
 struct ArchiveSearch: View {
     @EnvironmentObject var studio: Studio; var saved = false; let close: () -> Void
@@ -58,7 +58,7 @@ struct ArchiveSearch: View {
                 ForEach(t.messages.filter{$0.text.localizedCaseInsensitiveContains(term) && (!filesOnly || $0.imageID != nil || $0.upload != nil || $0.text.contains("[Source:"))}) { e in Button {go(t.id,e.id)} label:{VStack(alignment:.leading){Text(t.title).font(.caption);Text(verbatim:e.text).lineLimit(3)}} }
             } }
         }
-    }.searchable(text:$term,prompt:saved ? "Search bookmarks" : "Search message text").navigationTitle(saved ? "Bookmarks" : "Search all chats") }
+    }.folioForm().searchable(text:$term,prompt:saved ? "Search bookmarks" : "Search message text").navigationTitle(saved ? "Bookmarks" : "Search all chats") }
 }
 struct ThreadMap: View {
     @EnvironmentObject var studio: Studio; let current: ChatThread; let close: () -> Void
@@ -67,17 +67,17 @@ struct ThreadMap: View {
         while let id = root.parent, seen.insert(id).inserted,let parent = all.first(where:{$0.id == id}) {root = parent}; seen.removeAll()
         var out:[(ChatThread,Int)] = []; func visit(_ t:ChatThread,_ depth:Int){guard seen.insert(t.id).inserted else{return};out.append((t,depth));for child in all where child.parent == t.id {visit(child,depth+1)}};visit(root,0);return out
     }
-    var body: some View { List { ForEach(rows,id:\.0.id) { t,depth in Button { studio.open(t.id);close() } label:{ VStack(alignment:.leading){Label(t.title,systemImage:depth == 0 ? "bubble.left" : "arrow.triangle.branch");Text(ModelName.display(t.route.model)).font(.caption);if let parent = t.parent,let fork = t.forkEntry,let e = studio.visibleThreads.first(where:{$0.id == parent})?.messages.first(where:{$0.id == fork}) {Text(verbatim:e.text).font(.caption).lineLimit(1)} }.padding(.leading,CGFloat(min(depth,5)*12)) } } }.navigationTitle("Conversation map") }
+    var body: some View { List { ForEach(rows,id:\.0.id) { t,depth in Button { studio.open(t.id);close() } label:{ VStack(alignment:.leading){Label(t.title,systemImage:depth == 0 ? "bubble.left" : "arrow.triangle.branch");Text(ModelName.display(t.route.model)).font(.caption);if let parent = t.parent,let fork = t.forkEntry,let e = studio.visibleThreads.first(where:{$0.id == parent})?.messages.first(where:{$0.id == fork}) {Text(verbatim:e.text).font(.caption).lineLimit(1)} }.padding(.leading,CGFloat(min(depth,5)*12)) } } }.folioForm().navigationTitle("Conversation map") }
 }
 struct Templates: View {
     @EnvironmentObject var studio: Studio; let close: () -> Void
     @State private var name = ""; @State private var prompt = ""
-    var body: some View { List { ForEach(studio.bench.forms) { form in NavigationLink(form.name){ FillTemplate(form:form,close:close) }.swipeActions {Button("Delete",role:.destructive){studio.updateBench{$0.forms.removeAll{$0.id == form.id}}}} };Section("New template"){TextField("Name",text:$name);TextField("Review [language] code for [concern]",text:$prompt,axis:.vertical);Button("Save template"){studio.updateBench{$0.forms.append(.init(name:name,body:prompt))};name="";prompt=""}.disabled(name.isEmpty || prompt.isEmpty)} }.navigationTitle("Templates") }
+    var body: some View { List { ForEach(studio.bench.forms) { form in NavigationLink(form.name){ FillTemplate(form:form,close:close) }.swipeActions {Button("Delete",role:.destructive){studio.updateBench{$0.forms.removeAll{$0.id == form.id}}}} };Section("New template"){TextField("Name",text:$name);TextField("Review [language] code for [concern]",text:$prompt,axis:.vertical);Button("Save template"){studio.updateBench{$0.forms.append(.init(name:name,body:prompt))};name="";prompt=""}.disabled(name.isEmpty || prompt.isEmpty)} }.folioForm().navigationTitle("Templates") }
 }
 struct FillTemplate: View {
     @EnvironmentObject var studio: Studio; let form: PromptForm; let close: () -> Void
     @State private var values:[String:String] = [:]
-    var body: some View {Form{ForEach(form.fields,id:\.self){field in TextField(field,text:Binding(get:{values[field] ?? ""},set:{values[field]=$0}))};Text(form.fill(values));Button("Add to draft"){studio.draft += (studio.draft.isEmpty ? "" : "\n\n") + form.fill(values);close()}.disabled(form.fields.contains{(values[$0] ?? "").isEmpty})}.navigationTitle(form.name)}
+    var body: some View {Form{ForEach(form.fields,id:\.self){field in TextField(field,text:Binding(get:{values[field] ?? ""},set:{values[field]=$0}))};Text(form.fill(values));Button("Add to draft"){studio.draft += (studio.draft.isEmpty ? "" : "\n\n") + form.fill(values);close()}.disabled(form.fields.contains{(values[$0] ?? "").isEmpty})}.folioForm().navigationTitle(form.name)}
 }
 struct Handoff: View {
     @EnvironmentObject var studio: Studio
@@ -94,7 +94,7 @@ struct Handoff: View {
             TextEditor(text:$brief).frame(minHeight:180)
             Button("Start chat with edited brief") { studio.startBrief(brief);close() }
                 .disabled(brief.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || studio.preparingBrief)
-        }.navigationTitle("Handoff").onDisappear { job?.cancel() }
+        }.folioForm().navigationTitle("Handoff").onDisappear { job?.cancel() }
     }
     private func generate() {
         error = ""
@@ -107,6 +107,6 @@ struct Handoff: View {
 struct Spending: View {
     @EnvironmentObject var studio: Studio; @State private var input=""; @State private var output=""; @State private var budget=""; @State private var key=""
     private var routes:[ChatRoute] {var seen=Set<String>();return studio.bench.events.map(\.route).filter{seen.insert(Workbench.key($0)).inserted}}
-    var body:some View {List{let b=studio.bench;Section("This month"){Text("Estimated: " + b.month.compactMap(b.estimate).reduce(0,+).formatted(.currency(code:"USD")));Text("Unpriced replies: \(b.month.filter{b.estimate($0) == nil}.count)");ForEach(routes,id:\.selfKey){r in let events=b.month.filter{Workbench.key($0.route)==r.selfKey};VStack(alignment:.leading){Text(r.providerName + " · " + r.model);Text("\(events.compactMap{$0.tokens?.total}.reduce(0,+)) reported tokens · \(events.filter{$0.tokens?.total == nil}.count) unreported").font(.caption)}}};Section("Prices in USD per million tokens"){Picker("Model",selection:$key){Text("Choose model").tag("");ForEach(routes,id:\.selfKey){r in Text(r.providerName + " · " + r.model).tag(r.selfKey)}};TextField("Input price",text:$input).keyboardType(.decimalPad);TextField("Output price",text:$output).keyboardType(.decimalPad);Button("Save prices"){if let a=Double(input),let c=Double(output),a.isFinite,c.isFinite,a>=0,c>=0 {studio.updateBench{$0.rates[key]=Rate(input:a,output:c)}}}.disabled(key.isEmpty)};Section("Monthly budget"){Text("Alert threshold: \(b.budget.formatted(.currency(code:"USD")))");TextField("Budget in USD",text:$budget).keyboardType(.decimalPad);Button("Set budget"){if let v=Double(budget),v.isFinite,v>=0 {studio.updateBench{$0.budget=v}}}}}.navigationTitle("Usage and spending").onChange(of:key){_,k in input=studio.bench.rates[k].map{String($0.input)} ?? "";output=studio.bench.rates[k].map{String($0.output)} ?? ""}}
+    var body:some View {List{let b=studio.bench;Section("This month"){Text("Estimated: " + b.month.compactMap(b.estimate).reduce(0,+).formatted(.currency(code:"USD")));Text("Unpriced replies: \(b.month.filter{b.estimate($0) == nil}.count)");ForEach(routes,id:\.selfKey){r in let events=b.month.filter{Workbench.key($0.route)==r.selfKey};VStack(alignment:.leading){Text(r.providerName + " · " + r.model);Text("\(events.compactMap{$0.tokens?.total}.reduce(0,+)) reported tokens · \(events.filter{$0.tokens?.total == nil}.count) unreported").font(.caption)}}};Section("Prices in USD per million tokens"){Picker("Model",selection:$key){Text("Choose model").tag("");ForEach(routes,id:\.selfKey){r in Text(r.providerName + " · " + r.model).tag(r.selfKey)}};TextField("Input price",text:$input).keyboardType(.decimalPad);TextField("Output price",text:$output).keyboardType(.decimalPad);Button("Save prices"){if let a=Double(input),let c=Double(output),a.isFinite,c.isFinite,a>=0,c>=0 {studio.updateBench{$0.rates[key]=Rate(input:a,output:c)}}}.disabled(key.isEmpty)};Section("Monthly budget"){Text("Alert threshold: \(b.budget.formatted(.currency(code:"USD")))");TextField("Budget in USD",text:$budget).keyboardType(.decimalPad);Button("Set budget"){if let v=Double(budget),v.isFinite,v>=0 {studio.updateBench{$0.budget=v}}}}}.folioForm().navigationTitle("Usage and spending").onChange(of:key){_,k in input=studio.bench.rates[k].map{String($0.input)} ?? "";output=studio.bench.rates[k].map{String($0.output)} ?? ""}}
 }
 extension ChatRoute { var selfKey:String {Workbench.key(self)} }

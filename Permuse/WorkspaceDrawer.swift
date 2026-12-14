@@ -17,20 +17,20 @@ struct WorkspaceDrawer: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 9) {
-                Seal(size: 25)
+                Seal(size: 30)
                 Text("Permuse").font(.system(.title2, design: .serif)).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button(action: close) { Image(systemName: "xmark").font(.subheadline).frame(width: 44, height: 44) }.accessibilityLabel("Close sidebar")
+                Button(action: close) { Image(systemName: "xmark").font(.subheadline.weight(.medium)).frame(width:44,height:44).foregroundStyle(Ink.muted) }.accessibilityLabel("Close sidebar")
             }
             HStack(spacing: 9) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Ink.muted)
                 TextField("Search chats", text: $query).focused($searching).submitLabel(.search).onSubmit { searching = false }.accessibilityIdentifier("drawer-search")
                 if !query.isEmpty { Button { withAnimation(motion.feedback) { query = "" } } label: { Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44).contentTransition(motion.glyph) }.accessibilityLabel("Clear search").transition(motion.appear) }
-            }.padding(.leading, 13).frame(minHeight: 44).background(Ink.raised, in: RoundedRectangle(cornerRadius: 14))
+            }.padding(.leading,13).frame(minHeight:46).panel(Ink.canvas,radius:13)
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                LazyVStack(alignment:.leading,spacing:2) {
                     if term.isEmpty {
                         Button { studio.newChat(); close() } label: {
                             Label("New chat", systemImage: "square.and.pencil").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).frame(minHeight: 46).foregroundStyle(Ink.canvas).background(Ink.accent, in: RoundedRectangle(cornerRadius: 14))
@@ -46,10 +46,10 @@ struct WorkspaceDrawer: View {
                         Text(term.isEmpty ? "No chats yet" : "No matching chats").font(.headline).padding(.top, 12)
                         Text(term.isEmpty ? "Start a chat above. Your conversations will appear here." : "Try a title, model, or phrase from a message.").font(.subheadline).foregroundStyle(Ink.muted)
                     } else { conversationRows(items) }
-                }.padding(.horizontal, 2).padding(.bottom, 8).animation(motion.selection,value:term)
+                }.padding(.horizontal,2).padding(.bottom,12)
 
             }.scrollDismissesKeyboard(.interactively)
-        }.padding(.horizontal, 16).padding(.top, 2).frame(maxHeight: .infinity, alignment: .top)
+        }.padding(.horizontal,16).padding(.top,4).frame(maxHeight:.infinity,alignment:.top)
             .buttonStyle(Press()).foregroundStyle(Ink.paper).accessibilityAction(.escape, close)
             .onChange(of: interactive) { _, ready in if !ready { searching = false } }
             .animation(motion.feedback,value:studio.library.lastThread)
@@ -58,11 +58,11 @@ struct WorkspaceDrawer: View {
 
     private func nav(_ title: String, _ symbol: String, _ tab: Studio.Tab) -> some View {
         Button { navigate(tab) } label: {
-            HStack(spacing: 12) { Image(systemName: symbol).foregroundStyle(Ink.muted).frame(width: 24); Text(title); Spacer(); Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Ink.muted) }.padding(.horizontal, 8).frame(minHeight: 44)
+            HStack(spacing:12) { Image(systemName:symbol).foregroundStyle(Ink.accent).frame(width:30); Text(title).font(.body.weight(.medium)); Spacer() }.padding(.horizontal,8).frame(minHeight:46)
         }
     }
     private func heading(_ title: String) -> some View {
-        Text(title).font(.caption.weight(.semibold)).foregroundStyle(Ink.muted).accessibilityAddTraits(.isHeader).padding(.leading, 8).padding(.top, 12)
+        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Ink.muted).accessibilityAddTraits(.isHeader).padding(.leading,8).padding(.top,12).padding(.bottom,3)
     }
     @ViewBuilder private func conversationRows(_ items: [ChatThread]) -> some View {
         let grouped = term.isEmpty

@@ -18,7 +18,7 @@ import UniformTypeIdentifiers
             } else {
                 AssistantSkillsPanel(scope: scope).id(scope)
             }
-        }.navigationTitle("Skills & memory")
+        }.tint(Ink.accent).background(Ink.canvas).navigationTitle("Skills & memory")
     }
 }
 
@@ -35,6 +35,7 @@ private enum AssistantSkillsEditor: Identifiable {
 @MainActor private struct AssistantSkillsPanel: View {
     @EnvironmentObject private var studio: Studio
     @EnvironmentObject private var store: AssistantSkillsStore
+    @Environment(\.dynamicTypeSize) private var type
     let scope: AssistantSkillsScope
     @State private var editor: AssistantSkillsEditor?
     @State private var importing = false
@@ -42,6 +43,8 @@ private enum AssistantSkillsEditor: Identifiable {
     @State private var failure: String?
 
     var body: some View {
+        let selectedID = store.selectedSkill(in: scope)?.id
+        let notes = store.memories(in: scope)
         Form {
             Section {
                 Picker("Skill", selection: Binding(get: { store.selectedSkill(in: scope)?.id }, set: { id in
@@ -56,24 +59,28 @@ private enum AssistantSkillsEditor: Identifiable {
             Section("Skill library") {
                 ForEach(store.skills(in: scope)) { skill in
                     Button { editor = .skill(skill) } label: {
-                        VStack(alignment: .leading) { Text(verbatim: skill.name); Text(verbatim: skill.summary).font(.caption).foregroundStyle(.secondary) }
-                    }
+                        AssistantToolEntry(title: skill.name, detail: skill.summary,
+                                           icon: skill.id == selectedID ? "checkmark.circle.fill" : "text.book.closed")
+                    }.accessibilityValue(skill.id == selectedID ? "Selected for this conversation" : "")
                 }
-                Button("Create skill") { editor = .skill(.init(name: "", summary: "", instructions: "")) }
-                Button("Import SKILL.md or text") { importing = true }.disabled(importURL != nil)
+                Button("Create skill", systemImage: "plus") { editor = .skill(.init(name: "", summary: "", instructions: "")) }
+                Button("Import SKILL.md or text", systemImage: "square.and.arrow.down") { importing = true }.disabled(importURL != nil)
                 if importURL != nil { ProgressView("Reading skill…") }
             }
             Section {
                 Toggle("Use saved memories", isOn: Binding(get: { store.usesMemory(in: scope) }, set: { enabled in
                     change { try store.setMemoryEnabled(enabled, in: scope) }
                 }))
-                ForEach(store.memories(in: scope)) { note in
+                if notes.isEmpty {
+                    AssistantToolNote(store.usesMemory(in: scope) ? "No memories here yet. Add a note you want to use in future chats." : "Memory is off. Turn it on to add your first note.", icon: "bookmark")
+                }
+                ForEach(notes) { note in
                     Button { editor = .memory(note) } label: {
-                        VStack(alignment: .leading) {
-                            Text(verbatim: note.text).lineLimit(2)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: note.text).lineLimit(type.isAccessibilitySize ? nil : 2).foregroundStyle(Ink.paper)
                             Text((note.projectID == nil ? "Global" : "This project") + (note.enabled ? "" : " · Disabled"))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
+                                .font(.caption.weight(.medium)).foregroundStyle(Ink.muted)
+                        }.multilineTextAlignment(.leading).padding(.vertical, 2)
                     }
                 }
                 Menu("Add memory") {
@@ -94,6 +101,7 @@ private enum AssistantSkillsEditor: Identifiable {
                 Text("This text goes to the selected provider when you send. If space runs out, the skill comes first, then project notes, then global notes.")
             }
         }
+        .folioForm()
         .sheet(item: $editor) { item in
             NavigationStack {
                 if AssistantSkillsScope(studio: studio) == scope {
@@ -137,6 +145,9 @@ private enum AssistantSkillsEditor: Identifiable {
     @State private var failure: String?
     @State private var deleting = false
     @State private var exporting = false
+    @State private var exported = false
+    @AppMotion private var motion
+    @ScaledMetric(relativeTo: .body) private var editorHeight: CGFloat = 150
     @State private var document = MarkdownDocument(text: "")
     let scope: AssistantSkillsScope
 
@@ -145,25 +156,29 @@ private enum AssistantSkillsEditor: Identifiable {
 
     var body: some View {
         Form {
-            Section("Skill details") {
+            Section {
                 TextField("Name", text: $skill.name)
                 TextField("Short description", text: $skill.summary)
+            } header: { Text("Skill details") } footer: {
+                if builtIn { Text("Save a copy to keep your changes and leave the built-in skill intact.") }
             }
             Section {
-                TextEditor(text: $skill.instructions).frame(minHeight: 150).accessibilityLabel("Skill instructions")
+                TextEditor(text: $skill.instructions).font(.body).scrollContentBackground(.hidden)
+                    .frame(minHeight: editorHeight).accessibilityLabel("Skill instructions")
             } header: { Text("Instructions") } footer: {
                 Text("Review the text before using it in chat. Skills can give instructions but cannot run scripts or open files.")
             }
             Section {
-                Button("Export as SKILL.md") {
-                    perform { document = MarkdownDocument(text: try AssistantSkillsMarkdown.export(skill)); exporting = true }
+                Button("Export as SKILL.md", systemImage: "square.and.arrow.up") {
+                    perform { document = MarkdownDocument(text: try AssistantSkillsMarkdown.export(skill)); exported = false; exporting = true }
                 }
+                if exported { AssistantToolNote("Skill exported.", icon: "checkmark.circle").transition(motion.appear) }
                 if !builtIn && store.skills(in: scope).contains(where: { $0.id == skill.id }) {
                     Button("Delete skill", role: .destructive) { deleting = true }
                 }
             }
         }
-        .navigationTitle(builtIn ? "Built-in skill" : "Edit skill").navigationBarTitleDisplayMode(.inline)
+        .folioForm().navigationTitle(builtIn ? "Built-in skill" : "Edit skill").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
@@ -183,7 +198,10 @@ private enum AssistantSkillsEditor: Identifiable {
             Button("Delete skill", role: .destructive) { perform { try store.deleteSkill(skill.id, in: scope); dismiss() } }
         }
         .fileExporter(isPresented: $exporting, document: document, contentType: MarkdownDocument.readableContentTypes[0], defaultFilename: "SKILL.md") { result in
-            if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled { failure = error.localizedDescription }
+            switch result {
+            case .success: withAnimation(motion.feedback) { exported = true }
+            case .failure(let error): if (error as? CocoaError)?.code != .userCancelled { failure = error.localizedDescription }
+            }
         }
         .assistantSkillsError($failure)
     }
@@ -199,6 +217,7 @@ private enum AssistantSkillsEditor: Identifiable {
     @EnvironmentObject private var studio: Studio
     @Environment(\.dismiss) private var dismiss
     @State private var note: AssistantMemory
+    @ScaledMetric(relativeTo: .body) private var editorHeight: CGFloat = 110
     @State private var failure: String?
     @State private var deleting = false
     let scope: AssistantSkillsScope
@@ -208,7 +227,8 @@ private enum AssistantSkillsEditor: Identifiable {
     var body: some View {
         Form {
             Section {
-                TextEditor(text: $note.text).frame(minHeight: 100).accessibilityLabel("Memory text")
+                TextEditor(text: $note.text).font(.body).scrollContentBackground(.hidden)
+                    .frame(minHeight: editorHeight).accessibilityLabel("Memory text")
                 Toggle("Include when memory is on", isOn: $note.enabled)
             } header: { Text(note.projectID == nil ? "Global memory" : "Project memory") } footer: {
                 Text(note.projectID == nil ? "Applies to all regular chats, including project chats." : "Applies only to regular chats in this unlocked project.")
@@ -217,7 +237,7 @@ private enum AssistantSkillsEditor: Identifiable {
                 Button("Delete memory", role: .destructive) { deleting = true }
             }
         }
-        .navigationTitle("Edit memory").navigationBarTitleDisplayMode(.inline)
+        .folioForm().navigationTitle("Edit memory").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) { Button("Save") { finish { try store.saveMemory(note, in: scope) } } }

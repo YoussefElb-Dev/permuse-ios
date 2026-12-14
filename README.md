@@ -4,7 +4,7 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 
 ## Included
 
-- Near-black graphite UI with warm neutral text, native system Dynamic Type, VoiceOver labels, and Reduce Motion behavior.
+- Indigo reading surfaces, warm paper text, lavender controls, native Dynamic Type, VoiceOver labels and Reduce Motion support.
 - Chat, Images, Explore, Library, and Providers.
 - Custom HTTPS provider profiles and an NVIDIA NIM preset (`https://integrate.api.nvidia.com/v1`).
 - Per-provider model discovery from `/models`, searchable models, and an explicit exact-ID manual fallback.
@@ -13,6 +13,12 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 - Atomic, protected local conversation history.
 - Streaming OpenAI-compatible `/chat/completions`, cancellation, bounded responses, partial reply recovery, and no automatic retry.
 - Conversation routes pinned to the provider UUID and model selected when the thread begins.
+
+## New in 1.6
+
+Chat puts the model in the conversation header and keeps the composer close to the keyboard. While a reply streams, scroll back to read earlier messages; use the jump button to return to the latest reply. Images puts the prompt and image first, with provider and output options under **Image settings**. Explore groups tools by task, and Library and Providers use the same reading layout as the rest of the workspace.
+
+The drawer follows your finger from the leading edge, including in right-to-left layouts. Transitions keep text at full scale. Reduce Motion switches moving controls to immediate changes or short fades, and accessibility text sizes use a full-width section picker.
 
 ## New in 1.5
 

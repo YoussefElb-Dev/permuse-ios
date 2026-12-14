@@ -44,7 +44,7 @@ struct OrganizerTools: View {
                 Text("You choose what to save. The Calendar editor needs no calendar permission. Choosing a reminder list asks for Reminders access.")
             }
             if sheet == nil, let notice { Section { Text(notice).foregroundStyle(.secondary) } }
-        }
+        }.folioForm()
         .navigationTitle("Organizer")
         .sheet(item: $sheet, onDismiss: { showFields = !contactFields.isEmpty }) { item in
             switch item {
@@ -64,7 +64,7 @@ struct OrganizerTools: View {
         .navigationDestination(isPresented: $showFields) {
             List {
                 OrganizerSelection(rows: contactFields, hint: "Select each field you want to include. Nothing is selected by default.", close: close)
-            }
+            }.folioForm()
             .navigationTitle("Contact fields")
         }
         .onChange(of: showFields) { _, showing in if !showing { contactFields = [] } }
@@ -136,7 +136,7 @@ private struct OrganizerPreview: View {
             }
             .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             if let failure { Text(failure).foregroundStyle(.secondary) }
-        }
+        }.folioForm()
         .navigationTitle("Review text")
     }
 }
@@ -161,7 +161,7 @@ private struct OrganizerEventWindow: View {
             } footer: {
                 Text("Showing events needs Full Access to Calendars. Permuse reads just the seven days you choose.")
             }
-        }
+        }.folioForm()
         .navigationTitle("Calendar window")
     }
 }
@@ -221,7 +221,7 @@ private struct OrganizerLoadedList<Value, Rows: View>: View {
                 Text(failure)
                 Button("Try again") { self.failure = nil; attempt += 1 }
             } else { ProgressView("Loading…") }
-        }
+        }.folioForm()
         .navigationTitle(title)
         .task(id: attempt) {
             guard value == nil, failure == nil else { return }
@@ -259,7 +259,7 @@ private struct OrganizerReminderForm: View {
                 Button("Cancel", role: .cancel) { finish("Reminder canceled. Nothing was saved."); dismiss() }
             } footer: { Text("Save adds this reminder to the selected list. Your chat draft stays unchanged.") }
             if let failure { Text(failure).foregroundStyle(.secondary) }
-        }
+        }.folioForm()
         .disabled(saving)
         .navigationBarBackButtonHidden(saving)
         .navigationTitle("New reminder")

@@ -7,7 +7,7 @@ struct PrivacyControls: View {
     @State private var message = ""
     var body: some View { Form { Section("Protect the entire app") {
         Toggle("Require Face ID or device passcode",isOn:Binding(get:{enabled},set:{value in Task { let la = LAContext(); do { if try await la.evaluatePolicy(.deviceOwnerAuthentication,localizedReason:"Change Permuse privacy settings") { enabled = value } } catch {message=error.localizedDescription} } }));Text(message).font(.footnote)
-    }; Section("Shortcuts and Action Button") {Text("Add Prepare Permuse Draft in Shortcuts. Pass selected text or the output of Dictate Text, and optionally enter a preset name. Assign that shortcut to the Action Button in Settings. Review the draft before sending.") } }.navigationTitle("Privacy and shortcuts") }
+    }; Section("Shortcuts and Action Button") {Text("Add Prepare Permuse Draft in Shortcuts. Pass selected text or the output of Dictate Text, and optionally enter a preset name. Assign that shortcut to the Action Button in Settings. Review the draft before sending.") } }.folioForm().navigationTitle("Privacy and shortcuts") }
 }
 struct PrivacyGate: View {
     @EnvironmentObject var studio: Studio

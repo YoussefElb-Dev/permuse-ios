@@ -188,7 +188,7 @@ enum LocationContextPrecision: Hashable {
                     }.disabled(trimmedPlace.isEmpty)
                 }
             }
-        }
+        }.folioForm()
         .navigationTitle("Location")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { clear(); close() } } }
         .onDisappear { clear() }

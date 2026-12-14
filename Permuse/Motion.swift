@@ -4,18 +4,20 @@ import SwiftUI
 /// or to the whole Studio: a token, keystroke, or disk write isn't a new visual state.
 struct MotionProfile {
     let reduced: Bool
-    var feedback: Animation { .easeOut(duration: reduced ? 0.10 : 0.16) }
-    var settle: Animation { reduced ? feedback : .spring(duration: 0.34, bounce: 0) }
-    var selection: Animation { reduced ? feedback : .smooth(duration: 0.23) }
+    var policy: FolioMotion { FolioMotion(reduced:reduced) }
+    var feedback: Animation? { reduced ? nil : .easeOut(duration:0.16) }
+    var settle: Animation { reduced ? .easeOut(duration:policy.drawerDuration) : .spring(duration:policy.drawerDuration,bounce:0) }
+    var selection: Animation? { reduced ? nil : .smooth(duration:policy.selectionDuration) }
     var appear: AnyTransition {
-        reduced ? .opacity : .asymmetric(insertion: .offset(y: 8).combined(with: .opacity), removal: .opacity)
+        reduced ? .opacity : .asymmetric(insertion:.offset(y:policy.arrivalDistance).combined(with:.opacity),removal:.opacity)
     }
-    var screen: AnyTransition { reduced ? .opacity : .opacity.combined(with: .scale(scale: 0.985)) }
+    // Keep the reading surface at full scale. Shrinking two pages of type at once blurs both.
+    var screen: AnyTransition { .opacity }
     var glyph: ContentTransition { reduced ? .opacity : .symbolEffect(.replace) }
     func panelX(_ fraction: CGFloat, width: CGFloat, sign: CGFloat) -> CGFloat {
-        reduced ? 0 : sign * (fraction - 1) * width
+        policy.drawerOffset(progress:fraction,width:width,leadingSign:sign)
     }
-    func panelAlpha(_ fraction: CGFloat) -> Double { reduced ? Double(fraction) : 1 }
+    func panelAlpha(_ fraction: CGFloat) -> Double { policy.drawerOpacity(progress:fraction) }
 }
 
 @propertyWrapper struct AppMotion: DynamicProperty {

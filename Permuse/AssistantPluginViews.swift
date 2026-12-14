@@ -47,19 +47,21 @@ private struct AssistantPluginHome: View {
             Section {
                 ForEach(AssistantPluginLocalKind.allCases, id: \.self) { kind in
                     NavigationLink { AssistantPluginLocalView(kind: kind, append: append) } label: {
-                        Label(kind.rawValue, systemImage: kind.icon)
+                        AssistantToolEntry(title: kind.rawValue, detail: kind.detail, icon: kind.icon)
+                            .accessibilityLabel(kind.rawValue).accessibilityHint(kind.detail)
                     }
                 }
             } header: { Text("On this iPhone") } footer: { Text("These tools work offline. You decide which results to add to your draft.") }
             Section {
                 NavigationLink { AssistantPluginRemoteView(append: append) } label: {
-                    Label("Connect to an MCP server", systemImage: "network")
+                    AssistantToolEntry(title: "Connect to an MCP server", detail: "Inspect a server’s tools before running a call.", icon: "network")
+                        .accessibilityLabel("Connect to an MCP server")
                 }
             } header: { Text("Remote tools") } footer: {
                 Text("Connect to see a server’s tools. You review the destination and arguments each time you run one.")
             }
         }
-        .navigationTitle("Plugins")
+        .folioForm().navigationTitle("Plugins")
     }
 
     private func append(_ text: String) throws { try origin.append(text, to: studio) }
@@ -70,11 +72,20 @@ private enum AssistantPluginLocalKind: String, CaseIterable {
     var icon: String {
         switch self { case .calculator: return "plus.forwardslash.minus"; case .units: return "ruler"; case .date: return "calendar" }
     }
+    var detail: String {
+        switch self {
+        case .calculator: return "Calculate with two numbers."
+        case .units: return "Convert a quantity between compatible units."
+        case .date: return "Count forward or back from a date."
+        }
+    }
 }
 
 private struct AssistantPluginLocalView: View {
     let kind: AssistantPluginLocalKind
     let append: (String) throws -> Void
+    @Environment(\.dynamicTypeSize) private var type
+    @AppMotion private var motion
     @State private var lhs = "12"
     @State private var rhs = "4"
     @State private var quantity = "1"
@@ -92,9 +103,8 @@ private struct AssistantPluginLocalView: View {
                 switch kind {
                 case .calculator:
                     numberField("First number", $lhs)
-                    Picker("Operation", selection: $operation) {
-                        ForEach(AssistantPluginMath.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }.pickerStyle(.segmented)
+                    if type.isAccessibilitySize { operationPicker.pickerStyle(.menu) }
+                    else { operationPicker.pickerStyle(.segmented) }
                     numberField("Second number", $rhs)
                 case .units:
                     numberField("Quantity", $quantity)
@@ -114,18 +124,31 @@ private struct AssistantPluginLocalView: View {
                 }
             }
             Section {
-                Button("Run on this iPhone", action: run)
-                if let failure { Text(failure).foregroundStyle(.secondary) }
+                Button("Run on this iPhone", systemImage: "equal.circle", action: run)
+                if let failure { AssistantToolNote(failure, icon: "exclamationmark.triangle").transition(motion.appear) }
             }
         }
-        .navigationTitle(kind.rawValue)
+        .folioForm().navigationTitle(kind.rawValue)
         .sheet(item: $result) { result in
             NavigationStack { AssistantPluginResultEditor(result: result, append: append) }
         }
     }
 
-    private func numberField(_ label: String, _ text: Binding<String>) -> some View {
-        LabeledContent(label) { TextField(label, text: text).keyboardType(.numbersAndPunctuation).multilineTextAlignment(.trailing) }
+    private var operationPicker: some View {
+        Picker("Operation", selection: $operation) {
+            ForEach(AssistantPluginMath.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+    }
+
+    @ViewBuilder private func numberField(_ label: String, _ text: Binding<String>) -> some View {
+        if type.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(label).font(.subheadline).foregroundStyle(Ink.muted).accessibilityHidden(true)
+                TextField(label, text: text).keyboardType(.numbersAndPunctuation).accessibilityLabel(label)
+            }
+        } else {
+            LabeledContent(label) { TextField(label, text: text).keyboardType(.numbersAndPunctuation).multilineTextAlignment(.trailing) }
+        }
     }
 
     private func format(_ value: Double) -> String { value.formatted(.number.precision(.significantDigits(1...12))) }
@@ -146,7 +169,7 @@ private struct AssistantPluginLocalView: View {
                 text = "\(day.formatted(date: .abbreviated, time: .omitted)) offset by \(days) days: \(date.formatted(date: .abbreviated, time: .omitted))"
             }
             result = .init(text: text)
-        } catch { failure = error.localizedDescription }
+        } catch { withAnimation(motion.feedback) { failure = error.localizedDescription } }
     }
 }
 
@@ -166,6 +189,8 @@ struct AssistantPluginDraftReview {
 
 struct AssistantPluginResultEditor: View {
     @Environment(\.dismiss) private var dismiss
+    @AppMotion private var motion
+    @ScaledMetric(relativeTo: .body) private var editorHeight: CGFloat = 150
     let result: AssistantPluginOutput
     let append: (String) throws -> Void
     @State private var review: AssistantPluginDraftReview
@@ -179,22 +204,28 @@ struct AssistantPluginResultEditor: View {
 
     var body: some View {
         Form {
-            if result.isError { Label("The tool reported an error.", systemImage: "exclamationmark.triangle") }
-            if let note = result.note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+            if result.isError { AssistantToolNote("The tool reported an error.", icon: "exclamationmark.triangle") }
+            if let note = result.note { Text(note).font(.footnote).foregroundStyle(Ink.muted) }
             if !result.text.isEmpty {
                 Section {
-                    TextEditor(text: $review.text).frame(minHeight: 150).accessibilityLabel("Result to add")
+                    TextEditor(text: $review.text).font(.body).scrollContentBackground(.hidden)
+                        .frame(minHeight: editorHeight).accessibilityLabel("Result to add")
                         .privacySensitive().disabled(review.added)
                 } header: { Text("Edit result") } footer: { Text("Only this text will be added to the composer. You can edit it again before sending.") }
-                Button(review.added ? "Added to draft" : "Add to draft") {
+                Button {
                     do { try review.add(using: append); failure = nil }
-                    catch { failure = error.localizedDescription }
+                    catch { withAnimation(motion.feedback) { failure = error.localizedDescription } }
+                } label: {
+                    Label(review.added ? "Added to draft" : "Add to draft", systemImage: review.added ? "checkmark.circle.fill" : "text.badge.plus")
+                        .contentTransition(motion.glyph).animation(motion.feedback, value: review.added)
                 }
                 .disabled(!review.canAdd)
+            } else {
+                AssistantToolNote("The tool returned no text to add to the draft. Choose Done to go back.", icon: "text.alignleft")
             }
-            if let failure { Text(failure).foregroundStyle(.secondary) }
+            if let failure { AssistantToolNote(failure, icon: "exclamationmark.triangle").transition(motion.appear) }
         }
-        .navigationTitle("Tool result").navigationBarTitleDisplayMode(.inline)
+        .folioForm().navigationTitle("Tool result").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
     }
 }

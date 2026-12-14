@@ -63,15 +63,16 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  preview:
+  motion-review:
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - run: bash scripts/xcodegen.sh && swift test && bash scripts/package.sh
+      - run: bash scripts/xcodegen.sh && bash scripts/record-motion.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: permuse-preview
-          path: dist/
+          name: permuse-motion-walkthrough
+          path: build/motion/walkthrough.mp4
+          retention-days: 14

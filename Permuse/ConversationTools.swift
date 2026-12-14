@@ -30,7 +30,7 @@ struct BranchPicker: View {
             ForEach(studio.library.providers) { p in Section(p.name) { ForEach(p.models,id:\.self) { model in
                 Button { studio.branch(at:entry.id,to:.init(providerID:p.id,providerName:p.name,model:model)); dismiss() } label: { VStack(alignment:.leading) { Text(ModelName.display(model)); Text(model).font(.caption).foregroundStyle(.secondary) } }
             } } }
-        }.navigationTitle("Branch from here").toolbar { Button("Cancel") { dismiss() } } }
+        }.folioForm().navigationTitle("Branch from here").toolbar { Button("Cancel") { dismiss() } } }
     }
 }
 
@@ -76,7 +76,7 @@ struct ConversationTools: View {
                 Button { document = MarkdownDocument(text:t.markdown); exporting = true } label: { Label("Export Markdown",systemImage:"square.and.arrow.up") }
                 if let parent = t.parent,studio.visibleThreads.contains(where:{$0.id == parent}) { Button { studio.open(parent); dismiss() } label: { Label("Open original chat",systemImage:"arrow.triangle.branch") } }
             } }
-        }.navigationTitle("Chat tools").toolbar { Button("Done") { dismiss() } }
+        }.folioForm().navigationTitle("Chat tools").toolbar { Button("Done") { dismiss() } }
         }.fileExporter(isPresented:$exporting,document:document,contentType:MarkdownDocument.readableContentTypes[0],defaultFilename:"Permuse conversation.md") { if case .failure(let error) = $0 { failure = error.localizedDescription } }
         .task(id:photo) { guard let item = photo else { return }; importing = true; defer { importing = false }; do {
             guard let data = try await item.loadTransferable(type:Data.self) else { throw LocalFailure("The selected image is unavailable.") }
@@ -85,7 +85,7 @@ struct ConversationTools: View {
         .alert("Chat tools",isPresented:Binding(get:{ failure != nil },set:{ if !$0 { failure = nil } })) { Button("OK") {} } message: { Text(failure ?? "") }
     }
     private var presets: some View {
-        List { presetList; presetEditor }.navigationTitle("Model presets").onChange(of:name) { _,v in if !v.isEmpty { saved = false } }
+        List { presetList; presetEditor }.folioForm().navigationTitle("Model presets").onChange(of:name) { _,v in if !v.isEmpty { saved = false } }
     }
     private var presetList: some View {
         Section("Start a chat with a preset") {
@@ -112,7 +112,7 @@ struct ConversationTools: View {
     private func saveCurrentPreset() { withAnimation(motion.feedback) { studio.savePreset(name,instructions:instructions); name = ""; instructions = ""; saved = true } }
     private func find(_ thread: ChatThread) -> some View {
         let results = search.isEmpty ? [] : thread.messages.filter { $0.text.localizedCaseInsensitiveContains(search) }
-        return List { ForEach(results) { e in Button { jump(e.id); dismiss() } label: { VStack(alignment:.leading) { Text(e.role == .user ? "You" : ModelName.display(e.model ?? thread.route.model)).font(.caption).foregroundStyle(.secondary); Text(verbatim:e.text).lineLimit(3) } } } }
+        return List { ForEach(results) { e in Button { jump(e.id); dismiss() } label: { VStack(alignment:.leading) { Text(e.role == .user ? "You" : ModelName.display(e.model ?? thread.route.model)).font(.caption).foregroundStyle(.secondary); Text(verbatim:e.text).lineLimit(3) } } } }.folioForm()
             .overlay { if results.isEmpty { ContentUnavailableView(search.isEmpty ? "Find a message" : "No matches",systemImage:"magnifyingglass") } }
             .searchable(text:$search,prompt:"Words in this conversation").navigationTitle("Find in chat")
     }

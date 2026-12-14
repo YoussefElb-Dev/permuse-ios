@@ -12,6 +12,9 @@ import SwiftUI
     var body: some Scene {
         WindowGroup {
             PrivacyGate().environmentObject(studio).preferredColorScheme(.dark).tint(Ink.accent)
+                #if DEBUG
+                .modifier(FolioTestTraits())
+                #endif
                 .onChange(of:phase) { _, newPhase in
                     if newPhase == .active { studio.checkInbox(); if studio.locked { studio.reload() } else { studio.refreshStale() } }
                     if newPhase == .background { studio.checkpoint(); studio.relockProjects() }
@@ -27,7 +30,7 @@ struct RootView: View {
             if studio.locked { lockedView.transition(motion.screen) }
             else { Workspace().transition(motion.screen) }
         }
-        .animation(motion.selection,value:studio.locked)
+        .animation(studio.locked ? nil : motion.selection,value:studio.locked)
         .sheet(item:$studio.assistantSheet,onDismiss:{ studio.assistantInput = nil }) { item in
             AssistantToolSheet(item:item).environmentObject(studio).environmentObject(studio.skills)
         }
@@ -57,15 +60,18 @@ private struct Workspace: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let width = min(360, geometry.size.width * 0.80)
-            ZStack(alignment: .leading) {
+            let width = min(type.isAccessibilitySize ? 424 : 360, geometry.size.width * (type.isAccessibilitySize ? 0.88 : 0.80))
+            let leadingSign: CGFloat = direction == .rightToLeft ? -1 : 1
+            // Use physical coordinates for the moving panel and finger, restoring the
+            // reading direction inside every content view. This prevents double mirroring.
+            ZStack(alignment: direction == .rightToLeft ? .trailing : .leading) {
                 VStack(spacing: 0) {
                     ZStack { page(for: studio.tab).id(studio.tab).transition(motion.screen) }
                         .frame(maxWidth:.infinity,maxHeight:.infinity)
-                        .animation(motion.selection,value:studio.tab)
                     if studio.tab != .chat { dock.fixedSize(horizontal: false, vertical: true).transition(motion.appear) }
                 }
                 .background(Ink.canvas)
+                .environment(\.layoutDirection,direction)
                 .animation(motion.selection, value: studio.tab)
                 .accessibilityElement(children: drawer == .closed ? .contain : .ignore)
                 .accessibilityHidden(drawer != .closed)
@@ -78,13 +84,14 @@ private struct Workspace: View {
                     HStack(spacing: 0) {
                         Spacer().frame(width: width)
                         Color.clear.contentShape(Rectangle()).onTapGesture { setDrawer(false) }
-                    }.accessibilityHidden(true).transition(.identity)
+                    }.environment(\.layoutDirection,direction).accessibilityHidden(true).transition(.identity)
                 }
                 // The transform stays mounted for the slide, but its surface, controls
                 // and hit shapes are all removed at rest on the closed side.
                 ZStack(alignment: .topLeading) {
                     if drawer != .closed {
                         WorkspaceDrawer(interactive: drawer == .open, close: { setDrawer(false) }, navigate: go)
+                            .environment(\.layoutDirection,direction)
                             .frame(width: width).frame(maxHeight: .infinity)
                             .background { Ink.surface.ignoresSafeArea(.container, edges: .vertical) }
                             .accessibilityElement(children: .contain)
@@ -93,10 +100,11 @@ private struct Workspace: View {
                             .transition(.identity)
                     }
                 }
-                .offset(x: motion.panelX(drawerProgress, width: width, sign: 1))
+                .offset(x: motion.panelX(drawerProgress, width: width, sign: leadingSign))
                 .opacity(motion.panelAlpha(drawerProgress))
                 .allowsHitTesting(drawer == .open)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .environment(\.layoutDirection,.leftToRight)
                 .coordinateSpace(name: "workspace")
                 .simultaneousGesture(drawerGesture(width: width, extent: geometry.size.width))
                 .onChange(of: touching) { _, down in
@@ -155,30 +163,52 @@ private struct Workspace: View {
         studio.tab = tab
         setDrawer(false)
     }
-    private var dock: some View {
-        HStack(spacing: 2) {
-            destination(.chat, "Chat", "bubble.left")
-            destination(.images, "Images", "photo.on.rectangle")
-            destination(.explore, "Explore", "square.grid.2x2")
-            destination(.library, "Library", "books.vertical")
-            destination(.providers, "Providers", "slider.horizontal.3")
-        }.padding(4).floating(30).frame(maxWidth: 620).padding(.horizontal, 14).padding(.vertical, 5)
+    @ViewBuilder private var dock: some View {
+        VStack(spacing:0) {
+            Rectangle().fill(Ink.line).frame(height:1).accessibilityHidden(true)
+            if type.isAccessibilitySize {
+                Menu {
+                    ForEach(Studio.Tab.destinations,id:\.self) { tab in
+                        Button { go(tab) } label: { Label(tab.title,systemImage:tab == studio.tab ? "checkmark" : tab.glyph) }
+                    }
+                } label: {
+                    HStack(spacing:12) {
+                        Image(systemName:studio.tab.glyph).foregroundStyle(Ink.accent)
+                        Text(studio.tab.title).font(.headline); Spacer(); Image(systemName:"chevron.up.chevron.down")
+                    }.padding(.horizontal,20).padding(.vertical,4).frame(minHeight:48)
+                }.accessibilityLabel("Switch section").accessibilityValue(studio.tab.title).accessibilityIdentifier("section-switcher")
+            } else {
+                HStack(spacing:2) {
+                    ForEach(Studio.Tab.destinations,id:\.self) { tab in destination(tab,tab.title,tab.glyph) }
+                }.padding(.horizontal,8).padding(.top,3).padding(.bottom,2).frame(maxWidth:620)
+            }
+        }.background { Ink.surface.ignoresSafeArea(.container,edges:.bottom) }
     }
     private func destination(_ tab: Studio.Tab, _ name: String, _ icon: String) -> some View {
         let selected = studio.tab == tab
         return Button { go(tab) } label: {
             VStack(spacing: 3) {
-                Image(systemName: icon).font(.body)
-                if !type.isAccessibilitySize { Text(name).font(.caption2.weight(.medium)) }
+                Image(systemName: icon).font(.body.weight(selected ? .semibold : .regular)).symbolVariant(selected ? .fill : .none)
+                Text(name).font(.caption2.weight(selected ? .semibold : .regular))
             }.frame(maxWidth: .infinity).frame(minHeight: 44)
-                .foregroundStyle(selected ? Ink.paper : Ink.muted)
+                .foregroundStyle(selected ? Ink.accent : Ink.muted)
                 .background {
                     if selected {
-                        if motion.reduced { Capsule().fill(Ink.raised).transition(.opacity) }
-                        else { Capsule().fill(Ink.raised).matchedGeometryEffect(id: "selected-tab", in: dockSelection) }
+                        if motion.reduced { RoundedRectangle(cornerRadius:12,style:.continuous).fill(Ink.raised) }
+                        else { RoundedRectangle(cornerRadius:12,style:.continuous).fill(Ink.raised).matchedGeometryEffect(id:"selected-tab",in:dockSelection) }
                     }
                 }
         }.buttonStyle(Press()).accessibilityLabel(name).accessibilityIdentifier("tab-" + name)
             .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+extension Studio.Tab {
+    static let destinations: [Studio.Tab] = [.chat,.images,.explore,.library,.providers]
+    var title: String {
+        switch self { case .chat: return "Chat"; case .images: return "Images"; case .explore: return "Explore"; case .library: return "Library"; case .providers: return "Providers" }
+    }
+    var glyph: String {
+        switch self { case .chat: return "bubble.left"; case .images: return "photo.on.rectangle"; case .explore: return "square.grid.2x2"; case .library: return "books.vertical"; case .providers: return "slider.horizontal.3" }
     }
 }

@@ -1,5 +1,51 @@
 import SwiftUI
 
+/// Directory entries share a reading column. Decorative marks yield their space to large type.
+struct AssistantToolEntry: View {
+    let title: String
+    let detail: String
+    let icon: String
+    var command: String? = nil
+    @Environment(\.dynamicTypeSize) private var type
+    @AppMotion private var motion
+    @ScaledMetric(relativeTo: .body) private var mark: CGFloat = 34
+
+    init(title: String, detail: String, icon: String, command: String? = nil) {
+        self.title = title
+        self.detail = detail
+        self.icon = icon
+        self.command = command
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            if !type.isAccessibilitySize {
+                Image(systemName: icon).font(.body.weight(.medium)).foregroundStyle(Ink.accent)
+                    .contentTransition(motion.glyph).animation(motion.feedback, value: icon)
+                    .frame(width: mark, height: mark).background(Ink.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: title).font(.system(.headline, design: .serif)).foregroundStyle(Ink.paper)
+                Text(verbatim: detail).font(.subheadline).foregroundStyle(Ink.muted)
+                if let command { Text(verbatim: command).font(.caption.monospaced()).foregroundStyle(Ink.accent) }
+            }.fixedSize(horizontal: false, vertical: true)
+        }.padding(.vertical, 3).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
+    }
+}
+
+struct AssistantToolNote: View {
+    let text: String
+    let icon: String
+    init(_ text: String, icon: String = "info.circle") { self.text = text; self.icon = icon }
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: icon).foregroundStyle(Ink.accent).accessibilityHidden(true)
+            Text(verbatim: text).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+        }.font(.callout).accessibilityElement(children: .combine)
+    }
+}
+
 struct AssistantExploreView: View {
     @EnvironmentObject private var studio: Studio
     @State private var query = ""
@@ -7,25 +53,30 @@ struct AssistantExploreView: View {
         NavigationStack {
             List {
                 if query.isEmpty {
-                    Section { Text("Pick a tool here, or type its /command in chat.").font(.subheadline).foregroundStyle(.secondary) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Tool directory").font(.system(.largeTitle, design: .serif)).foregroundStyle(Ink.paper).accessibilityAddTraits(.isHeader)
+                        Text("Pick a tool here, or type its /command in chat.").font(.subheadline).foregroundStyle(Ink.muted)
+                    }.padding(.vertical, 4).listRowBackground(Color.clear).listRowSeparator(.hidden)
+                    Section("Create & research") { rows([.canvas, .images, .web, .voice]) }
+                    Section("Customize") { rows([.skills, .plugins]) }
+                    Section("Review") { rows([.preview, .capabilities]) }
+                } else {
+                    let matches = AssistantDestination.allCases.filter { ($0.title + " " + $0.detail + " " + $0.command).localizedCaseInsensitiveContains(query) }
+                    if matches.isEmpty {
+                        ContentUnavailableView.search(text: query).listRowBackground(Color.clear)
+                        Button("Clear search") { query = "" }
+                    } else { Section("Search results") { rows(matches) } }
                 }
-                let items = AssistantDestination.allCases.filter { query.isEmpty || ($0.title + " " + $0.detail + " " + $0.command).localizedCaseInsensitiveContains(query) }
-                ForEach(items) { item in
-                    Button { studio.showAssistant(item) } label: {
-                        HStack(spacing:14) {
-                            Image(systemName:item.icon).font(.title3).foregroundStyle(Ink.accent).frame(width:34,height:44)
-                            VStack(alignment:.leading,spacing:4) {
-                                Text(item.title).font(.headline).foregroundStyle(Ink.paper)
-                                Text(item.detail).font(.subheadline).foregroundStyle(Ink.muted)
-                                Text(item.command).font(.caption.monospaced()).foregroundStyle(Ink.accent)
-                            }.multilineTextAlignment(.leading)
-                            Spacer(); Image(systemName:"chevron.right").font(.caption).foregroundStyle(Ink.muted)
-                        }.padding(.vertical,4)
-                    }.accessibilityIdentifier("explore-" + item.rawValue)
-                }
-                if items.isEmpty { ContentUnavailableView.search(text:query) }
-            }.scrollContentBackground(.hidden).background(Ink.canvas).navigationTitle("Explore")
+            }.folioForm().navigationTitle("Explore").navigationBarTitleDisplayMode(.inline)
                 .searchable(text:$query,prompt:"Search tools and commands")
+        }
+    }
+
+    private func rows(_ items: [AssistantDestination]) -> some View {
+        ForEach(items) { item in
+            Button { studio.showAssistant(item) } label: {
+                AssistantToolEntry(title: item.title, detail: item.detail, icon: item.icon, command: item.command)
+            }.accessibilityIdentifier("explore-" + item.rawValue)
         }
     }
 }
@@ -77,7 +128,7 @@ private struct AssistantCapabilitiesView: View {
                 Label("Remote plugins need a compatible HTTPS MCP server. Its login is separate from your AI provider key.",systemImage:"network")
                 Text("Permuse uses API access. A ChatGPT app subscription does not supply an API key or include API usage.").font(.footnote)
             }
-        }.navigationTitle("Capabilities").navigationBarTitleDisplayMode(.inline)
+        }.folioForm().navigationTitle("Capabilities").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -85,27 +136,37 @@ private struct AssistantSendPreview: View {
     @EnvironmentObject private var studio: Studio
     var body: some View {
         Form {
-            Section("Destination") { Text(studio.routeProvider?.base ?? "Choose a provider in chat.").textSelection(.enabled); Text(studio.routeModel ?? "No model selected").font(.caption.monospaced()) }
+            Section {
+                Text(studio.routeProvider?.base ?? "Choose a provider in chat.").font(.callout.monospaced()).textSelection(.enabled)
+                Text(studio.routeModel ?? "No model selected").font(.subheadline).foregroundStyle(Ink.muted)
+            } header: { Text("Destination") } footer: { Text("Review what the provider will receive. Nothing is sent from this screen.") }
             let instructions = studio.turnInstructions
             if !instructions.isEmpty { Section("Instructions, skill and memory") {
                 Toggle("Include instructions this time",isOn:$studio.includeInstructions)
                 Text(verbatim:instructions).font(.footnote).textSelection(.enabled)
             } }
-            Section { ForEach(studio.completeHistory) { entry in
-                Toggle(isOn:Binding(get:{ !studio.excludedTurnIDs.contains(entry.id) },set:{ included in
-                    if included { studio.excludedTurnIDs.remove(entry.id) } else { studio.excludedTurnIDs.insert(entry.id) }
-                })) { VStack(alignment:.leading,spacing:4) {
-                    Text(entry.role == .user ? "You" : "Assistant").font(.caption.weight(.semibold)); Text(verbatim:entry.text).font(.subheadline)
-                    if entry.imageID != nil {Label("Includes an image",systemImage:"photo").font(.caption)}
-                    if let file = entry.upload {Label(file.name,systemImage:"doc").font(.caption)}
-                } }
-            }; if studio.completeHistory.isEmpty {Text("No earlier messages.").foregroundStyle(.secondary)} }
-            header:{Text("Earlier messages")} footer:{Text("Uncheck a message to omit it and its attachments from the next send only. The transcript on this phone stays intact.")}
+            Section {
+                ForEach(studio.completeHistory) { entry in
+                    Toggle(isOn: Binding(get: { !studio.excludedTurnIDs.contains(entry.id) }, set: { included in
+                        if included { studio.excludedTurnIDs.remove(entry.id) } else { studio.excludedTurnIDs.insert(entry.id) }
+                    })) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(entry.role == .user ? "You" : "Assistant").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
+                            Text(verbatim: entry.text).font(.subheadline)
+                            if entry.imageID != nil { Label("Includes an image", systemImage: "photo").font(.caption) }
+                            if let file = entry.upload { Label(file.name, systemImage: "doc").font(.caption) }
+                        }
+                    }
+                }
+                if studio.completeHistory.isEmpty { AssistantToolNote("No earlier messages.", icon: "bubble.left") }
+            } header: { Text("Earlier messages") } footer: {
+                Text("Uncheck a message to omit it and its attachments from the next send only. The transcript on this phone stays intact.")
+            }
             Section("Your next message") {
                 TextField("Edit your draft",text:$studio.draft,axis:.vertical).lineLimit(2...12)
                 if studio.imageDraft != nil { Button("Remove draft image",role:.destructive) { studio.imageDraft = nil } }
                 if let file = studio.uploadDraft { Button("Remove " + file.name,role:.destructive) { studio.uploadDraft = nil } }
             }
-        }.navigationTitle("Send preview").navigationBarTitleDisplayMode(.inline)
+        }.folioForm().navigationTitle("Send preview").navigationBarTitleDisplayMode(.inline)
     }
 }
