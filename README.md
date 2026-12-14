@@ -2,6 +2,8 @@
 
 Permuse is a native SwiftUI chat client for people who want to bring their own OpenAI-compatible AI provider. It has no hosted account or relay.
 
+Version 1.7 also includes an [Android edition](android/README.md). The private release includes both the iPhone IPA for personal signing and the signed Android APK.
+
 ## Included
 
 - Graphite reading surfaces, warm paper text, translucent controls, native Dynamic Type, VoiceOver labels and Reduce Motion support.

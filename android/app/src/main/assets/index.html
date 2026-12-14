@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#151515">
+  <title>Permuse</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <!-- Top App Bar -->
+    <header class="topbar" role="banner">
+      <button
+        type="button"
+        class="icon-btn burger-btn"
+        id="menuToggleBtn"
+        aria-label="Open conversations and search"
+        aria-controls="sidebarDrawer"
+        aria-expanded="false"
+      >
+        <span class="burger-lines" aria-hidden="true">
+          <span class="burger-line burger-line-top"></span>
+          <span class="burger-line burger-line-bottom"></span>
+        </span>
+      </button>
+
+      <div class="topbar-center">
+        <h1 class="topbar-title" id="topbarTitle">Permuse</h1>
+        <button
+          type="button"
+          class="route-pill"
+          id="routePillBtn"
+          aria-label="Open provider settings"
+        >
+          <span class="route-dot" id="routeDot" aria-hidden="true"></span>
+          <span class="route-label" id="routeLabel">Configure provider</span>
+        </button>
+      </div>
+
+      <button
+        type="button"
+        class="icon-btn new-chat-btn"
+        id="topNewChatBtn"
+        aria-label="Start new chat"
+        title="New chat"
+      >
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 5v14M5 12h14"/>
+        </svg>
+      </button>
+    </header>
+
+    <!-- Inline Toast / Status Banner -->
+    <div class="status-region" aria-live="polite" aria-atomic="true">
+      <div class="toast" id="toastBanner" hidden role="status"></div>
+    </div>
+
+    <!-- Sidebar Drawer -->
+    <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+    <aside
+      class="sidebar-drawer"
+      id="sidebarDrawer"
+      aria-label="Conversations"
+      aria-hidden="true"
+    >
+      <div class="drawer-header">
+        <div class="brand-lockup">
+          <svg class="brand-mark" viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
+            <path d="M6 4.5h10.5L22 10v13.5H6V4.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+            <path d="M16.5 4.5V10H22" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+            <path d="M10 14.5h8M10 18.5h5.5" stroke="#d77959" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+          <span class="brand-name">Permuse</span>
+        </div>
+        <button
+          type="button"
+          class="icon-btn drawer-close-btn"
+          id="drawerCloseBtn"
+          aria-label="Close sidebar"
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="drawer-actions">
+        <button type="button" class="primary-btn full-width" id="drawerNewChatBtn">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+          <span>New chat</span>
+        </button>
+
+        <label class="search-field" for="sidebarSearchInput">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="M20 20l-3.5-3.5"/>
+          </svg>
+          <input
+            type="search"
+            id="sidebarSearchInput"
+            placeholder="Search chats..."
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Search conversation history"
+          >
+          <button type="button" class="clear-input-btn" id="sidebarSearchClear" aria-label="Clear search" hidden>&times;</button>
+        </label>
+      </div>
+
+      <div class="drawer-section-label" id="drawerThreadCount">Recent conversations</div>
+
+      <div class="drawer-list" id="drawerThreadList" role="list"></div>
+
+      <div class="drawer-footer">
+        <button type="button" class="drawer-footer-btn" id="drawerProvidersBtn">
+          <span class="drawer-footer-meta">
+            <span class="drawer-footer-title" id="drawerProviderName">No provider set</span>
+            <span class="drawer-footer-sub" id="drawerProviderSub">Tap to configure HTTPS endpoint</span>
+          </span>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 6l6 6-6 6"/>
+          </svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Viewport -->
+    <main class="main-stage" id="mainStage" role="main">
+      <!-- VIEW: CHAT -->
+      <section class="view-panel active" id="view-chat" data-view="chat" aria-label="Chat">
+        <div class="chat-scroll" id="chatScroll">
+          <!-- Welcome Stage (when no active thread) -->
+          <div class="chat-welcome" id="chatWelcome">
+            <div class="welcome-mark" aria-hidden="true">
+              <svg viewBox="0 0 40 40" width="38" height="38" fill="none">
+                <path d="M9 6h15l7 7v21H9V6Z" stroke="#F6F3ED" stroke-width="1.7" stroke-linejoin="round"/>
+                <path d="M24 6v7h7" stroke="#F6F3ED" stroke-width="1.7" stroke-linejoin="round"/>
+                <path d="M14 20h12M14 25h8" stroke="#d77959" stroke-width="1.7" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <h2 class="welcome-heading" id="welcomeHeading">What’s on your mind?</h2>
+
+            <div class="setup-callout" id="chatSetupCallout" hidden>
+              <button type="button" class="secondary-btn" id="chatOpenProvidersBtn">Connect a provider</button>
+            </div>
+
+            <div class="starter-grid" id="chatStarterGrid" role="list" hidden>
+              <button type="button" class="starter-card" data-prompt="What is the current local weather and forecast for today?">
+                <span class="starter-kicker">Local weather</span>
+                <span class="starter-title">Check current conditions &amp; today&#39;s forecast</span>
+              </button>
+              <button type="button" class="starter-card" data-prompt="Help me tighten a short email so it is direct, clear, and polite. Ask me for the draft.">
+                <span class="starter-kicker">Writing</span>
+                <span class="starter-title">Tighten an email or note for clarity</span>
+              </button>
+              <button type="button" class="starter-card" data-prompt="Explain a complex technical concept simply, then give one concrete example. Ask me the topic.">
+                <span class="starter-kicker">Explain</span>
+                <span class="starter-title">Break down a complex topic cleanly</span>
+              </button>
+              <button type="button" class="starter-card" data-prompt="Help me plan my top three priorities for today and cut anything nonessential.">
+                <span class="starter-kicker">Focus</span>
+                <span class="starter-title">Sort out today&#39;s top three priorities</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Active Transcript -->
+          <div class="transcript" id="chatTranscript" role="log" aria-live="polite" aria-label="Conversation messages" hidden></div>
+        </div>
+
+        <!-- Chat Composer -->
+        <div class="composer-dock">
+          <form class="composer-form" id="chatComposerForm" novalidate>
+            <div class="composer-top-row">
+              <textarea
+                id="chatInput"
+                rows="1"
+                placeholder="Message Permuse…"
+                aria-label="Message input"
+              ></textarea>
+            </div>
+            <div class="composer-bottom-row">
+              <div class="composer-tools">
+                <button
+                  type="button"
+                  class="chip-btn"
+                  id="weatherQuickBtn"
+                  aria-label="Ask about local weather"
+                >
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4"/>
+                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+                  </svg>
+                  <span>Weather</span>
+                </button>
+                <span class="composer-hint" id="composerModelHint"></span>
+              </div>
+
+              <div class="composer-actions">
+                <button
+                  type="button"
+                  class="stop-btn"
+                  id="chatStopBtn"
+                  aria-label="Stop generating"
+                  hidden
+                >
+                  <span class="stop-square" aria-hidden="true"></span>
+                  <span>Stop</span>
+                </button>
+                <button
+                  type="submit"
+                  class="send-btn"
+                  id="chatSendBtn"
+                  aria-label="Send message"
+                >
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 19V5M6 11l6-6 6 6"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- VIEW: IMAGES -->
+      <section class="view-panel" id="view-images" data-view="images" aria-label="Images" hidden>
+        <div class="page-scroll">
+          <div class="page-intro">
+            <h2 class="page-heading">Image Studio</h2>
+            <p class="page-sub">Generate prints directly through your saved provider. Results stay local on this device.</p>
+          </div>
+
+          <form class="surface-card image-form" id="imageForm" novalidate>
+            <div class="field-group">
+              <label class="field-label" for="imagePromptInput">Prompt</label>
+              <textarea
+                id="imagePromptInput"
+                rows="3"
+                placeholder="Describe the scene, lighting, composition, and medium..."
+                required
+              ></textarea>
+            </div>
+
+            <div class="field-group">
+              <div class="field-label-row">
+                <label class="field-label" for="imageModelInput">Model override</label>
+                <button type="button" class="text-btn" id="imageFetchModelsBtn">Fetch models</button>
+              </div>
+              <input
+                type="text"
+                id="imageModelInput"
+                class="mono-input"
+                placeholder="Uses default provider image model"
+                autocomplete="off"
+                spellcheck="false"
+                list="providerModelsDatalist"
+              >
+              <p class="field-help" id="imageModelDefaultHint">Leave blank to use your saved default image model.</p>
+            </div>
+
+            <div class="form-actions-row">
+              <button type="submit" class="primary-btn" id="imageGenerateBtn">
+                <span>Generate print</span>
+              </button>
+              <button type="button" class="stop-btn" id="imageStopBtn" hidden>
+                <span class="stop-square" aria-hidden="true"></span>
+                <span>Stop</span>
+              </button>
+            </div>
+          </form>
+
+          <!-- Current Print Result -->
+          <div class="surface-card print-stage" id="currentPrintCard" hidden>
+            <div class="print-frame">
+              <img id="currentPrintImg" alt="Generated image print">
+            </div>
+            <div class="print-meta">
+              <p class="print-prompt" id="currentPrintPrompt"></p>
+              <div class="print-sub-row">
+                <span class="mono-tag" id="currentPrintModel"></span>
+                <span class="muted-meta" id="currentPrintTime"></span>
+              </div>
+              <div class="print-actions">
+                <a class="secondary-btn" id="currentPrintDownload" download="permuse-print.png">Save image</a>
+                <button type="button" class="ghost-btn" id="currentPrintReuseBtn">Reuse prompt</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Local Gallery -->
+          <div class="section-block">
+            <div class="section-header-row">
+              <h3 class="section-title" id="galleryTitle">Local prints</h3>
+              <button type="button" class="text-btn" id="clearGalleryBtn" hidden>Clear all</button>
+            </div>
+            <div class="empty-card" id="galleryEmptyCard">
+              <p class="empty-title">No prints saved yet</p>
+              <p class="empty-body">Enter a prompt above to generate an image through your configured provider. Generated prints will appear here for quick review.</p>
+            </div>
+            <div class="gallery-grid" id="imageGalleryGrid" hidden></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: EXPLORE -->
+      <section class="view-panel" id="view-explore" data-view="explore" aria-label="Explore" hidden>
+        <div class="page-scroll">
+          <div class="page-intro">
+            <h2 class="page-heading">Explore</h2>
+            <p class="page-sub">Direct workflows, local weather via chat, and live model discovery for your saved provider.</p>
+          </div>
+
+          <!-- Local Weather Feature Card -->
+          <div class="surface-card weather-feature-card">
+            <div class="weather-feature-top">
+              <div>
+                <span class="kicker-label">On-device weather</span>
+                <h3 class="card-heading">Local weather in chat</h3>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked="false"
+                class="toggle-switch"
+                id="exploreLocationToggle"
+                aria-label="Enable automatic local weather location"
+              >
+                <span class="toggle-thumb" aria-hidden="true"></span>
+              </button>
+            </div>
+            <p class="card-body" id="exploreWeatherDesc">When enabled, Permuse reads your approximate location on-device via Open-Meteo so weather questions in chat reflect your local conditions.</p>
+            <div class="form-actions-row">
+              <button type="button" class="primary-btn" id="exploreCheckWeatherBtn">Check local weather</button>
+              <button type="button" class="secondary-btn" id="exploreForecastBtn">Weekend outlook</button>
+            </div>
+          </div>
+
+          <!-- Live Provider Models Discovery -->
+          <div class="surface-card">
+            <div class="section-header-row">
+              <div>
+                <span class="kicker-label">Provider discovery</span>
+                <h3 class="card-heading">Available models</h3>
+              </div>
+              <button type="button" class="secondary-btn compact-btn" id="exploreFetchModelsBtn">Refresh</button>
+            </div>
+            <p class="card-body" id="exploreModelsStatus">Fetch models directly from your saved provider endpoint to switch quickly.</p>
+            <div class="model-chip-list" id="exploreModelsList"></div>
+          </div>
+
+          <!-- Curated Prompt Workflows -->
+          <div class="section-block">
+            <div class="section-header-row">
+              <h3 class="section-title">Ready-to-run prompts</h3>
+            </div>
+            <div class="explore-grid" id="explorePromptGrid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: LIBRARY -->
+      <section class="view-panel" id="view-library" data-view="library" aria-label="Library" hidden>
+        <div class="page-scroll">
+          <div class="page-intro">
+            <h2 class="page-heading">Library</h2>
+            <p class="page-sub">Search every saved conversation and local print stored on this device.</p>
+          </div>
+
+          <div class="library-controls">
+            <label class="search-field" for="librarySearchInput">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7"/>
+                <path d="M20 20l-3.5-3.5"/>
+              </svg>
+              <input
+                type="search"
+                id="librarySearchInput"
+                placeholder="Search threads, messages, or prints..."
+                autocomplete="off"
+                spellcheck="false"
+                aria-label="Search library"
+              >
+              <button type="button" class="clear-input-btn" id="librarySearchClear" aria-label="Clear library search" hidden>&times;</button>
+            </label>
+
+            <div class="filter-row" role="tablist" aria-label="Library filter">
+              <button type="button" class="filter-chip active" data-lib-filter="all" role="tab" aria-selected="true">All</button>
+              <button type="button" class="filter-chip" data-lib-filter="chats" role="tab" aria-selected="false">Chats</button>
+              <button type="button" class="filter-chip" data-lib-filter="prints" role="tab" aria-selected="false">Prints</button>
+            </div>
+          </div>
+
+          <div class="library-list" id="libraryList"></div>
+        </div>
+      </section>
+
+      <!-- VIEW: PROVIDERS -->
+      <section class="view-panel" id="view-providers" data-view="providers" aria-label="Providers" hidden>
+        <div class="page-scroll">
+          <div class="page-intro">
+            <h2 class="page-heading">Provider &amp; Device</h2>
+            <p class="page-sub">Connect any OpenAI-compatible HTTPS endpoint. API keys are encrypted natively in Android Keystore.</p>
+          </div>
+
+          <form class="surface-card provider-form" id="providerForm" novalidate>
+            <div class="field-group">
+              <label class="field-label" for="providerNameInput">Provider name</label>
+              <input
+                type="text"
+                id="providerNameInput"
+                placeholder="e.g. OpenAI, OpenRouter, Custom"
+                autocomplete="off"
+              >
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="providerBaseInput">HTTPS Base URL</label>
+              <input
+                type="url"
+                id="providerBaseInput"
+                class="mono-input"
+                placeholder="https://api.openai.com/v1"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                required
+              >
+              <p class="field-help" id="providerBaseHelp">Must start with https://. Requests go directly from this device.</p>
+            </div>
+
+            <div class="field-group">
+              <div class="field-label-row">
+                <label class="field-label" for="providerModelInput">Chat model</label>
+                <button type="button" class="text-btn" id="providerFetchModelsBtn">Fetch models</button>
+              </div>
+              <input
+                type="text"
+                id="providerModelInput"
+                class="mono-input"
+                placeholder="e.g. gpt-4.1-mini"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                list="providerModelsDatalist"
+              >
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="providerImageModelInput">Image model</label>
+              <input
+                type="text"
+                id="providerImageModelInput"
+                class="mono-input"
+                placeholder="e.g. gpt-image-1"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                list="providerModelsDatalist"
+              >
+            </div>
+
+            <div class="model-chip-list" id="providerModelsChips" hidden></div>
+
+            <div class="field-group">
+              <div class="field-label-row">
+                <label class="field-label" for="providerKeyInput">API Key</label>
+                <span class="key-badge" id="providerKeyBadge">Not saved</span>
+              </div>
+              <div class="secret-input-wrap">
+                <input
+                  type="password"
+                  id="providerKeyInput"
+                  class="mono-input"
+                  placeholder="Leave blank to keep saved key"
+                  autocomplete="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                >
+                <button type="button" class="ghost-icon-btn" id="toggleKeyVisibilityBtn" aria-label="Show API key" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                  </svg>
+                </button>
+              </div>
+              <p class="field-help" id="providerKeyHelp">Leave empty to preserve the currently stored key, or tap Clear key to remove it.</p>
+            </div>
+
+            <div class="form-actions-row">
+              <button type="submit" class="primary-btn" id="providerSaveBtn">Save provider</button>
+              <button type="button" class="danger-ghost-btn" id="providerClearKeyBtn" hidden>Clear saved key</button>
+            </div>
+          </form>
+
+          <!-- Weather & Location Permission Setting -->
+          <div class="surface-card setting-row-card">
+            <div class="setting-row">
+              <div class="setting-copy">
+                <h3 class="card-heading">Automatic local weather</h3>
+                <p class="card-body">Use device location with Open-Meteo when you ask about local weather in chat.</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked="false"
+                class="toggle-switch"
+                id="providerLocationToggle"
+                aria-label="Toggle automatic local weather"
+              >
+                <span class="toggle-thumb" aria-hidden="true"></span>
+              </button>
+            </div>
+          </div>
+
+          <datalist id="providerModelsDatalist"></datalist>
+        </div>
+      </section>
+    </main>
+
+    <!-- Translucent Floating Pill Navigation -->
+    <nav class="floating-nav-wrap" aria-label="Primary navigation">
+      <div class="floating-pill-nav" role="tablist">
+        <button type="button" class="nav-pill-btn active" data-nav="chat" role="tab" aria-selected="true" aria-current="page">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a8.5 8.5 0 0 1-12.5 7.5L4 20.5l1.2-4.2A8.5 8.5 0 1 1 21 12Z"/>
+          </svg>
+          <span>Chat</span>
+        </button>
+        <button type="button" class="nav-pill-btn" data-nav="images" role="tab" aria-selected="false">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/>
+            <circle cx="9" cy="9.5" r="1.5"/>
+            <path d="M20.5 16l-4.5-4.5-6.5 6.5"/>
+          </svg>
+          <span>Images</span>
+        </button>
+        <button type="button" class="nav-pill-btn" data-nav="explore" role="tab" aria-selected="false">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5"/>
+            <path d="M15.5 8.5l-2 5-5 2 2-5 5-2Z"/>
+          </svg>
+          <span>Explore</span>
+        </button>
+        <button type="button" class="nav-pill-btn" data-nav="library" role="tab" aria-selected="false">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 5.5h5v13H5zM10 5.5h5v13h-5zM15 6.5l4.2 11.8"/>
+          </svg>
+          <span>Library</span>
+        </button>
+        <button type="button" class="nav-pill-btn" data-nav="providers" role="tab" aria-selected="false">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 7h10M18 7h2M4 17h4M12 17h8"/>
+            <circle cx="16" cy="7" r="2"/>
+            <circle cx="10" cy="17" r="2"/>
+          </svg>
+          <span>Providers</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
