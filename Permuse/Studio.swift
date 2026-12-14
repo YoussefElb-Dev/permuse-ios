@@ -10,9 +10,12 @@ import LocalAuthentication
     @Published var assistantSheet: AssistantDestination?
     @Published var excludedTurnIDs = Set<UUID>()
     @Published var includeInstructions = true
+    @Published var autoLocationEnabled = true
+    @Published private(set) var resolvingLiveContext = false
     @Published var imagePromptSeed: String?
     @Published var assistantInput: String?
     lazy var skills = AssistantSkillsStore(folder:disk.folder.appendingPathComponent("AssistantSkills",isDirectory:true))
+    private let liveContext = LiveContextProvider()
     var pendingToolFromChat: AssistantDestination?
     func showAssistant(_ destination: AssistantDestination) {
         if destination == .images { tab = .images } else { assistantSheet = destination }
@@ -347,11 +350,31 @@ import LocalAuthentication
         library.threads[ti].sharedText = nil; library.threads[ti].messages.append(Entry(role:.user,text:question,imageID:attachID,upload:uploadRef)); uploadDraft=nil; uploadDrafts[draftKey]=nil; imageDraft = nil; imageDrafts[draftKey] = nil; responseStart = Date()
         library.threads[ti].messages.append(Entry(role:.assistant,text:"",state:.writing)); library.threads[ti].updated = Date()
         let token = UUID(); ticket = token; working = id; persist()
+        let wantsLiveLocation = autoLocationEnabled && LiveLocationIntent.needsLocation(question)
+        let wantsLiveWeather = wantsLiveLocation && LiveLocationIntent.needsWeather(question)
         response = Task { [weak self, client] in
             do {
-                let info = try await client.reply(base:base,key:key,model:model,context:context,stream:p.stream,effort:effort,requestUsage:p.requestUsage == true) { [weak self] text in await self?.accept(text,token:token) }
+                var requestContext = context
+                if wantsLiveLocation, let self {
+                    self.resolvingLiveContext = true
+                    let snapshot = await self.liveContext.resolve(includeWeather: wantsLiveWeather)
+                    self.resolvingLiveContext = false
+                    try Task.checkCancellation()
+                    if let snapshot {
+                        let systemNote = snapshot.systemContext
+                        if let first = requestContext.first, first.role == .system {
+                            requestContext[0] = Turn(role: .system, content: first.content + "\n\n" + systemNote)
+                        } else {
+                            requestContext.insert(Turn(role: .system, content: systemNote), at: 0)
+                        }
+                    }
+                }
+                let info = try await client.reply(base:base,key:key,model:model,context:requestContext,stream:p.stream,effort:effort,requestUsage:p.requestUsage == true) { [weak self] text in await self?.accept(text,token:token) }
                 guard !Task.isCancelled else { return }; self?.finish(token,.complete,nil,info)
-            } catch { guard !Task.isCancelled, let self else { return }; self.finish(token,.failed,self.safe(error)) }
+            } catch {
+                await MainActor.run { self?.resolvingLiveContext = false }
+                guard !Task.isCancelled, let self else { return }; self.finish(token,.failed,self.safe(error))
+            }
         }
     }
     private func accept(_ text: String, token: UUID) {
@@ -379,7 +402,7 @@ import LocalAuthentication
         library.threads[i].updated = Date(); ticket = nil; working = nil; response = nil; persist()
         if UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification:.announcement,argument: state == .complete ? "Reply complete" : (note ?? "Reply stopped")) }
     }
-    func stop() { guard let ticket else { return }; response?.cancel(); finish(ticket,.stopped,"Stopped by you.") }
+    func stop() { guard let ticket else { return }; resolvingLiveContext = false; response?.cancel(); finish(ticket,.stopped,"Stopped by you.") }
     private func safe(_ error: Error) -> String {
         if let e = error as? PortalError { return e.localizedDescription }; if let e = error as? KeychainVault.VaultError { return e.localizedDescription }
         if let e = error as? URLError { switch e.code { case .notConnectedToInternet: return "You’re offline. Reconnect and try again."; case .timedOut: return "The provider took too long to respond."; default: return "Could not reach the provider (\(e.code.rawValue)). Check its HTTPS address and your connection." } }

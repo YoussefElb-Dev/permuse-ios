@@ -27,13 +27,79 @@ struct TemporaryRoom: View {
     @StateObject var studio: Studio
     @Environment(\.dismiss) var dismiss
     @State private var route = false
-    var body: some View { NavigationStack { VStack {
-        Text("Closing this chat discards it on this phone. Your provider’s retention policy still applies.").font(.footnote).foregroundStyle(.secondary)
-        Button(studio.routeModel ?? "Select model") { route = true }.disabled(studio.thread != nil)
-        ScrollView { LazyVStack(alignment:.leading) { ForEach(studio.thread?.messages ?? []) { e in Text(e.role == .user ? "You" : "Assistant").font(.caption); Text(verbatim:e.text); if let note = e.note { Text(note).font(.caption) } } } }
-        TextField("Temporary message",text:$studio.draft,axis:.vertical).textFieldStyle(.roundedBorder)
-        if studio.working != nil { Button("Stop reply") { studio.stop() } } else { Button("Send") { studio.send() }.disabled(!studio.canSend) }
-    }.padding().navigationTitle("Temporary chat").toolbar { Button("Close and discard") { studio.stop(); dismiss() } }.sheet(isPresented:$route) { RouteSheet().environmentObject(studio) }.onDisappear { studio.stop() }.alert("Temporary chat",isPresented:Binding(get:{studio.notice != nil},set:{if !$0 { studio.notice = nil }})) {Button("OK") {}} message:{Text(studio.notice ?? "")} } }
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 12) {
+                Text("Closing this chat discards it on this phone. Your provider’s retention policy still applies.")
+                    .font(.footnote)
+                    .foregroundStyle(Ink.muted)
+                    .multilineTextAlignment(.center)
+                Button { route = true } label: {
+                    HStack(spacing: 6) {
+                        Text(studio.routeModel.map(ModelName.display) ?? "Select model")
+                        Image(systemName: "chevron.down").font(.caption2)
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Ink.paper)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 40)
+                    .floatingCapsule()
+                }
+                .buttonStyle(Press())
+                .disabled(studio.thread != nil)
+
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        ForEach(studio.thread?.messages ?? []) { e in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(e.role == .user ? "You" : "Assistant").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
+                                Text(verbatim: e.text).font(.body).foregroundStyle(Ink.paper).textSelection(.enabled)
+                                if let note = e.note { Text(note).font(.caption).foregroundStyle(Ink.accent) }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                }
+
+                HStack(alignment: .bottom, spacing: 8) {
+                    TextField("Temporary message…", text: $studio.draft, axis: .vertical)
+                        .lineLimit(1...5)
+                        .textFieldStyle(.plain)
+                        .padding(.vertical, 10)
+                        .padding(.leading, 12)
+                    if studio.working != nil {
+                        Button { studio.stop() } label: {
+                            Image(systemName: "stop.fill").font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Ink.canvas)
+                                .frame(width: 36, height: 36)
+                                .background(Ink.accent, in: Circle())
+                                .frame(width: 44, height: 44)
+                        }
+                    } else {
+                        Button { studio.send() } label: {
+                            Image(systemName: "arrow.up").font(.subheadline.weight(.semibold))
+                                .foregroundStyle(studio.canSend ? Ink.canvas : Ink.muted)
+                                .frame(width: 36, height: 36)
+                                .background(studio.canSend ? Ink.accent : Color.white.opacity(0.08), in: Circle())
+                                .frame(width: 44, height: 44)
+                        }
+                        .disabled(!studio.canSend)
+                    }
+                }
+                .padding(5)
+                .floating(28, prominent: true)
+            }
+            .padding()
+            .canvas()
+            .navigationTitle("Temporary chat")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Close") { studio.stop(); dismiss() } }
+            .sheet(isPresented: $route) { RouteSheet().environmentObject(studio) }
+            .onDisappear { studio.stop() }
+            .alert("Temporary chat", isPresented: Binding(get: { studio.notice != nil }, set: { if !$0 { studio.notice = nil } })) { Button("OK") {} } message: { Text(studio.notice ?? "") }
+        }
+    }
 }
 struct DeskList: View {
     @EnvironmentObject var studio: Studio; let close: () -> Void

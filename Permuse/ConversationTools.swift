@@ -54,6 +54,14 @@ struct ConversationTools: View {
             DeviceToolLinks(close: { dismiss() })
             if !studio.ephemeral {
                 Section("Assistant tools") {
+                    Toggle(isOn: $studio.autoLocationEnabled) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Live location & weather")
+                                Text("Automatically share location for weather and nearby questions").font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: { Image(systemName: "location.fill").foregroundStyle(Ink.accent) }
+                    }
                     ForEach([AssistantDestination.images, .skills, .plugins, .voice, .web, .canvas, .preview]) { destination in
                         Button { studio.pendingToolFromChat = destination; dismiss() } label: { Label(destination.title,systemImage:destination.icon) }
                             .accessibilityIdentifier("tool-" + destination.rawValue)

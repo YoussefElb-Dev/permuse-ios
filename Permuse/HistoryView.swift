@@ -66,8 +66,7 @@ struct HistoryView: View {
     }
 
     private func masthead(count: Int) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Conversation index", systemImage: "books.vertical").font(.subheadline.weight(.medium)).foregroundStyle(Ink.accent)
+        VStack(alignment: .leading, spacing: 6) {
             Text("Conversations").font(.system(.largeTitle, design: .serif)).foregroundStyle(Ink.paper).accessibilityAddTraits(.isHeader)
             if !studio.locked {
                 if query.isEmpty {

@@ -2,27 +2,30 @@ import SwiftUI
 import UIKit
 
 enum Ink {
-    private static func swatch(_ rgb: Int) -> Color {
-        Color(.sRGB, red:Double((rgb >> 16) & 255)/255, green:Double((rgb >> 8) & 255)/255, blue:Double(rgb & 255)/255, opacity:1)
-    }
-    static let canvas = swatch(0x171926)
-    static let surface = swatch(0x212436)
-    static let raised = swatch(0x30334A)
-    static let paper = swatch(0xF6F3ED)
-    static let muted = swatch(0xB8B8C9)
-    static let accent = swatch(0xCAC0F5)
-    static let line = muted.opacity(0.22)
+    static let canvas = Color(red: 0.082, green: 0.090, blue: 0.086)
+    static let surface = Color(red: 0.115, green: 0.125, blue: 0.119)
+    static let raised = Color(red: 0.169, green: 0.181, blue: 0.173)
+    static let line = Color.white.opacity(0.14)
+    static let paper = Color(red: 0.969, green: 0.965, blue: 0.945)
+    static let muted = Color(red: 0.700, green: 0.718, blue: 0.702)
+    static let accent = Color(red: 0.722, green: 0.808, blue: 0.722)
 }
 
-/// Reserve glass for controls that float above the reading surface.
-private struct FloatingSurface: ViewModifier {
+/// Translucent Apple Liquid Glass surface for floating pills, controls, menus, and sheets.
+private struct FloatingSurface<S: InsettableShape>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
-    var radius: CGFloat
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
+    let shape: S
+    var prominent: Bool = false
+
     @ViewBuilder func body(content: Content) -> some View {
         if opaque || contrast == .increased {
-            content.background(Ink.raised, in: shape).overlay { shape.strokeBorder(contrast == .increased ? Ink.muted : Ink.line, lineWidth: 1).allowsHitTesting(false) }
+            content
+                .background(Ink.raised, in: shape)
+                .overlay {
+                    shape.strokeBorder(contrast == .increased ? Ink.muted : Ink.line, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
         } else {
             #if compiler(>=6.2)
             if #available(iOS 26, *) {
@@ -33,83 +36,228 @@ private struct FloatingSurface: ViewModifier {
             #endif
         }
     }
+
     private func fallback(_ content: Content) -> some View {
-        content.background { shape.fill(.regularMaterial).overlay { shape.fill(Ink.surface.opacity(0.66)) } }
-            .overlay { shape.strokeBorder(Ink.line,lineWidth:0.8).allowsHitTesting(false) }
+        content
+            .background {
+                shape.fill(.ultraThinMaterial)
+                    .overlay {
+                        shape.fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(prominent ? 0.12 : 0.08),
+                                    Ink.surface.opacity(prominent ? 0.42 : 0.52)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                    }
+            }
+            .overlay {
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [.white.opacity(0.28), .white.opacity(0.06), .white.opacity(0.16)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.85
+                )
+                .allowsHitTesting(false)
+            }
+            .shadow(color: .black.opacity(0.26), radius: prominent ? 12 : 8, y: prominent ? 5 : 3)
     }
 }
-extension View {
-    func floating(_ radius: CGFloat = 30) -> some View { modifier(FloatingSurface(radius: radius)) }
-}
+
 struct InsetPanel: ViewModifier {
-    @Environment(\.colorSchemeContrast) var contrast
-    var fill: Color = Ink.surface; var radius: CGFloat = 18
-    func body(content: Content) -> some View { content.background(fill,in:RoundedRectangle(cornerRadius:radius,style:.continuous)).overlay { RoundedRectangle(cornerRadius:radius,style:.continuous).strokeBorder(contrast == .increased ? Ink.muted : Ink.line,lineWidth:contrast == .increased ? 1.5 : 0.7).allowsHitTesting(false) } }
-}
-extension View {
-    func panel(_ fill: Color = Ink.surface, radius: CGFloat = 18) -> some View { modifier(InsetPanel(fill:fill,radius:radius)) }
-    func canvas() -> some View { frame(maxWidth:.infinity,maxHeight:.infinity).background(Ink.canvas).foregroundStyle(Ink.paper) }
-    /// Style the scrolling surface only; keep native row semantics, picking and keyboard handling.
-    func folioForm() -> some View {
-        scrollContentBackground(.hidden).background(Ink.canvas).tint(Ink.accent)
-            .environment(\.defaultMinListRowHeight,46)
-            .toolbarBackground(Ink.canvas,for:.navigationBar)
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    var fill: Color = Ink.surface
+    var radius: CGFloat = 18
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
+
+    func body(content: Content) -> some View {
+        if opaque || contrast == .increased {
+            content
+                .background(fill, in: shape)
+                .overlay {
+                    shape.strokeBorder(contrast == .increased ? Ink.muted : Ink.line, lineWidth: contrast == .increased ? 1.5 : 0.8)
+                        .allowsHitTesting(false)
+                }
+        } else {
+            content
+                .background {
+                    shape.fill(.ultraThinMaterial)
+                        .overlay { shape.fill(fill.opacity(0.68)) }
+                }
+                .overlay {
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [.white.opacity(0.18), .white.opacity(0.05), .white.opacity(0.11)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.8
+                    )
+                    .allowsHitTesting(false)
+                }
+        }
     }
 }
+
+extension View {
+    func floating(_ radius: CGFloat = 30, prominent: Bool = false) -> some View {
+        modifier(FloatingSurface(shape: RoundedRectangle(cornerRadius: radius, style: .continuous), prominent: prominent))
+    }
+
+    func floatingCapsule(prominent: Bool = false) -> some View {
+        modifier(FloatingSurface(shape: Capsule(), prominent: prominent))
+    }
+
+    func floatingCircle(prominent: Bool = false) -> some View {
+        modifier(FloatingSurface(shape: Circle(), prominent: prominent))
+    }
+
+    func panel(_ fill: Color = Ink.surface, radius: CGFloat = 18) -> some View {
+        modifier(InsetPanel(fill: fill, radius: radius))
+    }
+
+    func canvas() -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Ink.canvas)
+            .foregroundStyle(Ink.paper)
+    }
+
+    /// Style scrolling lists and forms with the dark graphite canvas and translucent glass navigation chrome.
+    func folioForm() -> some View {
+        scrollContentBackground(.hidden)
+            .background(Ink.canvas)
+            .tint(Ink.accent)
+            .environment(\.defaultMinListRowHeight, 46)
+    }
+}
+
+/// Two-line minimal drawer menu glyph matching the iOS glass burger style.
+struct BurgerGlyph: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Capsule().fill(Ink.paper).frame(width: 17, height: 1.8)
+            Capsule().fill(Ink.paper).frame(width: 11, height: 1.8)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 struct Press: ButtonStyle {
     @AppMotion private var motion
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.contentShape(Rectangle()).opacity(enabled ? (configuration.isPressed ? 0.78 : 1) : 0.55)
+        configuration.label
+            .contentShape(Rectangle())
+            .opacity(enabled ? (configuration.isPressed ? 0.74 : 1) : 0.5)
             .scaleEffect(configuration.isPressed ? motion.policy.pressScale : 1)
-            .animation(motion.reduced ? nil : .easeOut(duration:configuration.isPressed ? 0.085 : 0.16),value:configuration.isPressed)
+            .animation(motion.reduced ? nil : .easeOut(duration: configuration.isPressed ? 0.085 : 0.16), value: configuration.isPressed)
     }
 }
+
 struct Kicker: View {
     let title: String
-    init(_ title:String) { self.title = title }
+    init(_ title: String) { self.title = title }
     var body: some View { Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Ink.muted) }
 }
+
 struct Seal: View {
     var size: CGFloat = 56
-    var body: some View { Image("Seal").renderingMode(.template).resizable().scaledToFit().foregroundStyle(Ink.accent).frame(width:size,height:size).accessibilityHidden(true) }
+    var tint: Color? = nil
+    var body: some View {
+        if let tint {
+            Image("Seal").renderingMode(.template).resizable().scaledToFit()
+                .foregroundStyle(tint).frame(width: size, height: size).accessibilityHidden(true)
+        } else {
+            Image("Seal").resizable().scaledToFit()
+                .frame(width: size, height: size).accessibilityHidden(true)
+        }
+    }
 }
+
 struct ActionLabel: View {
     let title: String; var icon: String = "arrow.right"; var filled = false
     var body: some View {
-        HStack { Text(title).font(.headline).multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true); Spacer(minLength:8); Image(systemName:icon).font(.body.weight(.semibold)).accessibilityHidden(true) }
-            .padding(.horizontal,16).padding(.vertical,8).frame(minHeight:48)
-            .foregroundStyle(filled ? Ink.canvas : Ink.paper).background(filled ? Ink.accent : Ink.raised,in:RoundedRectangle(cornerRadius:14,style:.continuous))
+        HStack {
+            Text(title).font(.headline).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Image(systemName: icon).font(.body.weight(.semibold)).accessibilityHidden(true)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 48)
+        .foregroundStyle(filled ? Ink.canvas : Ink.paper)
+        .background(filled ? Ink.accent : Ink.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
+
 struct Intro: View {
     let index: String; let title: String; let detail: String
     var body: some View {
-        VStack(alignment:.leading,spacing:9) { Text(title).font(.system(.largeTitle,design:.serif)).accessibilityAddTraits(.isHeader); Text(detail).font(.subheadline).foregroundStyle(Ink.muted).fixedSize(horizontal:false,vertical:true) }.frame(maxWidth:.infinity,alignment:.leading)
+        VStack(alignment: .leading, spacing: 9) {
+            Text(title).font(.system(.largeTitle, design: .serif)).accessibilityAddTraits(.isHeader)
+            Text(detail).font(.subheadline).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
 struct Waiting: View {
     @AppMotion private var motion
     @Environment(\.scenePhase) private var phase
+    @State private var glow = false
     var body: some View {
-        HStack(spacing:9) {
-            Group {
-                if motion.reduced || phase != .active { Image(systemName:"ellipsis").foregroundStyle(Ink.accent) }
-                else { ProgressView().controlSize(.small).tint(Ink.accent) }
-            }.frame(width:20,height:20).accessibilityHidden(true)
+        HStack(spacing: 9) {
+            if motion.reduced || phase != .active {
+                Circle().fill(Ink.accent).frame(width: 8, height: 8).accessibilityHidden(true)
+            } else {
+                Circle().fill(Ink.accent).frame(width: 8, height: 8)
+                    .opacity(glow ? 0.45 : 1)
+                    .scaleEffect(glow ? 0.85 : 1.12)
+                    .onAppear {
+                        withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) { glow = true }
+                    }
+                    .accessibilityHidden(true)
+            }
             Text("Waiting for reply…").font(.subheadline).foregroundStyle(Ink.muted)
-        }.accessibilityElement(children:.combine).accessibilityLabel("Waiting for reply")
+        }.accessibilityElement(children: .combine).accessibilityLabel("Waiting for reply")
     }
 }
+
 struct CopyControl: View {
     var text: String; var label = "Copy"; @State private var copied = false; @State private var sequence = 0; @AppMotion private var motion
     var body: some View {
-        Button { UIPasteboard.general.setItems([["public.utf8-plain-text":text]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(300)]); withAnimation(motion.feedback) { copied = true; sequence += 1 } } label: {
-            Label(copied ? "Copied" : label,systemImage:copied ? "checkmark" : "doc.on.doc").font(.caption.weight(.medium)).foregroundStyle(copied ? Ink.accent : Ink.muted).frame(minHeight:44).contentTransition(motion.glyph)
-        }.buttonStyle(Press()).sensoryFeedback(.success,trigger:sequence).task(id:sequence) { if copied { try? await Task.sleep(for:.seconds(2)); if !Task.isCancelled { copied = false } } }
+        Button {
+            UIPasteboard.general.setItems([["public.utf8-plain-text": text]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+            withAnimation(motion.feedback) { copied = true; sequence += 1 }
+        } label: {
+            Label(copied ? "Copied" : label, systemImage: copied ? "checkmark" : "doc.on.doc")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(copied ? Ink.accent : Ink.muted)
+                .frame(minHeight: 44)
+                .contentTransition(motion.glyph)
+        }
+        .buttonStyle(Press())
+        .sensoryFeedback(.success, trigger: sequence)
+        .task(id: sequence) {
+            if copied {
+                try? await Task.sleep(for: .seconds(2))
+                if !Task.isCancelled { copied = false }
+            }
+        }
     }
 }
+
 struct NoteBox: View {
     let icon: String; let text: String
-    var body: some View { HStack(alignment:.firstTextBaseline,spacing:10) { Image(systemName:icon).foregroundStyle(Ink.accent).accessibilityHidden(true); Text(text).font(.footnote).foregroundStyle(Ink.muted).fixedSize(horizontal:false,vertical:true); Spacer(minLength:0) }.padding(.vertical,8) }
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: icon).foregroundStyle(Ink.accent).accessibilityHidden(true)
+            Text(text).font(.footnote).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }.padding(.vertical, 8)
+    }
 }

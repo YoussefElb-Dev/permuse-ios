@@ -22,11 +22,13 @@ struct AssistantToolEntry: View {
             if !type.isAccessibilitySize {
                 Image(systemName: icon).font(.body.weight(.medium)).foregroundStyle(Ink.accent)
                     .contentTransition(motion.glyph).animation(motion.feedback, value: icon)
-                    .frame(width: mark, height: mark).background(Ink.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+                    .frame(width: mark, height: mark)
+                    .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Ink.line, lineWidth: 0.6) }
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: title).font(.system(.headline, design: .serif)).foregroundStyle(Ink.paper)
+                Text(verbatim: title).font(.headline).foregroundStyle(Ink.paper)
                 Text(verbatim: detail).font(.subheadline).foregroundStyle(Ink.muted)
                 if let command { Text(verbatim: command).font(.caption.monospaced()).foregroundStyle(Ink.accent) }
             }.fixedSize(horizontal: false, vertical: true)
@@ -54,7 +56,7 @@ struct AssistantExploreView: View {
             List {
                 if query.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Tool directory").font(.system(.largeTitle, design: .serif)).foregroundStyle(Ink.paper).accessibilityAddTraits(.isHeader)
+                        Text("Explore").font(.system(.largeTitle, design: .serif)).foregroundStyle(Ink.paper).accessibilityAddTraits(.isHeader)
                         Text("Pick a tool here, or type its /command in chat.").font(.subheadline).foregroundStyle(Ink.muted)
                     }.padding(.vertical, 4).listRowBackground(Color.clear).listRowSeparator(.hidden)
                     Section("Create & research") { rows([.canvas, .images, .web, .voice]) }
@@ -118,7 +120,7 @@ private struct AssistantCapabilitiesView: View {
                 Text("Photos require a model with vision. A model appearing in the catalog does not guarantee that it supports every action.").font(.footnote)
             }
             Section("On this iPhone") {
-                Text("Manage skills and memory, run the calculator and converters, edit your canvas, or search imported documents without a provider.")
+                Text("Live location and weather can be included automatically when you ask local questions. Manage skills and memory, run the calculator and converters, edit your canvas, or search imported documents without a provider.")
                 NavigationLink("Device permissions") { DeviceAccessView() }
             }
             Section("Uses a connection") {

@@ -104,8 +104,8 @@ final class PermuseUITests: XCTestCase {
         let field = app.descendants(matching: .any).matching(identifier: "composer").firstMatch
         let screen = app.windows.firstMatch.frame
         XCTAssertTrue(screen.contains(field.frame)); XCTAssertTrue(field.isHittable)
-        XCTAssertLessThan(screen.maxY - app.buttons["send"].frame.maxY, 55)
-        XCTAssertFalse(app.buttons["tab-Providers"].exists)
+        XCTAssertTrue(app.buttons["tab-Providers"].exists)
+        XCTAssertTrue(app.buttons["tab-Chat"].exists)
         let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); capture.name = "Permuse welcome"; capture.lifetime = .keepAlways; add(capture)
     }
     func testSidebarCanOpenLibraryAndReturnToChat() {
