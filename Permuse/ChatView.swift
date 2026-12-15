@@ -16,7 +16,10 @@ struct ChatView: View {
     @State private var routeSheet = false
     @State private var sentReply: UUID?
     @State private var stops = 0
+    @AppStorage("chat.readingSize") private var readingSizeRaw = ChatReadingSize.standard.rawValue
     @StateObject private var reader = ReplyReader()
+
+    private var readingSize: ChatReadingSize { ChatReadingSize(rawValue: readingSizeRaw) ?? .standard }
 
     init(drawerObscuresChat: Bool = false, showDrawer: @escaping () -> Void) {
         self.drawerObscuresChat = drawerObscuresChat
@@ -28,7 +31,9 @@ struct ChatView: View {
             header
             if let thread = studio.thread {
                 ChatTranscript(thread: thread, searchTarget: $jumpTo, sentReply: sentReply,
-                               read: { reader.read($0) }, branch: { branching = $0 }).id(thread.id)
+                               read: { reader.read($0) }, branch: { branching = $0 })
+                    .environment(\.chatReadingSize, readingSize)
+                    .id(thread.id)
             } else { welcome }
             composer
         }
@@ -353,6 +358,7 @@ private struct ChatTranscript: View {
     let read: (Entry) -> Void
     let branch: (Entry) -> Void
     @EnvironmentObject private var studio: Studio
+    @Environment(\.chatReadingSize) private var environmentReadingSize
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @AppMotion private var motion
     @State private var following = true
@@ -435,9 +441,10 @@ private struct ChatTranscript: View {
     }
 
     private func row(_ entry: Entry) -> some View {
-        MessageRow(entry: entry, model: ModelName.display(entry.model ?? thread.route.model)).equatable()
+        MessageRow(entry: entry, model: ModelName.display(entry.model ?? thread.route.model), readingSize: environmentReadingSize).equatable()
             .background(highlighted == entry.id ? Ink.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 12))
             .contextMenu {
+                Button("Quote in reply", systemImage: "quote.bubble") { studio.quote(entry) }
                 if entry.role == .assistant && entry.state != .writing && !entry.text.isEmpty { Button("Read aloud") { read(entry) } }
                 if entry.role == .user { Button("Edit and resend") { studio.editPrompt(entry) } }
                 Button("Bookmark message") { studio.bookmark(entry, text: entry.text) }
@@ -499,15 +506,16 @@ private struct ChatBottomKey: PreferenceKey {
 struct MessageRow: View, Equatable {
     let entry: Entry
     let model: String
+    let readingSize: ChatReadingSize
     @Environment(\.dynamicTypeSize) private var type
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.entry == rhs.entry && lhs.model == rhs.model }
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.entry == rhs.entry && lhs.model == rhs.model && lhs.readingSize == rhs.readingSize }
 
     var body: some View {
         if entry.role == .user {
             VStack(alignment: .leading, spacing: 6) {
                 if let file = entry.upload { Label(file.name, systemImage: "doc").font(.caption).foregroundStyle(Ink.muted) }
                 if entry.imageID != nil { Label("Attached image", systemImage: "photo").font(.caption).foregroundStyle(Ink.accent) }
-                Text(verbatim: entry.text).font(.body).lineSpacing(3).textSelection(.enabled)
+                Text(verbatim: entry.text).font(readingSize.bodyFont).lineSpacing(readingSize.lineSpacing).textSelection(.enabled)
             }
             .padding(.horizontal, 15).padding(.vertical, 12)
             .panel(Ink.raised, radius: 19)
@@ -520,8 +528,8 @@ struct MessageRow: View, Equatable {
                 }.accessibilityElement(children: .combine).accessibilityLabel("Assistant, \(model)")
                 if entry.state == .writing {
                     if entry.text.isEmpty { Waiting() }
-                    else { Text(verbatim: entry.text).font(.body).lineSpacing(4).textSelection(.enabled) }
-                } else if !entry.text.isEmpty { AnswerView(text: entry.text, entry: entry) }
+                    else { Text(verbatim: entry.text).font(readingSize.bodyFont).lineSpacing(readingSize.lineSpacing).textSelection(.enabled) }
+                } else if !entry.text.isEmpty { AnswerView(text: entry.text, entry: entry, readingSize: readingSize) }
                 if let note = entry.note {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Image(systemName: entry.state == .stopped ? "stop.circle" : "exclamationmark.circle").accessibilityHidden(true)

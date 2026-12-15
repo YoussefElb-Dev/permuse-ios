@@ -4,12 +4,14 @@ import SwiftUI
 struct AnswerView: View {
     let text: String
     var entry: Entry?
+    var readingSize: ChatReadingSize = .standard
     @EnvironmentObject private var studio: Studio
     @State private var opened: Citation?
 
-    init(text: String, entry: Entry? = nil) {
+    init(text: String, entry: Entry? = nil, readingSize: ChatReadingSize = .standard) {
         self.text = text
         self.entry = entry
+        self.readingSize = readingSize
     }
 
     private struct Citation: Identifiable {
@@ -35,7 +37,7 @@ struct AnswerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            AnswerContent(text: text, entryID: entry?.id) { code in
+            AnswerContent(text: text, entryID: entry?.id, readingSize: readingSize) { code in
                 if let entry { studio.bookmark(entry, text: code) }
             }.equatable()
             let hits = citations
@@ -65,8 +67,9 @@ struct AnswerView: View {
 private struct AnswerContent: View, Equatable {
     let text: String
     let entryID: UUID?
+    let readingSize: ChatReadingSize
     let bookmark: (String) -> Void
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.text == rhs.text && lhs.entryID == rhs.entryID }
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.text == rhs.text && lhs.entryID == rhs.entryID && lhs.readingSize == rhs.readingSize }
 
     private enum Block {
         case prose(String), heading(String, Int), code(String, String)
@@ -116,7 +119,7 @@ private struct AnswerContent: View, Equatable {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .prose(let paragraph):
-                    Text(inline(paragraph)).font(.body).lineSpacing(4).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    Text(inline(paragraph)).font(readingSize.bodyFont).lineSpacing(readingSize.lineSpacing).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 case .heading(let title, let level):
                     Text(inline(title)).font(.system(level < 3 ? .title3 : .headline, design: .serif, weight: .semibold))
                         .textSelection(.enabled).accessibilityAddTraits(.isHeader).fixedSize(horizontal: false, vertical: true)

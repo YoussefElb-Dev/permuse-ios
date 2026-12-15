@@ -48,10 +48,19 @@ struct ConversationTools: View {
     @State private var importing = false
     @State private var failure: String?
     @State private var saved = false
+    @AppStorage("chat.readingSize") private var readingSizeRaw = ChatReadingSize.standard.rawValue
 
     var body: some View {
         NavigationStack { List {
             DeviceToolLinks(close: { dismiss() })
+            Section("Reading") {
+                Picker("Chat reading size", selection: $readingSizeRaw) {
+                    ForEach(ChatReadingSize.allCases) { size in Text(size.title).tag(size.rawValue) }
+                }
+                .accessibilityIdentifier("chat-reading-size")
+                Text("Change message text size without changing the rest of your iPhone.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if !studio.ephemeral {
                 Section("Assistant tools") {
                     Toggle(isOn: $studio.autoLocationEnabled) {

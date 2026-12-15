@@ -16,6 +16,10 @@ Version 1.7 also includes an [Android edition](android/README.md). The private r
 - Streaming OpenAI-compatible `/chat/completions`, cancellation, bounded responses, partial reply recovery, and no automatic retry.
 - Conversation routes pinned to the provider UUID and model selected when the thread begins.
 
+## New in 1.8
+
+The workspace extends its graphite background under the system bars, and the chat composer clears the keyboard. Chat tools includes Standard, Large and Extra large reading sizes. Long-press a sent message and choose **Quote in reply** to add an editable excerpt to your draft. These controls are also available in the Android edition.
+
 ## New in 1.7
 
 Chat, the side menu and Images use the graphite glass theme. On iOS 26 the floating tab bar is Apple’s native Liquid Glass control. Earlier iOS versions use a material pill; accessibility text sizes use a section picker.

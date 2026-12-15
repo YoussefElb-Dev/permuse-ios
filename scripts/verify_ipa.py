@@ -20,7 +20,7 @@ def inspect(path):
         plist = plistlib.loads(archive.read(prefix + 'Info.plist'))
         assert plist['CFBundlePackageType'] == 'APPL' and plist['CFBundleIdentifier'] == 'app.permuse.iphone'
         assert plist['CFBundleSupportedPlatforms'] == ['iPhoneOS'] and plist['MinimumOSVersion'] == '17.0'
-        expected = {'UIDeviceFamily': [1], 'CFBundleShortVersionString': '1.7.0', 'CFBundleVersion': '8'}
+        expected = {'UIDeviceFamily': [1], 'CFBundleShortVersionString': '1.8.0', 'CFBundleVersion': '9'}
         for key, value in expected.items():
             assert plist.get(key) == value, f'{key}: expected {value!r}, got {plist.get(key)!r}'
         assert int(plist['DTSDKName'].removeprefix('iphoneos').split('.')[0]) >= 26, 'release requires the Liquid Glass SDK'

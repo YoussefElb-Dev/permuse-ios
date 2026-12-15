@@ -95,6 +95,28 @@ final class PermuseUITests: XCTestCase {
         XCTAssertFalse(app.buttons["stop"].exists)
     }
 
+    func testChatReadingSizePersistsAndQuotingKeepsReplyEditable() {
+        let app = app(["-MotionFixture"])
+        XCTAssertTrue(app.buttons["sidebar"].waitForExistence(timeout: 5))
+        app.buttons["chat-tools"].tap()
+        let size = app.buttons["chat-reading-size"]
+        XCTAssertTrue(size.waitForExistence(timeout: 5))
+        size.tap(); app.buttons["Extra large"].tap(); app.buttons["Done"].tap()
+        let input = app.descendants(matching: .any).matching(identifier: "composer").firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 5)); input.tap(); input.typeText("A first thought")
+        app.buttons["send"].tap()
+        XCTAssertTrue(app.buttons["Copy reply"].waitForExistence(timeout: 10))
+        let thought = app.staticTexts["A first thought"]
+        XCTAssertTrue(thought.waitForExistence(timeout: 10)); thought.press(forDuration: 1)
+        let quote = app.buttons["Quote in reply"]
+        XCTAssertTrue(quote.waitForExistence(timeout: 5)); quote.tap()
+        XCTAssertTrue((input.value as? String)?.contains("> A first thought") == true)
+        XCTAssertTrue(app.buttons["send"].exists); XCTAssertFalse(app.buttons["stop"].exists)
+        app.buttons["chat-tools"].tap(); size.tap()
+        XCTAssertTrue(app.buttons["Extra large"].exists)
+        app.buttons["Standard"].tap(); app.buttons["Done"].tap()
+    }
+
     func testManualLocationReviewAddsTextWithoutSendingOrAskingForGPS() {
         let app = app()
         app.buttons["chat-tools"].tap()

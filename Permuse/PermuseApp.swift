@@ -77,9 +77,11 @@ private struct NativeSections: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UITabBarController {
         let controller = UITabBarController()
         controller.delegate = context.coordinator
+        controller.view.backgroundColor = UIColor(Ink.canvas)
         controller.tabBar.tintColor = UIColor(Ink.paper)
         controller.viewControllers = Studio.Tab.destinations.map { tab in
             let host = UIHostingController(rootView: root(tab))
+            host.view.backgroundColor = UIColor(Ink.canvas)
             host.tabBarItem = UITabBarItem(title: tab.title, image: UIImage(systemName: tab.glyph), tag: 0)
             host.tabBarItem.accessibilityIdentifier = "tab-" + tab.title
             return host
@@ -123,15 +125,7 @@ private struct Workspace: View {
 
             let workspace = ZStack(alignment: direction == .rightToLeft ? .trailing : .leading) {
                 sections
-                .background(Ink.canvas)
-                .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
-                .overlay {
-                    if drawerProgress > 0.01 {
-                        RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.14 * Double(drawerProgress)), lineWidth: 1)
-                            .allowsHitTesting(false)
-                    }
-                }
+                .modifier(CardSurface(radius: cardRadius, progress: drawerProgress))
                 .shadow(color: .black.opacity(0.45 * Double(drawerProgress)), radius: 22, x: -leadingSign * 6, y: 0)
                 .offset(x: contentShift)
                 .environment(\.layoutDirection, direction)
@@ -177,7 +171,8 @@ private struct Workspace: View {
                 .allowsHitTesting(drawer == .open)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
+            // The background catches drawer pans without restricting the native pill's hit region.
+            .background { (drawer == .closed ? Ink.canvas : Ink.drawer).ignoresSafeArea(.container) }
             .environment(\.layoutDirection, .leftToRight)
             .coordinateSpace(name: "workspace")
 
@@ -194,7 +189,6 @@ private struct Workspace: View {
                     .onChange(of: touching) { _, down in if !down { cancelDrag() } }
             }
         }
-        .background { (drawer == .closed ? Ink.canvas : Ink.drawer).ignoresSafeArea() }
         .sensoryFeedback(.selection, trigger: studio.tab)
     }
 
@@ -246,12 +240,30 @@ private struct Workspace: View {
         if case .dragging(let origin) = drawer { setDrawer(origin) }
     }
 
+    private struct CardSurface: ViewModifier {
+        let radius: CGFloat
+        let progress: CGFloat
+
+        func body(content: Content) -> some View {
+            let card = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            content
+                .mask { card.ignoresSafeArea(.container, edges: .vertical) }
+                .background { card.fill(Ink.canvas).ignoresSafeArea(.container, edges: .vertical) }
+                .overlay {
+                    if progress > 0.01 {
+                        card.strokeBorder(Color.white.opacity(0.14 * Double(progress)), lineWidth: 1)
+                            .ignoresSafeArea(.container, edges: .vertical)
+                            .allowsHitTesting(false)
+                    }
+                }
+        }
+    }
+
     @ViewBuilder private var sections: some View {
         if #available(iOS 26, *), !type.isAccessibilitySize {
             NativeSections(selection: $studio.tab, content: { tab in
                 AnyView(page(for: tab).environmentObject(studio))
             }, chatObscured: drawer != .closed)
-            .ignoresSafeArea(.container, edges: .vertical)
         } else {
             page(for: studio.tab).id(studio.tab).transition(motion.screen)
                 .safeAreaInset(edge: .bottom, spacing: 0) { dock }

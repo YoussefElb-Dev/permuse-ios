@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class FolioNavigationUITests: XCTestCase {
     private func launch(_ flags:[String] = []) -> XCUIApplication {
@@ -10,6 +11,44 @@ final class FolioNavigationUITests: XCTestCase {
     private func ready(_ control:XCUIElement,file:StaticString=#filePath,line:UInt=#line) {
         let hit=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in control.exists && control.isHittable },object:nil)
         XCTAssertEqual(XCTWaiter.wait(for:[hit],timeout:6),.completed,file:file,line:line)
+    }
+    func testWorkspaceCanvasReachesBothScreenEdges() throws {
+        let device = XCUIDevice.shared, previous = device.orientation
+        device.orientation = .portrait
+        defer { device.orientation = previous }
+        let app = launch(), sidebar = app.buttons["sidebar"]
+        ready(sidebar)
+
+        func checkSurface(_ name: String, xFraction: CGFloat) throws {
+            let shot = XCUIScreen.main.screenshot()
+            let attachment = XCTAttachment(screenshot: shot)
+            attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
+            let image = try XCTUnwrap(shot.image.cgImage)
+            let x = Int(CGFloat(image.width) * xFraction), margin = image.width / 64
+            func sample(_ y: Int) throws -> [UInt8] {
+                let pixel = try XCTUnwrap(image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)))
+                var rgba = [UInt8](repeating: 0, count: 4)
+                try rgba.withUnsafeMutableBytes { bytes in
+                    let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 1, height: 1,
+                        bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                    context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                }
+                return Array(rgba.prefix(3))
+            }
+            let canvas = try sample(image.height / 4)
+            XCTAssertGreaterThan(canvas.min() ?? 0, 8, "Missing graphite surface: \(name)")
+            for y in [margin, image.height - 1 - margin] {
+                let edge = try sample(y)
+                XCTAssertTrue(zip(edge, canvas).allSatisfy { abs(Int($0.0) - Int($0.1)) <= 1 },
+                              "\(name) at y=\(y): edge \(edge), interior \(canvas)")
+            }
+        }
+
+        try checkSurface("Chat edges", xFraction: 0.18)
+        sidebar.tap(); ready(app.buttons["Close sidebar"])
+        // Sample the exposed chat card, not the drawer: the 1.7 drawer was already uniform.
+        try checkSurface("Exposed chat card edges", xFraction: 0.90)
     }
     func testNavigationWalkthrough() {
         let app=launch(); let side=app.buttons["sidebar"]

@@ -3,6 +3,21 @@ import CoreLocation
 @testable import Permuse
 
 @MainActor final class StudioTests: XCTestCase {
+    func testQuotingKeepsTheDraftAndDoesNotSend() throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        let studio = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
+        studio.draft = "Keep my typed reply"
+        let message = Entry(role: .assistant, text: String(repeating: "A long passage. ", count: 80))
+        studio.quote(message)
+        XCTAssertTrue(studio.draft.hasPrefix("Keep my typed reply\n\nQuoted "))
+        XCTAssertTrue(studio.draft.contains("> A long passage."))
+        XCTAssertTrue(studio.draft.contains("…"))
+        XCTAssertLessThan(studio.draft.count, 500)
+        XCTAssertNil(studio.working)
+        XCTAssertTrue(studio.library.threads.isEmpty)
+    }
+
     func testFixtureProviderCanBeSavedAndManualFallbackIsKept() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Permuse-App-Test-\(UUID().uuidString)")
         let studio = Studio(disk:ShelfDisk(folder:folder),vault:MemoryVault(),client:FixtureService())

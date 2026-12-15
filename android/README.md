@@ -2,6 +2,8 @@
 
 The Android edition includes Chat, Images, Explore, Library, and Providers. Its interface ships in the APK. For chat and image generation, configure an OpenAI-compatible HTTPS provider. The app protects the provider key with Android Keystore.
 
+Version 1.8 extends the workspace beneath the system bars and clears the navigation pill while typing. Choose Standard, Large or Extra large in the drawer or Providers to adjust chat reading size. Use a message’s **Quote** button to add an editable excerpt to the draft.
+
 With a chat provider and model selected, ask **What’s the weather?**. Allow approximate location while using the app. Permuse obtains current conditions from Open-Meteo and gives them to the selected provider for that answer. You can disable automatic lookups in Explore or Providers.
 
 Install the release APK on Android 8.0 or later. This edition does not include iPhone-only integrations such as Shortcuts and the share extension.

@@ -2,6 +2,15 @@
   'use strict';
 
   const GALLERY_STORAGE_KEY = 'permuse_local_prints_v1';
+  const READING_SIZE_STORAGE_KEY = 'permuse_chat_reading_size_v1';
+  const READING_SIZES = ['standard', 'large', 'xlarge'];
+  const READING_SIZE_LABELS = {
+    standard: 'Standard',
+    large: 'Large',
+    xlarge: 'Extra large'
+  };
+  const MAX_QUOTE_CHARS = 240;
+  const MAX_QUOTE_LINES = 4;
   const MAX_STORED_PRINTS = 12;
   const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 
@@ -82,6 +91,9 @@
   const appState = {
     activeView: 'chat',
     drawerOpen: false,
+    readingSize: 'standard',
+    imeVisible: false,
+    nativeInsetsApplied: false,
     name: '',
     base: '',
     model: '',
@@ -128,7 +140,10 @@
     drawerProviderSub: document.getElementById('drawerProviderSub'),
 
     viewPanels: Array.from(document.querySelectorAll('.view-panel')),
+    floatingNavWrap: document.getElementById('floatingNavWrap'),
     navButtons: Array.from(document.querySelectorAll('.nav-pill-btn')),
+    readingSizeGroups: Array.from(document.querySelectorAll('[role="radiogroup"]')),
+    readingSizeButtons: Array.from(document.querySelectorAll('[data-reading-size]')),
 
     chatScroll: document.getElementById('chatScroll'),
     chatWelcome: document.getElementById('chatWelcome'),
@@ -242,7 +257,182 @@
 
   function autoResizeTextarea(el) {
     el.style.height = 'auto';
-    el.style.height = Math.min(el.scrollHeight, 150) + 'px';
+    el.style.height = Math.min(el.scrollHeight, 168) + 'px';
+  }
+
+  function loadReadingSize() {
+    try {
+      const saved = window.localStorage.getItem(READING_SIZE_STORAGE_KEY);
+      if (saved && READING_SIZES.includes(saved)) return saved;
+    } catch (_) {
+      /* ignore storage errors */
+    }
+    return 'standard';
+  }
+
+  function persistReadingSize(size) {
+    try {
+      window.localStorage.setItem(READING_SIZE_STORAGE_KEY, size);
+    } catch (_) {
+      /* ignore storage errors */
+    }
+  }
+
+  function applyReadingSize(size, options) {
+    const opts = options || {};
+    const normalized = READING_SIZES.includes(size) ? size : 'standard';
+    appState.readingSize = normalized;
+    if (normalized === 'standard') {
+      document.documentElement.removeAttribute('data-reading-size');
+    } else {
+      document.documentElement.setAttribute('data-reading-size', normalized);
+    }
+    dom.readingSizeButtons.forEach((btn) => {
+      const active = btn.dataset.readingSize === normalized;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+      btn.tabIndex = active ? 0 : -1;
+    });
+    if (opts.persist) {
+      persistReadingSize(normalized);
+    }
+    if (opts.announce) {
+      showToast('Chat reading size: ' + READING_SIZE_LABELS[normalized], false);
+    }
+    if (dom.chatInput) {
+      autoResizeTextarea(dom.chatInput);
+    }
+  }
+
+  function setImeVisibility(visible) {
+    const isOpen = Boolean(visible);
+    const changed = appState.imeVisible !== isOpen;
+    appState.imeVisible = isOpen;
+    document.body.classList.toggle('ime-open', isOpen);
+    if (dom.floatingNavWrap) {
+      dom.floatingNavWrap.setAttribute('aria-hidden', isOpen ? 'true' : 'false');
+      if ('inert' in dom.floatingNavWrap) {
+        dom.floatingNavWrap.inert = isOpen;
+      }
+    }
+    dom.navButtons.forEach((btn) => {
+      btn.tabIndex = isOpen ? -1 : 0;
+    });
+    if (isOpen && changed) {
+      const focused = document.activeElement;
+      if (focused === dom.chatInput) {
+        scrollChatToBottom();
+      } else if (focused && (focused.tagName === 'INPUT' || focused.tagName === 'TEXTAREA') && typeof focused.scrollIntoView === 'function') {
+        window.requestAnimationFrame(() => {
+          focused.scrollIntoView({ block: 'nearest' });
+        });
+      }
+    }
+  }
+
+  window.permuseInsets = function permuseInsets(topPx, rightPx, bottomPx, leftPx, imeBottomPx, imeOpen, density) {
+    appState.nativeInsetsApplied = true;
+    const dpr = (window.devicePixelRatio && window.devicePixelRatio > 0)
+      ? window.devicePixelRatio
+      : (Number(density) > 0 ? Number(density) : 1);
+    const toCssPx = (px) => (Math.max(0, Number(px) || 0) / dpr).toFixed(2) + 'px';
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--safe-top', toCssPx(topPx));
+    rootStyle.setProperty('--safe-right', toCssPx(rightPx));
+    rootStyle.setProperty('--safe-bottom', toCssPx(bottomPx));
+    rootStyle.setProperty('--safe-left', toCssPx(leftPx));
+    rootStyle.setProperty('--ime-bottom', toCssPx(imeBottomPx));
+    setImeVisibility(Boolean(imeOpen));
+  };
+
+  function setupVisualViewportFallback() {
+    if (!window.visualViewport) return;
+    const syncFromViewport = () => {
+      if (appState.nativeInsetsApplied) return;
+      const vv = window.visualViewport;
+      const diff = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      const imeOpen = diff > 100;
+      document.documentElement.style.setProperty('--ime-bottom', (imeOpen ? diff : 0).toFixed(2) + 'px');
+      setImeVisibility(imeOpen);
+    };
+    window.visualViewport.addEventListener('resize', syncFromViewport);
+    window.visualViewport.addEventListener('scroll', syncFromViewport);
+  }
+
+  function buildQuotedExcerpt(content, speakerLabel) {
+    const cleaned = String(content || '')
+      .replace(/\r\n?/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    if (!cleaned) return '';
+
+    let truncated = false;
+    let lines = cleaned.split('\n').map((line) => line.replace(/[ \t]+$/g, ''));
+    if (lines.length > MAX_QUOTE_LINES) {
+      lines = lines.slice(0, MAX_QUOTE_LINES);
+      truncated = true;
+    }
+
+    let excerpt = lines.join('\n').trim();
+    if (excerpt.length > MAX_QUOTE_CHARS) {
+      let cut = excerpt.slice(0, MAX_QUOTE_CHARS).trimEnd();
+      const lastSpace = cut.lastIndexOf(' ');
+      if (lastSpace > MAX_QUOTE_CHARS * 0.65) {
+        cut = cut.slice(0, lastSpace).trimEnd();
+      }
+      excerpt = cut;
+      truncated = true;
+    }
+    if (truncated && !excerpt.endsWith('…')) {
+      excerpt = excerpt.replace(/[.,;:!?\-–—\s]+$/, '') + '…';
+    }
+
+    const header = '> Quoted (' + speakerLabel + '):';
+    const body = excerpt
+      .split('\n')
+      .map((line) => (line.length > 0 ? '> ' + line : '>'))
+      .join('\n');
+    return header + '\n' + body;
+  }
+
+  function quoteMessageIntoReply(msg, btn) {
+    if (!msg || !msg.content || !msg.content.trim()) return;
+    const speakerLabel = msg.role === 'user' ? 'You' : (appState.name || 'Permuse');
+    const block = buildQuotedExcerpt(msg.content, speakerLabel);
+    if (!block) return;
+
+    const existing = dom.chatInput.value;
+    let nextValue;
+    if (existing.trim().length === 0) {
+      nextValue = block + '\n\n';
+    } else if (existing.endsWith('\n\n')) {
+      nextValue = existing + block + '\n\n';
+    } else if (existing.endsWith('\n')) {
+      nextValue = existing + '\n' + block + '\n\n';
+    } else {
+      nextValue = existing + '\n\n' + block + '\n\n';
+    }
+
+    dom.chatInput.value = nextValue;
+    autoResizeTextarea(dom.chatInput);
+    dom.chatSendBtn.disabled = appState.sending || !dom.chatInput.value.trim();
+    dom.chatInput.focus();
+    const endPos = dom.chatInput.value.length;
+    try {
+      dom.chatInput.setSelectionRange(endPos, endPos);
+    } catch (_) {
+      /* ignore selection errors */
+    }
+    dom.chatInput.scrollTop = dom.chatInput.scrollHeight;
+
+    if (btn) {
+      const prev = btn.textContent;
+      btn.textContent = 'Quoted';
+      window.setTimeout(() => {
+        btn.textContent = prev;
+      }, 1200);
+    }
+    showToast('Added quote to reply draft', false);
   }
 
   function loadStoredPrints() {
@@ -508,7 +698,7 @@
     dom.chatTranscript.textContent = '';
     const messages = thread ? thread.messages.slice() : [];
     if (appState.pendingUserMessage) {
-      messages.push({ role: 'user', content: appState.pendingUserMessage });
+      messages.push({ role: 'user', content: appState.pendingUserMessage, pending: true });
     }
 
     messages.forEach((msg) => {
@@ -527,17 +717,26 @@
       article.appendChild(roleEl);
       article.appendChild(bubble);
 
-      if (!isUser && msg.content) {
+      if (!msg.pending && msg.content && msg.content.trim()) {
         const actions = document.createElement('div');
         actions.className = 'message-actions';
+
+        const quoteBtn = document.createElement('button');
+        quoteBtn.type = 'button';
+        quoteBtn.className = 'msg-action-btn';
+        quoteBtn.textContent = 'Quote';
+        quoteBtn.setAttribute('aria-label', isUser ? 'Quote your message in reply' : 'Quote reply in draft');
+        quoteBtn.addEventListener('click', () => quoteMessageIntoReply(msg, quoteBtn));
+        actions.appendChild(quoteBtn);
 
         const copyBtn = document.createElement('button');
         copyBtn.type = 'button';
         copyBtn.className = 'msg-action-btn';
         copyBtn.textContent = 'Copy';
+        copyBtn.setAttribute('aria-label', isUser ? 'Copy your message' : 'Copy reply');
         copyBtn.addEventListener('click', () => copyText(msg.content, copyBtn));
-
         actions.appendChild(copyBtn);
+
         article.appendChild(actions);
       }
 
@@ -1148,6 +1347,37 @@
       btn.addEventListener('click', () => setActiveView(btn.dataset.nav));
     });
 
+    dom.readingSizeButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        applyReadingSize(btn.dataset.readingSize, { persist: true, announce: true });
+      });
+    });
+
+    dom.readingSizeGroups.forEach((group) => {
+      const groupBtns = Array.from(group.querySelectorAll('[data-reading-size]'));
+      if (groupBtns.length === 0) return;
+      group.addEventListener('keydown', (e) => {
+        const currentIdx = groupBtns.indexOf(document.activeElement);
+        if (currentIdx === -1) return;
+        let nextIdx = currentIdx;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+          nextIdx = (currentIdx + 1) % groupBtns.length;
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+          nextIdx = (currentIdx - 1 + groupBtns.length) % groupBtns.length;
+        } else if (e.key === 'Home') {
+          nextIdx = 0;
+        } else if (e.key === 'End') {
+          nextIdx = groupBtns.length - 1;
+        } else {
+          return;
+        }
+        e.preventDefault();
+        const target = groupBtns[nextIdx];
+        applyReadingSize(target.dataset.readingSize, { persist: true, announce: true });
+        target.focus();
+      });
+    });
+
     dom.sidebarSearchInput.addEventListener('input', () => {
       appState.sidebarQuery = dom.sidebarSearchInput.value;
       renderSidebar();
@@ -1251,6 +1481,8 @@
 
   /* Bootstrap */
   async function init() {
+    applyReadingSize(loadReadingSize());
+    setupVisualViewportFallback();
     appState.prints = loadStoredPrints();
     if (appState.prints.length > 0) {
       appState.currentPrintId = appState.prints[0].id;

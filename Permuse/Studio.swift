@@ -205,6 +205,26 @@ import LocalAuthentication
         rememberSharedText(); drafts[draftKey] = draft; imageDrafts[draftKey] = imageDraft; uploadDrafts[draftKey] = uploadDraft; library.lastThread = id; uploadDraft = uploadDrafts[draftKey]; imageDraft = imageDrafts[draftKey]; draft = drafts[draftKey] ?? thread?.sharedText ?? ""; tab = .chat; persist()
     }
     func newChat() { if !ephemeral { skills.discardDraftSkill() }; open(nil) }
+    func quote(_ entry: Entry) {
+        guard !locked, !entry.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let label = entry.role == .user ? "You" : ModelName.display(entry.model ?? thread?.route.model ?? "Assistant")
+        let normalized = entry.text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        var lines = normalized.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        var shortened = false
+        if lines.count > 5 { lines = Array(lines.prefix(5)); shortened = true }
+        var excerpt = lines.joined(separator: "\n")
+        if excerpt.count > 320 {
+            excerpt = String(excerpt.prefix(320)).trimmingCharacters(in: .whitespacesAndNewlines)
+            shortened = true
+        }
+        if shortened { excerpt += "…" }
+        let block = "Quoted \(label):\n" + excerpt.split(separator: "\n", omittingEmptySubsequences: false).map { "> \($0)" }.joined(separator: "\n")
+        if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            draft = block + "\n\n"
+        } else {
+            draft += (draft.hasSuffix("\n") ? "\n" : "\n\n") + block + "\n\n"
+        }
+    }
     func togglePin(_ id: UUID) {
         guard let index = library.threads.firstIndex(where: { $0.id == id }) else { return }
         let pinned = library.threads[index].pinned == true
