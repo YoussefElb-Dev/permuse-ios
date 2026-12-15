@@ -27,6 +27,8 @@ jobs:
         run: xcodebuild -version && bash scripts/xcodegen.sh
       - name: Core contracts
         run: swift test
+      - name: Check release packaging contracts without signing credentials
+        run: python3 scripts/test_packaging.py -v
       - name: Test on iPhone 17 Pro simulator (iOS 26.2)
         run: |
           set -euo pipefail

@@ -2,7 +2,7 @@
 
 Permuse is a native SwiftUI chat client for people who want to bring their own OpenAI-compatible AI provider. It has no hosted account or relay.
 
-Version 1.7 also includes an [Android edition](android/README.md). The private release includes both the iPhone IPA for personal signing and the signed Android APK.
+There is also an [Android edition](android/README.md). The two apps have different feature sets; the list below describes the iPhone app.
 
 ## Included
 
@@ -15,6 +15,13 @@ Version 1.7 also includes an [Android edition](android/README.md). The private r
 - Atomic, protected local conversation history.
 - Streaming OpenAI-compatible `/chat/completions`, cancellation, bounded responses, partial reply recovery, and no automatic retry.
 - Conversation routes pinned to the provider UUID and model selected when the thread begins.
+
+## Changes for 1.9
+
+- The native iPhone tab bar uses the bottom edge of the window. The earlier iOS material pill and the large-text section picker sit directly above the home-indicator safe area. Android also keeps the navigator and composer together and hides the navigator while typing.
+- If a provider stops at its output length limit, the partial answer stays in the transcript. **Continue in draft** adds the end of that answer to an editable follow-up on the same model. Nothing is resent until you tap **Send**. If the provider reports a content filter, the app shows the reason instead.
+- **Chat tools → Send preview** shows how much text the next request includes. **Keep only the last 3 exchanges** omits older turns from that send without deleting history or restoring manually excluded messages. Above 1 MB of selected text, Permuse keeps your draft and asks you to trim it before contacting the provider. Model token limits may be lower.
+- For a signed TestFlight or App Store build, follow the [distribution guide](DEPLOYMENT.md). The [release status and feature priorities](STATUS.md) distinguish implemented work from checks that require Apple or a live provider.
 
 ## New in 1.8
 
@@ -112,7 +119,7 @@ bash scripts/package.sh   # creates the unsigned arm64 iPhoneOS IPA and source Z
 
 For a local build from the source ZIP rather than Git, run the first three commands and open `Permuse.xcodeproj` in Xcode. The source packaging/verification step requires a Git checkout of the exact revision. Tool versions and source are pinned; a fresh Xcode archive is not promised to be byte-for-byte identical to the published IPA.
 
-See [private releases](https://github.com/YoussefElb-Dev/permuse-ios/releases) for the unsigned IPA, matching source, checksums and build record. Follow the [sideloading guide](SIDeloading.md) to sign the app and share extension.
+See [releases](https://github.com/YoussefElb-Dev/permuse-ios/releases) for published unsigned IPAs, matching source, checksums and build records. Follow the [sideloading guide](SIDeloading.md) to sign the app and share extension for personal use.
 
 ## Configure a provider
 

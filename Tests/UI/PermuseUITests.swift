@@ -80,6 +80,18 @@ final class PermuseUITests: XCTestCase {
         XCTAssertTrue(note.waitForExistence(timeout: 8)); XCTAssertTrue(app.buttons["send"].exists)
         XCTAssertFalse(app.buttons["stop"].exists)
     }
+    func testLimitedReplyCanBeContinuedInAnEditableDraft() {
+        let app = app(["-MotionFixture", "-LengthReplyFixture"])
+        send("A long answer", in: app)
+        let action = app.buttons["continue-reply"]
+        XCTAssertTrue(action.waitForExistence(timeout: 8)); action.tap()
+        let field = app.descendants(matching: .any).matching(identifier: "composer").firstMatch
+        let prepared = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (field.value as? String)?.contains("> Start with the question") == true
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [prepared], timeout: 4), .completed)
+        XCTAssertTrue(app.buttons["send"].isEnabled); XCTAssertFalse(app.buttons["stop"].exists)
+    }
     func testLocalWeatherPromptsForWhenInUseAccessAndExplainsDenial() {
         let app = XCUIApplication()
         app.resetAuthorizationStatus(for: .location)

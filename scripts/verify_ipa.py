@@ -3,9 +3,22 @@ import argparse
 import hashlib
 from pathlib import Path
 import plistlib
+import re
 import stat
 import struct
 import zipfile
+
+
+def release_version():
+    # This XcodeGen spec keeps one quoted, literal value for each setting.
+    spec = (Path(__file__).resolve().parents[1] / 'project.yml').read_text(encoding='utf-8')
+    values = []
+    for key in ('MARKETING_VERSION', 'CURRENT_PROJECT_VERSION'):
+        matches = re.findall(r'^ +' + key + r': "([0-9]+(?:\.[0-9]+)*)" *$', spec, re.MULTILINE)
+        if len(matches) != 1:
+            raise ValueError(f'expected one literal {key} in project.yml')
+        values.append(matches[0])
+    return tuple(values)
 
 
 def inspect(path):
@@ -20,7 +33,8 @@ def inspect(path):
         plist = plistlib.loads(archive.read(prefix + 'Info.plist'))
         assert plist['CFBundlePackageType'] == 'APPL' and plist['CFBundleIdentifier'] == 'app.permuse.iphone'
         assert plist['CFBundleSupportedPlatforms'] == ['iPhoneOS'] and plist['MinimumOSVersion'] == '17.0'
-        expected = {'UIDeviceFamily': [1], 'CFBundleShortVersionString': '1.8.0', 'CFBundleVersion': '9'}
+        version, build = release_version()
+        expected = {'UIDeviceFamily': [1], 'CFBundleShortVersionString': version, 'CFBundleVersion': build}
         for key, value in expected.items():
             assert plist.get(key) == value, f'{key}: expected {value!r}, got {plist.get(key)!r}'
         assert int(plist['DTSDKName'].removeprefix('iphoneos').split('.')[0]) >= 26, 'release requires the Liquid Glass SDK'
@@ -30,7 +44,9 @@ def inspect(path):
         assert 'location' not in plist.get('UIBackgroundModes', []) and 'NSLocationAlwaysAndWhenInUseUsageDescription' not in plist
         ext = prefix + 'PlugIns/PermuseShare.appex/'
         extension = plistlib.loads(archive.read(ext + 'Info.plist'))
-        assert extension['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.share-services' and extension['CFBundleVersion'] == plist['CFBundleVersion']
+        assert extension['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.share-services'
+        assert extension['CFBundleIdentifier'] == 'app.permuse.iphone.share'
+        assert (extension['CFBundleShortVersionString'], extension['CFBundleVersion']) == (version, build)
         assert ext + extension['CFBundleExecutable'] in members
         binary_path = prefix + plist['CFBundleExecutable']
         mode = archive.getinfo(binary_path).external_attr >> 16

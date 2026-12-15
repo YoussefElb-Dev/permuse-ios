@@ -143,6 +143,7 @@ private struct AssistantSendPreview: View {
                 Text(studio.routeModel ?? "No model selected").font(.subheadline).foregroundStyle(Ink.muted)
             } header: { Text("Destination") } footer: { Text("Review what the provider will receive. Nothing is sent from this screen.") }
             let instructions = studio.turnInstructions
+            requestSizeSection(instructions: instructions)
             if !instructions.isEmpty { Section("Instructions, skill and memory") {
                 Toggle("Include instructions this time",isOn:$studio.includeInstructions)
                 Text(verbatim:instructions).font(.footnote).textSelection(.enabled)
@@ -170,5 +171,21 @@ private struct AssistantSendPreview: View {
                 if let file = studio.uploadDraft { Button("Remove " + file.name,role:.destructive) { studio.uploadDraft = nil } }
             }
         }.folioForm().navigationTitle("Send preview").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func requestSizeSection(instructions: String) -> some View {
+        let included = studio.includedHistory
+        let size = ChatInputSize(instructions: studio.includeInstructions ? instructions : "", history: included,
+                                 question: studio.draft.trimmingCharacters(in: .whitespacesAndNewlines))
+        return Section {
+            LabeledContent("Earlier messages included", value: included.count.formatted())
+            LabeledContent("Selected text", value: size.bytes.formatted() + " bytes")
+            if size.tooLarge { Label("Above the 1 MB text limit", systemImage: "exclamationmark.circle").foregroundStyle(Ink.accent) }
+            if studio.completeHistory.filter({ $0.role == .user }).count > 3 {
+                Button("Keep only the last 3 exchanges") { studio.keepRecentExchanges(3) }
+            }
+        } header: { Text("Request size") } footer: {
+            Text("Counts your draft, included messages and instructions. Attachments are separate. Your model may have a smaller limit. You can change the selection below.")
+        }
     }
 }

@@ -33,6 +33,8 @@ struct ChatView: View {
                 ChatTranscript(thread: thread, searchTarget: $jumpTo, sentReply: sentReply,
                                read: { reader.read($0) }, branch: { branching = $0 }, quote: { entry in
                                    if studio.quote(entry.id, in: thread.id) { composing = true }
+                               }, continueReply: { entry in
+                                   if studio.prepareContinuation(entry.id, in: thread.id) { composing = true }
                                })
                     .environment(\.chatReadingSize, readingSize)
                     .id(thread.id)
@@ -360,6 +362,7 @@ private struct ChatTranscript: View {
     let read: (Entry) -> Void
     let branch: (Entry) -> Void
     let quote: (Entry) -> Void
+    let continueReply: (Entry) -> Void
     @EnvironmentObject private var studio: Studio
     @Environment(\.chatReadingSize) private var environmentReadingSize
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -444,8 +447,18 @@ private struct ChatTranscript: View {
     }
 
     private func row(_ entry: Entry) -> some View {
-        MessageRow(entry: entry, model: ModelName.display(entry.model ?? thread.route.model), readingSize: environmentReadingSize,
-                   quote: { quote(entry) }).equatable()
+        VStack(alignment: .leading, spacing: 0) {
+            MessageRow(entry: entry, model: ModelName.display(entry.model ?? thread.route.model), readingSize: environmentReadingSize,
+                       quote: { quote(entry) }).equatable()
+            if entry.canContinueInDraft, entry.id == thread.messages.last?.id, studio.routeProvider != nil {
+                Button { continueReply(entry) } label: {
+                    Label("Continue in draft", systemImage: "text.append").font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }.buttonStyle(Press()).foregroundStyle(Ink.accent)
+                    .disabled(studio.working != nil || studio.preparingBrief)
+                    .accessibilityHint("Adds the end of this answer to your message for review.")
+                    .accessibilityIdentifier("continue-reply")
+            }
+        }
             .background(highlighted == entry.id ? Ink.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 12))
             .contextMenu {
                 if entry.state != .writing && !entry.text.isEmpty {

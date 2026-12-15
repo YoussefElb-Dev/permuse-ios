@@ -22,6 +22,9 @@ struct TokenUsage: Codable, Equatable, Sendable {
 struct ReplyInfo: Decodable, Sendable {
     var model: String?
     var usage: TokenUsage?
+    // Only Wire interprets the finish reason from the selected choice.
+    var interruption: ReplyInterruption?
+    private enum CodingKeys: String, CodingKey { case model, usage }
 }
 
 extension ChatThread {

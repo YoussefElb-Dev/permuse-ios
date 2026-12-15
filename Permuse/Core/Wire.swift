@@ -17,13 +17,17 @@ public struct Turn: Codable, Equatable, Sendable {
     public var image: Data?
     public init(role: Role, content: String, image: Data? = nil, file: UploadContent? = nil) { self.file = file; self.role = role; self.content = content; self.image = image }
 }
-public enum Delta: Equatable { case piece(String, finished: Bool), end }
+public enum ReplyInterruption: String, Codable, Sendable { case length, contentFilter = "content_filter" }
+public enum Delta: Equatable { case piece(String, finished: Bool), interrupted(String, ReplyInterruption), end }
 public enum Wire {
     private struct Entry: Decodable { let id: String }
     private struct Catalog: Decodable { let data: [Entry] }
     private struct Payload: Decodable {
         struct Fragment: Decodable { let content: String? }
-        struct Choice: Decodable { let delta: Fragment?; let message: Fragment?; let finish_reason: String? }
+        struct Choice: Decodable {
+            let delta: Fragment?; let message: Fragment?; let finish_reason: String?
+            var interruption: ReplyInterruption? { finish_reason.flatMap(ReplyInterruption.init(rawValue:)) }
+        }
         struct Failure: Decodable {}
         let choices: [Choice]?; let error: Failure?
     }
@@ -38,13 +42,18 @@ public enum Wire {
         guard let result = try? JSONDecoder().decode(Payload.self, from: Data(text.utf8)) else { throw PortalError.badReply }
         if result.error != nil { throw PortalError.serverEvent }
         guard let choices = result.choices else { throw PortalError.badReply }
-        return .piece(choices.first?.delta?.content ?? "", finished: choices.first?.finish_reason != nil)
+        let choice = choices.first, text = choice?.delta?.content ?? ""
+        if let reason = choice?.interruption { return .interrupted(text, reason) }
+        return .piece(text, finished: choice?.finish_reason != nil)
     }
-    public static func full(_ data: Data) throws -> String {
+    public static func full(_ data: Data) throws -> String { try fullReply(data).text }
+    static func fullReply(_ data: Data) throws -> (text: String, interruption: ReplyInterruption?) {
         guard let result = try? JSONDecoder().decode(Payload.self, from: data) else { throw PortalError.badReply }
         if result.error != nil { throw PortalError.serverEvent }
-        guard let text = result.choices?.first?.message?.content, !text.isEmpty else { throw PortalError.emptyReply }
-        return text
+        let choice = result.choices?.first, text = choice?.message?.content ?? ""
+        let reason = choice?.interruption
+        guard !text.isEmpty || reason != nil else { throw PortalError.emptyReply }
+        return (text, reason)
     }
     public static func catalog(base: URL, key: String) -> URLRequest {
         var r = URLRequest(url: base.appendingPathComponent("models")); r.timeoutInterval = 30

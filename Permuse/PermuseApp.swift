@@ -116,6 +116,11 @@ private struct Workspace: View {
     @State private var drawerProgress: CGFloat = 0
     @GestureState private var touching = false
 
+    private var nativeTabBar: Bool {
+        if #available(iOS 26, *) { return !type.isAccessibilitySize }
+        return false
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let width = min(type.isAccessibilitySize ? 424 : 340, geometry.size.width * (type.isAccessibilitySize ? 0.88 : 0.78))
@@ -127,6 +132,9 @@ private struct Workspace: View {
             let workspace = ZStack(alignment: direction == .rightToLeft ? .trailing : .leading) {
                 sections
                 .clipShape(card)
+                // The native controller places its own bar relative to the window. Give it
+                // the bottom edge *outside* the clip, without moving drawer or keyboard targets.
+                .ignoresSafeArea(.container, edges: nativeTabBar ? .bottom : [])
                 .offset(x: contentShift)
                 .environment(\.layoutDirection, direction)
                 .animation(motion.selection, value: studio.tab)
@@ -256,7 +264,7 @@ private struct Workspace: View {
     }
 
     @ViewBuilder private var sections: some View {
-        if #available(iOS 26, *), !type.isAccessibilitySize {
+        if #available(iOS 26, *), nativeTabBar {
             NativeSections(selection: $studio.tab, content: { tab in
                 AnyView(page(for: tab).environmentObject(studio))
             }, chatObscured: drawer != .closed)
@@ -310,14 +318,14 @@ private struct Workspace: View {
                         destination(tab, tab.title, tab.glyph)
                     }
                 }
-                .padding(5)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 3)
                 .floatingCapsule(prominent: true)
             }
         }
         .frame(maxWidth: 620)
         .padding(.horizontal, 14)
         .padding(.top, 4)
-        .padding(.bottom, 6)
     }
 
     private func destination(_ tab: Studio.Tab, _ name: String, _ icon: String) -> some View {

@@ -1,40 +1,21 @@
-# Permuse delivery status
+# Permuse release status
 
-Updated: 2026-12-12
+1.9.0 (10) is a release candidate based on the [1.8.0 release](https://github.com/YoussefElb-Dev/permuse-ios/releases/tag/v1.8.0). The [1.8 simulator and unsigned packaging run](https://github.com/YoussefElb-Dev/permuse-ios/actions/runs/49458918357) is evidence for that earlier version only.
 
-## Implemented and inspected (runtime evidence follows)
+The candidate fixes the bottom navigator, explains incomplete provider replies and lets you prepare an editable continuation. The iPhone Send preview can narrow the next request to recent exchanges. See the [feature guide](README.md) for what the current apps support, and the [distribution guide](DEPLOYMENT.md) for signing.
 
-- [x] A new private GitHub repository exists at `YoussefElb-Dev/permuse-ios`.
-- [x] An isolated workspace is used at `C:\Users\youss\Projects\permuse-iphone-59uptxxi`.
-- [x] App name, bundle identifier, version `1.0.0 (1)`, and iOS deployment target `17.0` are defined.
-- [x] Original Permuse folded page mark was generated once and added as the app icon and in-app seal.
-- [x] Near-black canvas, graphite surfaces, warm neutral text, serif display headings, and system Dynamic Type are implemented.
-- [x] Three tabs exist: Chat, Library, and Providers.
-- [x] Chat composer shows the pinned provider and model before sending.
-- [x] Existing conversations keep their provider UUID, provider name, and model.
-- [x] Custom HTTPS OpenAI-compatible providers are configurable.
-- [x] NVIDIA NIM is available as a prefilled provider preset.
-- [x] Per-provider `/models` discovery removes blanks, deduplicates IDs, and sorts them.
-- [x] Manual model entry is explicit and retained as a provider-scoped fallback.
-- [x] Key values use `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`; they are excluded from the JSON library.
-- [x] Conversation JSON is stored under Application Support with complete file protection and atomic writes.
-- [x] Streaming accepts SSE comments, CRLF, multiline data, Unicode split across bytes, `[DONE]`, and finish reasons.
-- [x] Network redirects are declined and unsafe base URLs, credentials, query strings, and route suffixes are rejected.
-- [x] Response size caps, cancellation, bounded URL sessions, and provider status errors are implemented.
-- [x] Partial replies remain visible when stopped; interrupted writing entries recover as stopped after relaunch.
-- [x] Reduce Motion changes waiting glow to a static dot; VoiceOver gets status announcements; controls use Dynamic Type.
-- [x] Chat answers support selectable text, code blocks, code-copy and reply-copy feedback with five-minute local paste expiration.
-- [x] Swift Package contract suite passed on GitHub Actions run `49034597121` before the app target was added.
-- [x] XcodeGen project definition and unsigned IPA workflow are included in source.
+## Before sharing the candidate
 
-## Release gates and evidence
+- Run the Core, app and UI suites on Xcode 26.2. Exercise the native navigator on iOS 26.2 and the material pill and accessibility picker on iOS 18.5. Confirm the composer clears the keyboard and that the drawer still works.
+- Check Android with both gesture and three-button navigation, landscape, and the real keyboard. The [Chromium regression test](android/tests/test_navigation.py) covers the layout with simulated insets, not the native OS bridge.
+- On an actual iPhone, test the signed app and share extension together, VoiceOver, app locking and permissions. Send, stop and resume a real conversation with a provider you intend to support. Use a test account and an explicit spending limit.
+- Confirm the selected Apple team owns both bundle IDs and their App Group. Export the signed IPA, validate it with Apple, then complete the privacy disclosures, support and policy URLs, screenshots and reviewer instructions. An unsigned CI artifact cannot be submitted to TestFlight.
 
-- [x] Full application and original two app-hosted/two UI tests passed on the iPhone 16 Pro / iOS 18.5 simulator in [run 49036530116](https://github.com/YoussefElb-Dev/permuse-ios/actions/runs/49036530116). That run was **not** a release: the device archive built, but package validation rejected its bundle metadata.
-- The final [v1.0.0 release record](https://github.com/YoussefElb-Dev/permuse-ios/releases/tag/v1.0.0) lists the exact passing revision, CI run, expanded suite counts and SHA-256 values. `BUILD.txt` and `SHA256SUMS` accompany the files. Final release status is established by that record, not by a source tick box.
+## Where to invest next
 
-## Pending or requiring user hardware/account
-
-- [ ] Physical iPhone installation, signing/provisioning, Keychain behavior on a locked device, VoiceOver, and Reduce Motion require the user’s iPhone.
-- [ ] Live provider checks require a user-supplied provider key; no key is committed or placed in GitHub Actions.
-- [ ] Apple App Store submission, privacy nutrition labels, support URL, screenshots, and distribution certificate are outside this unsigned build.
-- [ ] The generated icon has not been evaluated on a physical Home Screen at every appearance and icon-size context.
+| Priority | Feature | What users should be able to do |
+| --- | --- | --- |
+| Before a public launch | Provider setup diagnostics | Identify a bad key, model ID or unsupported feature during onboarding. Run paid capability checks only on request. |
+| Next for long chats | Model-specific context budgets | See estimated tokens, reserve room for an answer and preview exactly which messages a smaller model would omit. Today the app measures text bytes; that is not a model tokenizer. |
+| Next for experimenting | Regenerate and compare answers | Request another answer from the same model and switch between alternatives without replacing the original or resending omitted attachments. Prompt revisions already exist. |
+| After the first release | Portable encrypted backup and restore | Restore conversations, attachments and project relationships on a second phone. Keep provider credentials and temporary chats out of the archive. |

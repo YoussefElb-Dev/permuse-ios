@@ -12,6 +12,33 @@ final class FolioNavigationUITests: XCTestCase {
         let hit=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in control.exists && control.isHittable },object:nil)
         XCTAssertEqual(XCTWaiter.wait(for:[hit],timeout:6),.completed,file:file,line:line)
     }
+    func testBottomNavigatorIsLowAndComposerClearsItAndTheKeyboard() {
+        let device = XCUIDevice.shared, previous = device.orientation
+        device.orientation = .portrait
+        defer { device.orientation = previous }
+        let app = launch(), tab = app.buttons["tab-Chat"], tools = app.buttons["chat-tools"]
+        ready(tab); ready(tools)
+        let window = app.windows.firstMatch.frame
+        let gap = window.maxY - tab.frame.maxY
+        // These are the *control* frames, not the full-screen bar background. On iOS 26
+        // a second home inset left ~50 pt visible below the pill in the 1.8 recording.
+        if #available(iOS 26, *) { XCTAssertLessThanOrEqual(gap, 40) }
+        else { XCTAssertLessThanOrEqual(gap, 39) } // home inset + material capsule stroke/padding
+        XCTAssertGreaterThanOrEqual(gap, 0)
+        XCTAssertLessThanOrEqual(tools.frame.maxY, tab.frame.minY + 1)
+        app.buttons["tab-Library"].tap(); ready(app.staticTexts["Conversations"])
+        tab.tap(); ready(tools)
+        let composer = app.descendants(matching: .any).matching(identifier: "composer").firstMatch
+        composer.tap(); composer.typeText("Draft at the keyboard")
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        XCTAssertLessThanOrEqual(tools.frame.maxY, keyboard.frame.minY + 1)
+        app.buttons["send"].tap()
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _,_ in
+            !keyboard.exists && tab.exists && tab.isHittable && abs(window.maxY - tab.frame.maxY - gap) <= 2
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 6), .completed)
+    }
     func testWorkspaceCanvasReachesBothScreenEdges() throws {
         let device = XCUIDevice.shared, previous = device.orientation
         device.orientation = .portrait
@@ -70,6 +97,7 @@ final class FolioNavigationUITests: XCTestCase {
         let side=app.buttons["sidebar"]; ready(side); side.tap(); let images=app.buttons["drawer-images"]; ready(images); images.tap()
         let menu=app.buttons["section-switcher"]; ready(menu)
         XCTAssertGreaterThanOrEqual(menu.frame.height,44); XCTAssertTrue(app.windows.firstMatch.frame.contains(menu.frame))
+        XCTAssertLessThanOrEqual(app.windows.firstMatch.frame.maxY - menu.frame.maxY, 36)
         capture(app,"Folio large type"); menu.tap(); app.buttons["Library"].tap(); ready(menu)
         XCTAssertTrue(app.staticTexts["Conversations"].waitForExistence(timeout:4)); menu.tap(); app.buttons["Chat"].tap(); ready(side)
     }

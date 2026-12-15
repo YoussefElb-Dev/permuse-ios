@@ -205,6 +205,24 @@ import LocalAuthentication
         rememberSharedText(); drafts[draftKey] = draft; imageDrafts[draftKey] = imageDraft; uploadDrafts[draftKey] = uploadDraft; library.lastThread = id; uploadDraft = uploadDrafts[draftKey]; imageDraft = imageDrafts[draftKey]; draft = drafts[draftKey] ?? thread?.sharedText ?? ""; tab = .chat; persist()
     }
     func newChat() { if !ephemeral { skills.discardDraftSkill() }; open(nil) }
+    @discardableResult func prepareContinuation(_ entryID: UUID, in threadID: UUID) -> Bool {
+        guard !locked, working == nil, !preparingBrief, let thread, thread.id == threadID,
+              routeProvider != nil, let entry = thread.messages.last, entry.id == entryID,
+              entry.canContinueInDraft else { return false }
+        // Stopped replies stay out of history. Only this visible, editable tail is carried forward.
+        let tailBytes = entry.text.utf8.suffix(2_048).drop(while: { ($0 & 0xC0) == 0x80 })
+        let tail = String(decoding: tailBytes, as: UTF8.self)
+        let excerpt = tail.split(omittingEmptySubsequences: false, whereSeparator: { $0.isNewline })
+            .map { "> " + String($0) }.joined(separator: "\n")
+        let prompt = "Continue your reply from where it stopped:\n\n" + excerpt
+        if draft.hasSuffix(prompt) { return true }
+        let addition = (draft.isEmpty ? "" : "\n\n") + prompt
+        guard draft.utf8.count + addition.utf8.count <= 100_000 else {
+            notice = "Shorten your draft before adding the continuation."; return false
+        }
+        draft += addition
+        return true
+    }
     @discardableResult func quote(_ entryID: UUID, in threadID: UUID) -> Bool {
         guard !locked, let thread, thread.id == threadID,
               let entry = thread.messages.first(where: { $0.id == entryID }), entry.state != .writing else { return false }
@@ -304,8 +322,13 @@ import LocalAuthentication
         b.events.append(MeterEvent(id:UUID(),date:Date(),route:route,tokens:info.usage))
         library.workbench = b
         persist()
-        guard canAccess(t.project) else {throw CancellationError()}
-        return await words.value
+        let brief = await words.value
+        guard canAccess(t.project), !Task.isCancelled else { throw CancellationError() }
+        if let reason = info.interruption {
+            guard !brief.isEmpty else { throw LocalFailure(reason.note) }
+            notice = reason.note
+        }
+        return brief
     }
     func branch(at entry: UUID, to route: ChatRoute) {
         guard !locked, provider(route.providerID)?.models.contains(route.model) == true, let copy = thread?.branch(through:entry,to:route) else { return }
@@ -338,6 +361,14 @@ import LocalAuthentication
     }
     var completeHistory: [Entry] { thread?.messages.filter { $0.state == .complete } ?? [] }
     var includedHistory: [Entry] { completeHistory.filter { !excludedTurnIDs.contains($0.id) } }
+    func keepRecentExchanges(_ count: Int) {
+        let history = completeHistory
+        let questions = history.indices.filter { history[$0].role == .user }
+        guard count > 0, questions.count > count else { return }
+        let cutoff = questions[questions.count - count]
+        // This shortcut can omit more messages, never silently re-include one the user deselected.
+        excludedTurnIDs.formUnion(history[..<cutoff].map { $0.id })
+    }
     var turnInstructions: String {
         guard !locked, library.lastThread == thread?.id else { return "" }
         let base = thread?.instructions ?? (thread == nil ? pendingInstructions : nil)
@@ -355,8 +386,11 @@ import LocalAuthentication
         var context = [Turn]()
         do {
             let instructions = includeInstructions ? turnInstructions : ""
-            if !instructions.isEmpty { context.append(Turn(role:.system,content:instructions)) }
             let history = includedHistory
+            guard !ChatInputSize(instructions: instructions, history: history, question: question).tooLarge else {
+                throw LocalFailure("The selected text exceeds 1 MB. Open Send preview and leave out earlier messages, or start a new chat.")
+            }
+            if !instructions.isEmpty { context.append(Turn(role:.system,content:instructions)) }
             guard uploadDraft == nil && !history.contains(where:{ $0.upload != nil }) || (p.fileParts == true && !ephemeral) else { throw LocalFailure("This conversation includes an original file. Enable file attachments on a compatible provider, or leave the file out in Send preview.") }
             var fileBytes = uploadDraft?.data.count ?? 0
             guard fileBytes <= 32_000_000 else { throw LocalFailure("The original file exceeds 32 MB.") }
@@ -410,7 +444,9 @@ import LocalAuthentication
                     }
                 }
                 let info = try await client.reply(base:base,key:key,model:model,context:requestContext,stream:p.stream,effort:effort,requestUsage:p.requestUsage == true) { [weak self] text in await self?.accept(text,token:token) }
-                guard !Task.isCancelled else { return }; self.finish(token,.complete,nil,info)
+                guard !Task.isCancelled else { return }
+                if let reason = info.interruption { self.finish(token, .stopped, reason.note, info) }
+                else { self.finish(token, .complete, nil, info) }
             } catch {
                 guard !Task.isCancelled, self.ticket == token else { return }; self.finish(token,.failed,self.safe(error))
             }
@@ -431,6 +467,7 @@ import LocalAuthentication
     private func finish(_ token: UUID, _ state: EntryState, _ note: String?, _ info: ReplyInfo? = nil, recordRequest: Bool = true) {
         guard ticket == token, let i = library.threads.firstIndex(where: { $0.id == working }), let m = library.threads[i].messages.indices.last else { return }
         flushBuffer(); library.threads[i].messages[m].elapsed = Date().timeIntervalSince(responseStart); library.threads[i].messages[m].usage = info?.usage; library.threads[i].messages[m].model = info?.model ?? library.threads[i].route.model; library.threads[i].messages[m].state = state; library.threads[i].messages[m].note = note
+        library.threads[i].messages[m].interruption = info?.interruption
         if !ephemeral && recordRequest {
             let row = library.threads[i].messages[m]; var route = library.threads[i].route
             route = ChatRoute(providerID:route.providerID,providerName:route.providerName,model:row.model ?? route.model)
@@ -455,3 +492,12 @@ import LocalAuthentication
 struct LocalFailure: LocalizedError { let message: String; init(_ message: String) { self.message = message }; var errorDescription: String? { message } }
 
 private actor StreamWords { var value = ""; func append(_ part: String) { value += part } }
+
+private extension ReplyInterruption {
+    var note: String {
+        switch self {
+        case .length: return String(localized: "The provider reached its reply length limit. You can ask for a shorter answer.")
+        case .contentFilter: return String(localized: "The provider’s content filter stopped this reply.")
+        }
+    }
+}

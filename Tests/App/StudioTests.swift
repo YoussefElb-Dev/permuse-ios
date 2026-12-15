@@ -22,6 +22,56 @@ import CoreLocation
         XCTAssertEqual(studio.thread?.messages, [message])
     }
 
+    func testContinuationUsesOnlyTheTailOfTheCurrentLimitedReplyAndWaitsForSend() async throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        var p = Provider(name: "Fixture", base: "https://fixture.example/v1"); p.useManual("fixture/new-model")
+        let question = Entry(role: .user, text: "Original request")
+        let earlier = Entry(role: .assistant, text: "Earlier tail", state: .stopped, interruption: .length)
+        let cut = Entry(role: .assistant, text: "PRIVATE PREFIX" + String(repeating: "🌿", count: 600) + "final", state: .stopped, interruption: .length)
+        let chat = ChatThread(route: .init(providerID: p.id, providerName: p.name, model: "fixture/pinned"), messages: [earlier, question, cut])
+        try disk.save(Library(providers: [p], chosen: p.id, threads: [chat], lastThread: chat.id))
+        let client = EffortRecorder(), studio = Studio(disk: disk, vault: MemoryVault(), client: client)
+        XCTAssertFalse(studio.prepareContinuation(cut.id, in: UUID()))
+        XCTAssertFalse(studio.prepareContinuation(earlier.id, in: chat.id))
+        studio.draft = String(repeating: "a", count: 100_000)
+        XCTAssertFalse(studio.prepareContinuation(cut.id, in: chat.id)); XCTAssertEqual(studio.draft.utf8.count, 100_000)
+        studio.draft = "Keep my instructions"
+        XCTAssertTrue(studio.prepareContinuation(cut.id, in: chat.id))
+        let prepared = studio.draft
+        XCTAssertTrue(prepared.hasPrefix("Keep my instructions")); XCTAssertTrue(prepared.hasSuffix("final"))
+        XCTAssertFalse(prepared.contains("PRIVATE PREFIX")); XCTAssertFalse(prepared.contains("�"))
+        XCTAssertTrue(studio.prepareContinuation(cut.id, in: chat.id)); XCTAssertEqual(studio.draft, prepared)
+        let before = await client.requests; XCTAssertTrue(before.isEmpty)
+        studio.excludedTurnIDs = [question.id]; studio.includeInstructions = false; studio.send()
+        let done = try await eventually { studio.working == nil }; XCTAssertTrue(done)
+        let sent = await client.requests; XCTAssertEqual(sent.count, 1); XCTAssertEqual(sent.first?.model, "fixture/pinned")
+        XCTAssertEqual(sent.first?.context, [Turn(role: .user, content: prepared)])
+        XCTAssertFalse(studio.prepareContinuation(cut.id, in: chat.id))
+    }
+
+    func testOversizedHistoryCanBeTrimmedWithoutRestoringExcludedDataOrLosingTheDraft() async throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        var p = Provider(name: "Fixture", base: "https://fixture.example/v1"); p.useManual("chat")
+        let older = Entry(role: .assistant, text: String(repeating: "🌿", count: ChatInputSize.limit / 4))
+        let privateTurn = Entry(role: .assistant, text: "already omitted")
+        let entries: [Entry] = [.init(role: .user, text: "first"), older, .init(role: .user, text: "second"),
+                                privateTurn, .init(role: .user, text: "third"), .init(role: .user, text: "fourth")]
+        let chat = ChatThread(route: .init(providerID: p.id, providerName: p.name, model: "chat"), messages: entries)
+        try disk.save(Library(providers: [p], chosen: p.id, threads: [chat], lastThread: chat.id))
+        let client = EffortRecorder(), studio = Studio(disk: disk, vault: MemoryVault(), client: client)
+        studio.draft = "new question"; studio.excludedTurnIDs = [privateTurn.id]; studio.send()
+        XCTAssertTrue(studio.notice?.contains("Send preview") == true); XCTAssertNil(studio.working)
+        XCTAssertEqual(studio.draft, "new question"); XCTAssertEqual(studio.thread?.messages.count, entries.count)
+        let before = await client.requests; XCTAssertTrue(before.isEmpty)
+        studio.keepRecentExchanges(3); studio.send()
+        let done = try await eventually { studio.working == nil }; XCTAssertTrue(done)
+        let after = await client.requests
+        XCTAssertEqual(after.count, 1); XCTAssertEqual(after.first?.context.map { $0.content }, ["second", "third", "fourth", "new question"])
+        XCTAssertEqual(studio.thread?.messages.first, entries.first)
+    }
+
     func testFixtureProviderCanBeSavedAndManualFallbackIsKept() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Permuse-App-Test-\(UUID().uuidString)")
         let studio = Studio(disk:ShelfDisk(folder:folder),vault:MemoryVault(),client:FixtureService())
@@ -55,6 +105,7 @@ import CoreLocation
         studio.stop()
         let reloaded = Studio(disk: disk, vault: vault, client: FixtureService())
         XCTAssertEqual(reloaded.thread?.messages.last?.state, .stopped)
+        XCTAssertEqual(reloaded.thread?.messages.last?.note, "Stopped by you.")
         XCTAssertEqual(reloaded.thread?.messages.last?.text, "Start with the question you want to answer. ")
         XCTAssertEqual(reloaded.thread?.route.providerID, id)
         XCTAssertFalse(try String(contentsOf: disk.file, encoding: .utf8).contains("local-test-placeholder"))
@@ -67,6 +118,32 @@ import CoreLocation
         let checked = try await eventually { !studio.scanning.contains(id) }; XCTAssertTrue(checked)
         XCTAssertNotNil(studio.discoveryNotes[id]); XCTAssertEqual(studio.provider(id)?.selected, "lab/manual")
         studio.draft = "Hello"; XCTAssertTrue(studio.canSend)
+    }
+
+    func testProviderStopsPersistWithoutRetryOrIncludingPartialInFollowUp() async throws {
+        for reason in [ReplyInterruption.length, .contentFilter] {
+            let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+            defer { try? FileManager.default.removeItem(at: disk.folder) }
+            var provider = Provider(name: "Fixture", base: "https://fixture.invalid/v1"); provider.useManual("lab/pinned")
+            try disk.save(Library(providers: [provider], chosen: provider.id))
+            let client = EffortRecorder(firstInterruption: reason), studio = Studio(disk: disk, vault: MemoryVault(), client: client)
+            studio.draft = "Original question"; studio.send()
+            let ended = try await eventually { studio.working == nil }; XCTAssertTrue(ended)
+            let row = try XCTUnwrap(disk.read().threads.first?.messages.last)
+            XCTAssertEqual(row.state, .stopped); XCTAssertEqual(row.text, "OK")
+            XCTAssertEqual(row.interruption, reason); XCTAssertEqual(row.canContinueInDraft, reason == .length)
+            let note = try XCTUnwrap(row.note)
+            XCTAssertTrue(note.contains(reason == .length ? "length limit" : "content filter"))
+            let first = await client.requests; XCTAssertEqual(first.count, 1)
+            XCTAssertFalse(studio.includedHistory.contains { $0.id == row.id })
+            studio.excludedTurnIDs = Set(studio.completeHistory.map(\.id)); studio.includeInstructions = false
+            studio.draft = "New question"; studio.send()
+            let followedUp = try await eventually { studio.working == nil }; XCTAssertTrue(followedUp)
+            let sent = await client.requests
+            XCTAssertEqual(sent.map(\.model), ["lab/pinned", "lab/pinned"])
+            XCTAssertEqual(sent.last?.context, [Turn(role: .user, content: "New question")])
+            XCTAssertEqual(studio.thread?.messages.last?.state, .complete); XCTAssertNil(studio.thread?.messages.last?.note)
+        }
     }
     func testSimulatorKeychainRoundTripAndDelete() async throws {
         let vault = KeychainVault(service: "app.permuse.simulator-tests." + UUID().uuidString), id = UUID()
@@ -178,10 +255,13 @@ import CoreLocation
 }
 
 private actor EffortRecorder: PortalServing {
+    let firstInterruption: ReplyInterruption?
+    init(firstInterruption: ReplyInterruption? = nil) { self.firstInterruption = firstInterruption }
     struct Request: Sendable { let model: String; let effort: ReasoningEffort?; let context:[Turn] }
     private(set) var requests: [Request] = []
     func discover(base: URL, key: String) async throws -> [String] { ["gpt-6.2-sol"] }
     func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?, requestUsage: Bool, receive: @escaping @Sendable (String) async -> Void) async throws -> ReplyInfo {
-        requests.append(Request(model: model, effort: effort,context:context)); await receive("OK"); return ReplyInfo()
+        requests.append(Request(model: model, effort: effort,context:context)); await receive("OK")
+        return ReplyInfo(interruption: requests.count == 1 ? firstInterruption : nil)
     }
 }

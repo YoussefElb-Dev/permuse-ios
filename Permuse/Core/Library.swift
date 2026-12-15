@@ -21,6 +21,10 @@ struct StoredUpload: Codable, Equatable { let id: UUID; let name: String; let mi
 struct Entry: Identifiable, Codable, Equatable {
     var id = UUID(); let role: Role; var text: String; var state: EntryState = .complete; var note: String?
     var imageID: UUID?; var model: String?; var usage: TokenUsage?; var elapsed: Double?; var upload: StoredUpload?
+    var interruption: ReplyInterruption?
+    var canContinueInDraft: Bool {
+        role == .assistant && state == .stopped && interruption == .length && !text.isEmpty
+    }
 }
 struct ChatThread: Identifiable, Codable, Equatable {
     var pinned: Bool? = nil // Older libraries omit this key.
