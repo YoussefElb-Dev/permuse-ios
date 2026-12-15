@@ -22,6 +22,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          # The source ZIP, build record and artifact name refer to the revision tested here.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Generate project with pinned XcodeGen 2.44.1
         run: xcodebuild -version && bash scripts/xcodegen.sh
@@ -50,7 +52,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: permuse-tests-${{ github.sha }}
+          name: permuse-tests-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
             build/test.log
             build/fallback.log
@@ -60,13 +62,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
       - name: Archive iPhoneOS, verify IPA and package exact source
-        if: github.event_name != 'pull_request'
         run: bash scripts/package.sh
-      - name: Publish unsigned IPA, matching source and checksums
-        if: github.event_name != 'pull_request'
+      - name: Attach verified unsigned IPA, matching source and checksums
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: permuse-release-${{ github.sha }}
+          name: permuse-release-${{ github.event.pull_request.head.sha || github.sha }}
           path: dist/
           if-no-files-found: error
           retention-days: 30

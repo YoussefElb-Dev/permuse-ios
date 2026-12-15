@@ -16,7 +16,7 @@ Xcode may contact Apple to create or refresh signing assets. The command archive
 
 **Version:** This candidate is **1.9.0 (10)**; the app and share extension inherit the same version. Export does not renumber it. Check that the build number is unused in App Store Connect; for another upload, increment the shared `CURRENT_PROJECT_VERSION` in `project.yml` and commit before rebuilding.
 
-**Unsigned delivery:** Run `bash scripts/package.sh` from the clean checkout on macOS for the existing unsigned IPA, corresponding source ZIP, build record and checksums in `dist/`. CI continues to produce unsigned artifacts only. See [sideloading](SIDeloading.md) for personal signing. Deliver the App Store distribution IPA through Apple.
+**Unsigned delivery:** Run `bash scripts/package.sh` from the clean checkout on macOS for the unsigned IPA, corresponding source ZIP, build record and checksums in `dist/`. CI also attaches these files to a passing pull-request run for the tested commit, without signing or publishing a release. See [sideloading](SIDeloading.md) for personal signing. Deliver the App Store distribution IPA through Apple.
 
 **Offline smoke check:** Run `python scripts/test_packaging.py -v` on Windows (Python 3.9+ and Git for Windows), or use `python3` on macOS. It exercises argument and dirty-tree rejection, parses the export options, and tests profile and group checks with synthetic data. It cannot establish that your team can provision or export this app.
 
