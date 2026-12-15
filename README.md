@@ -18,7 +18,7 @@ Version 1.7 also includes an [Android edition](android/README.md). The private r
 
 ## New in 1.8
 
-The workspace extends its graphite background under the system bars, and the chat composer clears the keyboard. Chat tools includes Standard, Large and Extra large reading sizes. Long-press a sent message and choose **Quote in reply** to add an editable excerpt to your draft. These controls are also available in the Android edition.
+The workspace extends its graphite background under the system bars, and the chat composer clears the keyboard. Choose **Chat tools → Chat reading size** for Standard, Large or Extra large text. Tap **Quote** below a reply, or long-press a sent message and choose **Quote in reply**, to append an editable excerpt to your draft. These controls are also available in the Android edition.
 
 ## New in 1.7
 

@@ -106,14 +106,19 @@ final class PermuseUITests: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout: 5)); input.tap(); input.typeText("A first thought")
         app.buttons["send"].tap()
         XCTAssertTrue(app.buttons["Copy reply"].waitForExistence(timeout: 10))
-        let thought = app.staticTexts["A first thought"]
-        XCTAssertTrue(thought.waitForExistence(timeout: 10)); thought.press(forDuration: 1)
-        let quote = app.buttons["Quote in reply"]
+        input.tap(); input.typeText("My follow-up")
+        let quote = app.buttons["Quote reply"]
         XCTAssertTrue(quote.waitForExistence(timeout: 5)); quote.tap()
-        XCTAssertTrue((input.value as? String)?.contains("> A first thought") == true)
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate { _,_ in
+            guard let draft = input.value as? String else { return false }
+            return draft.hasPrefix("My follow-up\n\nQuoted ") && draft.contains("> Start with the question")
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed)
         XCTAssertTrue(app.buttons["send"].exists); XCTAssertFalse(app.buttons["stop"].exists)
-        app.buttons["chat-tools"].tap(); size.tap()
-        XCTAssertTrue(app.buttons["Extra large"].exists)
+        app.terminate(); app.launchArguments = ["-PermuseUITest", "-KeepLibrary"]; app.launch()
+        app.buttons["chat-tools"].tap()
+        XCTAssertTrue(size.waitForExistence(timeout: 5))
+        XCTAssertEqual(size.value as? String, "Extra large"); size.tap()
         app.buttons["Standard"].tap(); app.buttons["Done"].tap()
     }
 

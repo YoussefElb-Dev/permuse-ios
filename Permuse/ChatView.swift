@@ -31,7 +31,9 @@ struct ChatView: View {
             header
             if let thread = studio.thread {
                 ChatTranscript(thread: thread, searchTarget: $jumpTo, sentReply: sentReply,
-                               read: { reader.read($0) }, branch: { branching = $0 })
+                               read: { reader.read($0) }, branch: { branching = $0 }, quote: { entry in
+                                   if studio.quote(entry.id, in: thread.id) { composing = true }
+                               })
                     .environment(\.chatReadingSize, readingSize)
                     .id(thread.id)
             } else { welcome }
@@ -357,6 +359,7 @@ private struct ChatTranscript: View {
     let sentReply: UUID?
     let read: (Entry) -> Void
     let branch: (Entry) -> Void
+    let quote: (Entry) -> Void
     @EnvironmentObject private var studio: Studio
     @Environment(\.chatReadingSize) private var environmentReadingSize
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -441,10 +444,13 @@ private struct ChatTranscript: View {
     }
 
     private func row(_ entry: Entry) -> some View {
-        MessageRow(entry: entry, model: ModelName.display(entry.model ?? thread.route.model), readingSize: environmentReadingSize).equatable()
+        MessageRow(entry: entry, model: ModelName.display(entry.model ?? thread.route.model), readingSize: environmentReadingSize,
+                   quote: { quote(entry) }).equatable()
             .background(highlighted == entry.id ? Ink.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 12))
             .contextMenu {
-                Button("Quote in reply", systemImage: "quote.bubble") { studio.quote(entry) }
+                if entry.state != .writing && !entry.text.isEmpty {
+                    Button("Quote in reply", systemImage: "quote.bubble") { quote(entry) }
+                }
                 if entry.role == .assistant && entry.state != .writing && !entry.text.isEmpty { Button("Read aloud") { read(entry) } }
                 if entry.role == .user { Button("Edit and resend") { studio.editPrompt(entry) } }
                 Button("Bookmark message") { studio.bookmark(entry, text: entry.text) }
@@ -507,6 +513,7 @@ struct MessageRow: View, Equatable {
     let entry: Entry
     let model: String
     let readingSize: ChatReadingSize
+    let quote: () -> Void
     @Environment(\.dynamicTypeSize) private var type
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.entry == rhs.entry && lhs.model == rhs.model && lhs.readingSize == rhs.readingSize }
 
@@ -544,7 +551,13 @@ struct MessageRow: View, Equatable {
     private var footer: some View {
         let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 16))
         return layout {
-            if !entry.text.isEmpty { CopyControl(text: entry.text, label: "Copy reply") }
+            if !entry.text.isEmpty {
+                CopyControl(text: entry.text, label: "Copy reply")
+                Button(action: quote) {
+                    Label("Quote", systemImage: "quote.bubble")
+                        .font(.caption.weight(.medium)).foregroundStyle(Ink.muted).frame(minHeight: 44)
+                }.buttonStyle(Press()).accessibilityLabel("Quote reply")
+            }
             if let elapsed = entry.elapsed {
                 let duration = String(format: "%.1f s", elapsed)
                 Text(verbatim: (entry.usage?.total).map { "\(duration) · \($0) tokens" } ?? duration)

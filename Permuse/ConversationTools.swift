@@ -57,6 +57,8 @@ struct ConversationTools: View {
                 Picker("Chat reading size", selection: $readingSizeRaw) {
                     ForEach(ChatReadingSize.allCases) { size in Text(size.title).tag(size.rawValue) }
                 }
+                .pickerStyle(.menu)
+                .accessibilityValue((ChatReadingSize(rawValue: readingSizeRaw) ?? .standard).title)
                 .accessibilityIdentifier("chat-reading-size")
                 Text("Change message text size without changing the rest of your iPhone.")
                     .font(.caption).foregroundStyle(.secondary)

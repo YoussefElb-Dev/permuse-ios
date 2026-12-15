@@ -205,25 +205,23 @@ import LocalAuthentication
         rememberSharedText(); drafts[draftKey] = draft; imageDrafts[draftKey] = imageDraft; uploadDrafts[draftKey] = uploadDraft; library.lastThread = id; uploadDraft = uploadDrafts[draftKey]; imageDraft = imageDrafts[draftKey]; draft = drafts[draftKey] ?? thread?.sharedText ?? ""; tab = .chat; persist()
     }
     func newChat() { if !ephemeral { skills.discardDraftSkill() }; open(nil) }
-    func quote(_ entry: Entry) {
-        guard !locked, !entry.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let label = entry.role == .user ? "You" : ModelName.display(entry.model ?? thread?.route.model ?? "Assistant")
-        let normalized = entry.text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-        var lines = normalized.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        var shortened = false
-        if lines.count > 5 { lines = Array(lines.prefix(5)); shortened = true }
-        var excerpt = lines.joined(separator: "\n")
-        if excerpt.count > 320 {
-            excerpt = String(excerpt.prefix(320)).trimmingCharacters(in: .whitespacesAndNewlines)
-            shortened = true
+    @discardableResult func quote(_ entryID: UUID, in threadID: UUID) -> Bool {
+        guard !locked, let thread, thread.id == threadID,
+              let entry = thread.messages.first(where: { $0.id == entryID }), entry.state != .writing else { return false }
+        let source = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let excerpt = source.prefix(320)
+        guard !excerpt.isEmpty else { return false }
+        let lines = excerpt.split(omittingEmptySubsequences: false, whereSeparator: { $0.isNewline })
+        let label = entry.role == .user ? "You" : ModelName.display(entry.model ?? thread.route.model)
+        var block = "Quoted \(label):\n" + lines.prefix(5).map { "> \($0)" }.joined(separator: "\n")
+        if excerpt.endIndex != source.endIndex || lines.count > 5 { block += "…" }
+        let spacer = draft.isEmpty || draft.hasSuffix("\n\n") ? "" : (draft.hasSuffix("\n") ? "\n" : "\n\n")
+        let addition = spacer + block + "\n\n"
+        guard draft.utf8.count + addition.utf8.count <= 100_000 else {
+            notice = "Shorten your draft before adding a quote."; return false
         }
-        if shortened { excerpt += "…" }
-        let block = "Quoted \(label):\n" + excerpt.split(separator: "\n", omittingEmptySubsequences: false).map { "> \($0)" }.joined(separator: "\n")
-        if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            draft = block + "\n\n"
-        } else {
-            draft += (draft.hasSuffix("\n") ? "\n" : "\n\n") + block + "\n\n"
-        }
+        draft += addition
+        return true
     }
     func togglePin(_ id: UUID) {
         guard let index = library.threads.firstIndex(where: { $0.id == id }) else { return }

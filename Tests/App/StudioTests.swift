@@ -6,16 +6,20 @@ import CoreLocation
     func testQuotingKeepsTheDraftAndDoesNotSend() throws {
         let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         defer { try? FileManager.default.removeItem(at: disk.folder) }
+        let message = Entry(role: .assistant, text: String(repeating: "A long passage. ", count: 80))
+        let chat = ChatThread(route: .init(providerID: UUID(), providerName: "Fixture", model: "fixture/chat"), messages: [message])
+        try disk.save(Library(threads: [chat], lastThread: chat.id))
         let studio = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
         studio.draft = "Keep my typed reply"
-        let message = Entry(role: .assistant, text: String(repeating: "A long passage. ", count: 80))
-        studio.quote(message)
+        XCTAssertFalse(studio.quote(message.id, in: UUID()))
+        XCTAssertEqual(studio.draft, "Keep my typed reply")
+        XCTAssertTrue(studio.quote(message.id, in: chat.id))
         XCTAssertTrue(studio.draft.hasPrefix("Keep my typed reply\n\nQuoted "))
         XCTAssertTrue(studio.draft.contains("> A long passage."))
         XCTAssertTrue(studio.draft.contains("…"))
         XCTAssertLessThan(studio.draft.count, 500)
         XCTAssertNil(studio.working)
-        XCTAssertTrue(studio.library.threads.isEmpty)
+        XCTAssertEqual(studio.thread?.messages, [message])
     }
 
     func testFixtureProviderCanBeSavedAndManualFallbackIsKept() async throws {
