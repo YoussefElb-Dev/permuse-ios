@@ -122,11 +122,11 @@ private struct Workspace: View {
             let leadingSign: CGFloat = direction == .rightToLeft ? -1 : 1
             let contentShift = motion.reduced ? 0 : leadingSign * width * drawerProgress
             let cardRadius: CGFloat = motion.reduced ? 0 : 28 * drawerProgress
+            let card = RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
 
             let workspace = ZStack(alignment: direction == .rightToLeft ? .trailing : .leading) {
                 sections
-                .modifier(CardSurface(radius: cardRadius, progress: drawerProgress))
-                .shadow(color: .black.opacity(0.45 * Double(drawerProgress)), radius: 22, x: -leadingSign * 6, y: 0)
+                .clipShape(card)
                 .offset(x: contentShift)
                 .environment(\.layoutDirection, direction)
                 .animation(motion.selection, value: studio.tab)
@@ -172,24 +172,36 @@ private struct Workspace: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
-            .background {
-                (drawer == .closed ? Ink.canvas : Ink.drawer).ignoresSafeArea(.container)
-                    .allowsHitTesting(false).accessibilityHidden(true)
-            }
             .environment(\.layoutDirection, .leftToRight)
             .coordinateSpace(name: "workspace")
 
-            if #available(iOS 18, *) {
-                workspace.gesture(DrawerPan(accepts: { x, y, start in
-                    acceptsDrag(x: leadingSign * x, y: y, start: leadingSign > 0 ? start : geometry.size.width - start)
-                }, changed: { delta in
-                    dragChanged(leadingSign * delta, width: width)
-                }, ended: { delta, predicted in
-                    dragEnded(leadingSign * delta, predicted: leadingSign * predicted, width: width)
-                }, cancelled: cancelDrag))
-            } else {
-                workspace.simultaneousGesture(drawerGesture(width: width, extent: geometry.size.width))
-                    .onChange(of: touching) { _, down in if !down { cancelDrag() } }
+            Group {
+                if #available(iOS 18, *) {
+                    workspace.gesture(DrawerPan(accepts: { x, y, start in
+                        acceptsDrag(x: leadingSign * x, y: y, start: leadingSign > 0 ? start : geometry.size.width - start)
+                    }, changed: { delta in
+                        dragChanged(leadingSign * delta, width: width)
+                    }, ended: { delta, predicted in
+                        dragEnded(leadingSign * delta, predicted: leadingSign * predicted, width: width)
+                    }, cancelled: cancelDrag))
+                } else {
+                    workspace.simultaneousGesture(drawerGesture(width: width, extent: geometry.size.width))
+                        .onChange(of: touching) { _, down in if !down { cancelDrag() } }
+                }
+            }
+            .background {
+                // Only the backing travels through the status and home-indicator areas.
+                // Keep the foreground's UIKit hit and accessibility geometry unmasked.
+                ZStack {
+                    Ink.drawer
+                    card.fill(Ink.canvas)
+                        .overlay { card.strokeBorder(Color.white.opacity(0.14 * Double(drawerProgress)), lineWidth: 1) }
+                        .shadow(color: .black.opacity(0.45 * Double(drawerProgress)), radius: 22, x: -leadingSign * 6, y: 0)
+                        .offset(x: contentShift)
+                }
+                .ignoresSafeArea(.container)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
         }
         .sensoryFeedback(.selection, trigger: studio.tab)
@@ -241,25 +253,6 @@ private struct Workspace: View {
 
     private func cancelDrag() {
         if case .dragging(let origin) = drawer { setDrawer(origin) }
-    }
-
-    private struct CardSurface: ViewModifier {
-        let radius: CGFloat
-        let progress: CGFloat
-
-        func body(content: Content) -> some View {
-            let card = RoundedRectangle(cornerRadius: radius, style: .continuous)
-            content
-                .mask { card.ignoresSafeArea(.container, edges: .vertical) }
-                .background { card.fill(Ink.canvas).ignoresSafeArea(.container, edges: .vertical) }
-                .overlay {
-                    if progress > 0.01 {
-                        card.strokeBorder(Color.white.opacity(0.14 * Double(progress)), lineWidth: 1)
-                            .ignoresSafeArea(.container, edges: .vertical)
-                            .allowsHitTesting(false)
-                    }
-                }
-        }
     }
 
     @ViewBuilder private var sections: some View {

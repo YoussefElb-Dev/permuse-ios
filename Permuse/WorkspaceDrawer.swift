@@ -1,4 +1,32 @@
 import SwiftUI
+import UIKit
+
+/// A system button gives the drawer chrome and VoiceOver the same 44-point hit target,
+/// including on older versions of SwiftUI while the panel is translated.
+private struct DrawerDismissButton: UIViewRepresentable {
+    let close: () -> Void
+
+    final class Coordinator: NSObject {
+        var close: () -> Void
+        init(_ close: @escaping () -> Void) { self.close = close }
+        @objc func dismissDrawer() { close() }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(close) }
+
+    func makeUIView(context: Context) -> UIButton {
+        let button = UIButton(type: .system)
+        let symbol = UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+        button.setImage(UIImage(systemName: "xmark", withConfiguration: symbol), for: .normal)
+        button.tintColor = UIColor(Ink.paper)
+        button.accessibilityLabel = "Close sidebar"
+        button.accessibilityIdentifier = "drawer-close"
+        button.addTarget(context.coordinator, action: #selector(Coordinator.dismissDrawer), for: .touchUpInside)
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) { context.coordinator.close = close }
+}
 
 struct WorkspaceDrawer: View {
     @EnvironmentObject private var studio: Studio
@@ -39,17 +67,9 @@ struct WorkspaceDrawer: View {
                         .floatingCircle()
                 }
                 .accessibilityLabel("Search chats")
-                Button(action: close) {
-                    Label("Close sidebar", systemImage: "xmark")
-                        .labelStyle(.iconOnly)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Ink.muted)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .background { Color.clear.frame(width: 44, height: 44).floatingCircle().allowsHitTesting(false) }
-                .accessibilityIdentifier("drawer-close")
+                DrawerDismissButton(close: close)
+                    .frame(width: 44, height: 44)
+                    .background { Color.clear.floatingCircle().allowsHitTesting(false).accessibilityHidden(true) }
             }
             .padding(.top, 4)
 
