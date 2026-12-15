@@ -13,7 +13,7 @@ concurrency:
 jobs:
   verify-and-package:
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -25,6 +25,10 @@ jobs:
           # The source ZIP, build record and artifact name refer to the revision tested here.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Initialize the selected Xcode and simulator services
+        run: |
+          sudo xcode-select --switch "$DEVELOPER_DIR"
+          xcodebuild -checkFirstLaunchStatus || sudo xcodebuild -runFirstLaunch
       - name: Generate project with pinned XcodeGen 2.44.1
         run: xcodebuild -version && bash scripts/xcodegen.sh
       - name: Core contracts
@@ -35,11 +39,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build
-          xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.2' -parallel-testing-enabled NO -resultBundlePath build/PermuseTests.xcresult | tee build/test.log
+          device=$(python3 scripts/ci_simulator.py native)
+          trap 'xcrun simctl delete "$device" || true' EXIT
+          xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO -resultBundlePath build/PermuseTests.xcresult | tee build/test.log
       - name: Check material pill and drawer on iOS 18.5
         run: |
           set -euo pipefail
-          xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.5' -parallel-testing-enabled NO -only-testing:PermuseUITests/FolioNavigationUITests -only-testing:PermuseUITests/PermuseUITests/testDrawerPullCanCancelThenCloseAndReopenFromEdge -resultBundlePath build/FallbackTests.xcresult | tee build/fallback.log
+          device=$(python3 scripts/ci_simulator.py fallback)
+          trap 'xcrun simctl delete "$device" || true' EXIT
+          xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO -only-testing:PermuseUITests/FolioNavigationUITests -only-testing:PermuseUITests/PermuseUITests/testDrawerPullCanCancelThenCloseAndReopenFromEdge -resultBundlePath build/FallbackTests.xcresult | tee build/fallback.log
       - name: Export XCTest evidence
         if: always()
         run: |
@@ -78,6 +86,10 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Initialize the selected Xcode and simulator services
+        run: |
+          sudo xcode-select --switch "$DEVELOPER_DIR"
+          xcodebuild -checkFirstLaunchStatus || sudo xcodebuild -runFirstLaunch
       - run: bash scripts/xcodegen.sh && bash scripts/record-motion.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
