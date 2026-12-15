@@ -46,9 +46,12 @@ final class FolioNavigationUITests: XCTestCase {
         }
 
         try checkSurface("Chat edges", xFraction: 0.18)
-        sidebar.tap(); ready(app.buttons["Close sidebar"])
+        sidebar.tap()
+        let close = app.buttons["drawer-close"]; ready(close)
+        XCTAssertEqual(close.label, "Close sidebar")
         // Sample the exposed chat card, not the drawer: the 1.7 drawer was already uniform.
         try checkSurface("Exposed chat card edges", xFraction: 0.90)
+        close.tap(); ready(sidebar)
     }
     func testNavigationWalkthrough() {
         let app=launch(); let side=app.buttons["sidebar"]

@@ -40,13 +40,16 @@ struct WorkspaceDrawer: View {
                 }
                 .accessibilityLabel("Search chats")
                 Button(action: close) {
-                    Image(systemName: "xmark")
+                    Label("Close sidebar", systemImage: "xmark")
+                        .labelStyle(.iconOnly)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Ink.muted)
                         .frame(width: 44, height: 44)
-                        .floatingCircle()
+                        .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Close sidebar")
+                .buttonStyle(.plain)
+                .background { Color.clear.frame(width: 44, height: 44).floatingCircle().allowsHitTesting(false) }
+                .accessibilityIdentifier("drawer-close")
             }
             .padding(.top, 4)
 

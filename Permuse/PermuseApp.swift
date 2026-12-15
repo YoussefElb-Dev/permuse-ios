@@ -171,8 +171,11 @@ private struct Workspace: View {
                 .allowsHitTesting(drawer == .open)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // The background catches drawer pans without restricting the native pill's hit region.
-            .background { (drawer == .closed ? Ink.canvas : Ink.drawer).ignoresSafeArea(.container) }
+            .contentShape(Rectangle())
+            .background {
+                (drawer == .closed ? Ink.canvas : Ink.drawer).ignoresSafeArea(.container)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
             .environment(\.layoutDirection, .leftToRight)
             .coordinateSpace(name: "workspace")
 

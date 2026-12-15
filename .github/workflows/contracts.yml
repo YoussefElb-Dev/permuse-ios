@@ -34,7 +34,8 @@ jobs:
           xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.2' -parallel-testing-enabled NO -resultBundlePath build/PermuseTests.xcresult | tee build/test.log
       - name: Check material pill and drawer on iOS 18.5
         run: |
-          xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.5' -parallel-testing-enabled NO -only-testing:PermuseUITests/FolioNavigationUITests -only-testing:PermuseUITests/PermuseUITests/testDrawerPullCanCancelThenCloseAndReopenFromEdge -resultBundlePath build/FallbackTests.xcresult -quiet
+          set -euo pipefail
+          xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.5' -parallel-testing-enabled NO -only-testing:PermuseUITests/FolioNavigationUITests -only-testing:PermuseUITests/PermuseUITests/testDrawerPullCanCancelThenCloseAndReopenFromEdge -resultBundlePath build/FallbackTests.xcresult | tee build/fallback.log
       - name: Export XCTest evidence
         if: always()
         run: |
@@ -50,6 +51,7 @@ jobs:
           name: permuse-tests-${{ github.sha }}
           path: |
             build/test.log
+            build/fallback.log
             build/evidence
             build/PermuseTests.xcresult
             build/FallbackTests.xcresult
