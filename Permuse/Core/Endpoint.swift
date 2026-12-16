@@ -19,7 +19,7 @@ public enum Endpoint {
 }
 
 public enum PortalError: LocalizedError, Equatable {
-    case badBase, status(Int), badCatalog, badReply, emptyReply, unfinished, tooLarge, serverEvent
+    case badBase, status(Int), badCatalog, badReply, emptyReply, unfinished, truncated, filtered, invalidImage, tooLarge, contextTooLarge, serverEvent
     public var errorDescription: String? {
         switch self {
         case .badBase: return "Enter an HTTPS base URL, including its version path if needed. Leave off /models, /chat/completions, credentials and query strings."
@@ -32,7 +32,11 @@ public enum PortalError: LocalizedError, Equatable {
         case .badReply: return "The response was not a compatible text chat completion."
         case .emptyReply: return "The provider finished without any displayable text. Check that this is a text chat model."
         case .unfinished: return "Connection ended before the provider finished. Any partial reply was kept."
+        case .truncated: return "The provider stopped at its output limit. The partial reply was kept. Ask for a shorter answer to continue."
+        case .filtered: return "The provider stopped the reply due to its content policy. Any partial text was kept."
+        case .invalidImage: return "The attached images could not be sent. Use up to four JPEGs of at most 1 MB each."
         case .tooLarge: return "The provider’s response exceeded the on-device size limit."
+        case .contextTooLarge: return "This conversation is too large to send. Start a new conversation to continue."
         case .serverEvent: return "The provider interrupted the response. Check the model and your account."
         }
     }

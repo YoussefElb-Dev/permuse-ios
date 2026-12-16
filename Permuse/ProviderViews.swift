@@ -96,7 +96,10 @@ struct ModelList: View {
         let current = selected ?? fixed ?? studio.library.chosen ?? studio.library.providers.first?.id
         let p = studio.provider(current)
         List {
-            if fixed == nil { Section("Provider") { Picker("Provider",selection:Binding<UUID?>(get:{current},set:{ selected = $0; search = ""; manual = "" })) { ForEach(studio.library.providers) { x in Text(x.name).tag(Optional(x.id)) } } } }
+            if fixed == nil { Section("Provider") { Picker("Provider",selection:Binding<UUID?>(get:{current},set:{ value in
+                if let value { studio.useProvider(value) }
+                selected = studio.library.chosen; search = ""; manual = ""
+            })) { ForEach(studio.library.providers) { x in Text(x.name).tag(Optional(x.id)) } } } }
             if let p {
                 Section { DisclosureGroup(isExpanded:$manualOpen) {
                     TextField("Exact model ID",text:$manual).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("manualID")
@@ -110,7 +113,7 @@ struct ModelList: View {
                     ForEach(matches,id:\.self) { m in Button { choose(m,p.id,false) } label:{ HStack { VStack(alignment:.leading,spacing:4) { Text(m).foregroundStyle(Ink.paper).fixedSize(horizontal:false,vertical:true); if p.manual.contains(m) { Text("Manual ID").font(.caption).foregroundStyle(Ink.muted) } }; Spacer(); if m == p.selected { Image(systemName:"checkmark").foregroundStyle(Ink.accent) } }.frame(minHeight:44) }.accessibilityAddTraits(m == p.selected ? .isSelected : []).accessibilityIdentifier("model-\(m)") }
                 } header:{ Text("Catalog · \(p.name)") } footer:{ Text("Providers can list non-chat models too. Pick a model that supports text chat completions.") }
             }
-        }.scrollContentBackground(.hidden).background(Ink.canvas).alert("Check model ID",isPresented:Binding(get:{error != nil},set:{if !$0 {error = nil}})) { Button("OK") { error = nil } } message:{ Text(error ?? "") }
+        }.scrollContentBackground(.hidden).background(Ink.canvas).navigationTitle(fixed == nil ? "Conversation route" : "Choose model").alert("Check model ID",isPresented:Binding(get:{error != nil},set:{if !$0 {error = nil}})) { Button("OK") { error = nil } } message:{ Text(error ?? "") }
     }
     private func choose(_ value:String,_ id:UUID,_ isManual:Bool) { do { try studio.useModel(value,provider:id,manual:isManual); done() } catch { self.error = error.localizedDescription } }
 }

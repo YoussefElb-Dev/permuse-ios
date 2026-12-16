@@ -48,6 +48,22 @@ import XCTest
         XCTAssertNotNil(studio.discoveryNotes[id]); XCTAssertEqual(studio.provider(id)?.selected, "lab/manual")
         studio.draft = "Hello"; XCTAssertTrue(studio.canSend)
     }
+    func testNewProviderRequiresExplicitModelSelection() async throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        let studio = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
+        let id = try studio.saveProvider(existing: nil, name: "Catalog", base: "https://fixture.example/v1", key: nil, manual: "", stream: true)
+        let found = try await eventually { !studio.scanning.contains(id) }
+        XCTAssertTrue(found)
+        XCTAssertEqual(studio.provider(id)?.models, ["atelier/brief", "atelier/longform"])
+        XCTAssertNil(studio.provider(id)?.selected)
+        studio.draft = "Hello"
+        XCTAssertFalse(studio.canSend)
+        try studio.useModel("atelier/brief", provider: id)
+        XCTAssertEqual(studio.library.chosen, id)
+        XCTAssertTrue(studio.canSend)
+    }
+
     func testSimulatorKeychainRoundTripAndDelete() async throws {
         let vault = KeychainVault(service: "app.permuse.simulator-tests." + UUID().uuidString), id = UUID()
         defer { try? vault.remove(id) }

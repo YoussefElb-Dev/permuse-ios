@@ -1,8 +1,21 @@
 #!/bin/bash
 set -euo pipefail
-: "${OUTPUT_DIR:=$PWD/dist}"
-rev=$(git rev-parse HEAD); mkdir -p "$OUTPUT_DIR" build/package/Payload
-xcodebuild archive -project Permuse.xcodeproj -scheme Permuse -configuration Release -destination 'generic/platform=iOS' -archivePath "$PWD/build/Permuse.xcarchive" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' DEVELOPMENT_TEAM=''
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+cd "$repo_root"
+: "${OUTPUT_DIR:=$repo_root/dist}"
+if [[ "$OUTPUT_DIR" != /* ]]; then OUTPUT_DIR="$repo_root/$OUTPUT_DIR"; fi
+
+status="$(git status --porcelain --untracked-files=all)"
+if [[ -n "$status" ]]; then
+  printf '%s\n' 'Refusing to package a dirty checkout. Commit or remove tracked and untracked changes first.' >&2
+  git status --short >&2
+  exit 1
+fi
+
+rev="$(git rev-parse HEAD)"
+mkdir -p "$OUTPUT_DIR" build/package/Payload
+OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd -P)"
+xcodebuild archive -project Permuse.xcodeproj -scheme Permuse -configuration Release -destination 'generic/platform=iOS' -archivePath "$repo_root/build/Permuse.xcarchive" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' DEVELOPMENT_TEAM=''
 app=build/package/Payload/Permuse.app
 # Copy the executable and resources, preserving modes. Remove any linker ad-hoc signature.
 if [[ -e "$app" ]]; then rm -rf "$app"; fi

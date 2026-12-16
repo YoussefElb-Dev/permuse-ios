@@ -1,40 +1,28 @@
 # Permuse delivery status
 
-Updated: 2026-12-12
+The revised source and test cases are present, but **this revision is unverified**. There is no passing macOS run or unsigned IPA recorded for its integrated commit. The `1.0.0 (1)` bundle version alone does not identify a build. Use the current run’s commit SHA and `BUILD.txt`.
 
-## Implemented and inspected (runtime evidence follows)
+## Present in the revised source
 
-- [x] A new private GitHub repository exists at `YoussefElb-Dev/permuse-ios`.
-- [x] An isolated workspace is used at `C:\Users\youss\Projects\permuse-iphone-59uptxxi`.
-- [x] App name, bundle identifier, version `1.0.0 (1)`, and iOS deployment target `17.0` are defined.
-- [x] Original Permuse folded page mark was generated once and added as the app icon and in-app seal.
-- [x] Near-black canvas, graphite surfaces, warm neutral text, serif display headings, and system Dynamic Type are implemented.
-- [x] Three tabs exist: Chat, Library, and Providers.
-- [x] Chat composer shows the pinned provider and model before sending.
-- [x] Existing conversations keep their provider UUID, provider name, and model.
-- [x] Custom HTTPS OpenAI-compatible providers are configurable.
-- [x] NVIDIA NIM is available as a prefilled provider preset.
-- [x] Per-provider `/models` discovery removes blanks, deduplicates IDs, and sorts them.
-- [x] Manual model entry is explicit and retained as a provider-scoped fallback.
-- [x] Key values use `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`; they are excluded from the JSON library.
-- [x] Conversation JSON is stored under Application Support with complete file protection and atomic writes.
-- [x] Streaming accepts SSE comments, CRLF, multiline data, Unicode split across bytes, `[DONE]`, and finish reasons.
-- [x] Network redirects are declined and unsafe base URLs, credentials, query strings, and route suffixes are rejected.
-- [x] Response size caps, cancellation, bounded URL sessions, and provider status errors are implemented.
-- [x] Partial replies remain visible when stopped; interrupted writing entries recover as stopped after relaunch.
-- [x] Reduce Motion changes waiting glow to a static dot; VoiceOver gets status announcements; controls use Dynamic Type.
-- [x] Chat answers support selectable text, code blocks, code-copy and reply-copy feedback with five-minute local paste expiration.
-- [x] Swift Package contract suite passed on GitHub Actions run `49034597121` before the app target was added.
-- [x] XcodeGen project definition and unsigned IPA workflow are included in source.
+| Area | Behavior to verify |
+| --- | --- |
+| Model selection | Discovery lists candidates without selecting one. A user chooses a catalog model or enters an exact ID. A refresh can clear a missing catalog selection for new chats. An existing thread keeps its original provider and model. |
+| Images | Photos and Files feed the same JPEG importer. Each message accepts up to four images, at most 2,048 pixels on the longest edge and 1,000,000 bytes per JPEG. A user can send text only, images only, or both. |
+| Conversation context | Later requests in the same thread include earlier completed messages and their JPEGs, including when the new message is text only. Partial assistant replies stay visible locally and are excluded from context. The encoded request limit is 16 MiB. |
+| Local privacy and recovery | The protected library stores profiles, messages and sent JPEGs. Both the library and on-device recovery copies are excluded from backups. Keys use device-only, when-unlocked Keychain storage. The configured provider receives the request directly. |
+| Build | The workflow runs Swift package, app-hosted and UI tests, then validates an unsigned arm64 iPhoneOS IPA and source ZIP against the checkout. Only successful packaging on a `main` push or manual run produces a downloadable package artifact. No Apple credentials or Release publication are configured. |
 
-## Release gates and evidence
+## Checks pending for this revision
 
-- [x] Full application and original two app-hosted/two UI tests passed on the iPhone 16 Pro / iOS 18.5 simulator in [run 49036530116](https://github.com/YoussefElb-Dev/permuse-ios/actions/runs/49036530116). That run was **not** a release: the device archive built, but package validation rejected its bundle metadata.
-- The final [v1.0.0 release record](https://github.com/YoussefElb-Dev/permuse-ios/releases/tag/v1.0.0) lists the exact passing revision, CI run, expanded suite counts and SHA-256 values. `BUILD.txt` and `SHA256SUMS` accompany the files. Final release status is established by that record, not by a source tick box.
+Local checks on 2026-12-16 passed for all 22 Swift source and test files using the official Swift 6.2.3 frontend parser in Swift 5 language mode. Project and workflow YAML, asset JSON, asset file references, and the privacy plist parsed successfully. The workflow passed actionlint 1.7.12. Its simulator selector passed a command-output fixture, the source ZIP verifier passed a clean temporary Git snapshot, and the IPA verifier accepted a synthetic device fixture and rejected a simulator fixture. These checks do not establish Apple SDK typechecking, a successful build, XCTest results, a real IPA, or live-provider behavior.
 
-## Pending or requiring user hardware/account
+- [ ] Run [Build Permuse for iPhone](.github/workflows/contracts.yml) on the integrated commit. Record the SHA, run URL, Xcode/Swift/SDK versions and selected simulator from the job log. CI prefers Xcode 16.4 and an eligible iPhone 16 Pro on iOS 18.5, with fallbacks to an available compatible iPhone and the runner-selected Xcode.
+- [ ] Confirm the [core tests](Tests/Core) pass, including request encoding, context limits, explicit model selection and transport behavior. Confirm the [app-hosted tests](Tests/App) and [UI tests](Tests/UI) pass on the selected simulator. New vision and library recovery tests are fixtures and do not call a live provider.
+- [ ] On a successful `main` push or manual dispatch, package verification uploads `permuse-release-<full-commit-sha>` for 30 days. Download it from that Actions run and check `BUILD.txt` and `SHA256SUMS` before local signing. It contains the unsigned IPA, source ZIP, checksums, and build metadata. Pull requests run archive and package validation but upload no artifacts. The workflow does not publish a GitHub Release.
+- [ ] Sign locally and install on an iPhone. With non-sensitive sample images and a live vision-capable provider, exercise both system pickers, image-only and captioned messages, removal before send, the four-photo limit and a text-only follow-up. Reopen the thread after relaunch. Check locked-device behavior, VoiceOver and Reduce Motion on hardware. GitHub CI cannot establish these results.
 
-- [ ] Physical iPhone installation, signing/provisioning, Keychain behavior on a locked device, VoiceOver, and Reduce Motion require the user’s iPhone.
-- [ ] Live provider checks require a user-supplied provider key; no key is committed or placed in GitHub Actions.
-- [ ] Apple App Store submission, privacy nutrition labels, support URL, screenshots, and distribution certificate are outside this unsigned build.
-- [ ] The generated icon has not been evaluated on a physical Home Screen at every appearance and icon-size context.
+## Historical evidence for earlier revisions only
+
+The previous handoff cited [an early SwiftPM run](https://github.com/YoussefElb-Dev/permuse-ios/actions/runs/49034597121) and [a simulator run](https://github.com/YoussefElb-Dev/permuse-ios/actions/runs/49036530116). It recorded that the latter passed its then-current simulator tests and built a device archive, but packaging rejected bundle metadata. It also linked the [historical v1.0.0 release record](https://github.com/YoussefElb-Dev/permuse-ios/releases/tag/v1.0.0). Those records apply only to those revisions. Their tests, binaries, and hashes do not validate the revised source or its new image tests. They are not a passing result or release for the current commit.
+
+For the current build procedure, see [GitHub setup, artifact download and sideloading](SIDeloading.md).

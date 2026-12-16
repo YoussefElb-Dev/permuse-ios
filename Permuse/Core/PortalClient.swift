@@ -38,12 +38,18 @@ struct PortalClient: PortalServing {
         let request = try Wire.chat(base:base,key:key,model:model,messages:context,stream:stream)
         try await withBytes(request) { bytes,http in
             if http.mimeType?.lowercased().contains("json") == true || !stream {
-                let text = try Wire.full(await bounded(bytes)); try Task.checkCancellation(); await receive(text); return
+                let result = try Wire.fullResult(await bounded(bytes)); try Task.checkCancellation()
+                await receive(result.text)
+                if let problem = result.problem { throw problem }
+                return
             }
             var frames = EventFrames(), size = 0, produced = false, finished = false
             func emit(_ value: String) async throws -> Bool {
                 try Task.checkCancellation(); switch try Wire.event(value) {
                 case .end: finished = true; return true
+                case .interrupted(let text, let problem):
+                    if !text.isEmpty { await receive(text) }
+                    throw problem
                 case .piece(let text, let last):
                     if !text.isEmpty { produced = true; await receive(text) }; if last { finished = true }; return last
                 }

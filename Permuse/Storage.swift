@@ -34,20 +34,110 @@ struct KeychainVault: TokenVault {
 
 struct ShelfDisk {
     let folder: URL
+
+    enum CorruptLibrary: LocalizedError {
+        case decoding
+        case unsupportedVersion(Int)
+
+        var errorDescription: String? {
+            switch self {
+            case .decoding: return "The saved library cannot be decoded."
+            case .unsupportedVersion(let version): return "The saved library uses unsupported version \(version)."
+            }
+        }
+    }
+
+    enum PreservationError: LocalizedError {
+        case libraryIsReadable
+        case sourceChanged
+        case copyMismatch
+
+        var errorDescription: String? {
+            switch self {
+            case .libraryIsReadable: return "The saved library is readable and does not need recovery."
+            case .sourceChanged: return "The saved library changed during recovery. No copy was kept."
+            case .copyMismatch: return "The recovery copy did not match the saved library."
+            }
+        }
+    }
+
     static func standard() -> ShelfDisk {
         let dir = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
         return ShelfDisk(folder:dir.appendingPathComponent("Permuse",isDirectory:true))
     }
     var file: URL { folder.appendingPathComponent("Library-v1.json") }
     func read() throws -> Library {
+        let data: Data
         do {
-            let data = try Data(contentsOf:file); var lib = try JSONDecoder().decode(Library.self,from:data)
-            guard lib.version == 1 else { throw CocoaError(.coderReadCorrupt) }; lib.recover(); return lib
+            data = try Data(contentsOf:file)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile { return Library() }
+        var library = try decode(data)
+        library.recover()
+        return library
+    }
+    func preserveCorruptFile() throws -> URL {
+        let fm = FileManager.default
+        let original = try Data(contentsOf:file)
+        do {
+            _ = try decode(original)
+            throw PreservationError.libraryIsReadable
+        } catch is CorruptLibrary { }
+
+        let recoveryFolder = folder.appendingPathComponent("Recovery",isDirectory:true)
+        try fm.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.protectionKey:FileProtectionType.complete])
+        try fm.setAttributes([.protectionKey:FileProtectionType.complete],ofItemAtPath:folder.path)
+        try excludeFromBackup(folder)
+        try fm.createDirectory(at:recoveryFolder,withIntermediateDirectories:true,attributes:[.protectionKey:FileProtectionType.complete])
+        try fm.setAttributes([.protectionKey:FileProtectionType.complete],ofItemAtPath:recoveryFolder.path)
+        try excludeFromBackup(recoveryFolder)
+
+        let copy = recoveryFolder.appendingPathComponent("Library-v1-\(UUID().uuidString).json")
+        var created = false
+        do {
+            // UUID in the filename prevents collisions. Atomic writing keeps an
+            // interrupted recovery attempt from leaving a partial copy behind.
+            try original.write(to:copy,options:[.atomic,.completeFileProtection])
+            created = true
+            try fm.setAttributes([.protectionKey:FileProtectionType.complete],ofItemAtPath:copy.path)
+            try excludeFromBackup(copy)
+
+            let copiedData = try Data(contentsOf:copy)
+            guard copiedData == original else { throw PreservationError.copyMismatch }
+            do {
+                _ = try decode(copiedData)
+                throw PreservationError.copyMismatch
+            } catch is CorruptLibrary { }
+
+            let currentData = try Data(contentsOf:file)
+            guard currentData == original else { throw PreservationError.sourceChanged }
+            do {
+                _ = try decode(currentData)
+                throw PreservationError.sourceChanged
+            } catch is CorruptLibrary { }
+            return copy
+        } catch {
+            if created { try? fm.removeItem(at:copy) }
+            throw error
+        }
     }
     func save(_ lib: Library) throws {
         let fm = FileManager.default; try fm.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.protectionKey:FileProtectionType.complete])
         var dir = folder; var vals = URLResourceValues(); vals.isExcludedFromBackup = true; try dir.setResourceValues(vals)
         let data = try JSONEncoder().encode(lib); try data.write(to:file,options:[.atomic,.completeFileProtection])
+    }
+
+    private func decode(_ data: Data) throws -> Library {
+        let library: Library
+        do { library = try JSONDecoder().decode(Library.self,from:data) }
+        catch { throw CorruptLibrary.decoding }
+        guard library.version == 1 else { throw CorruptLibrary.unsupportedVersion(library.version) }
+        return library
+    }
+
+    private func excludeFromBackup(_ url: URL) throws {
+        var protectedURL = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try protectedURL.setResourceValues(values)
     }
 }

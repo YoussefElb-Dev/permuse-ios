@@ -14,7 +14,7 @@ struct HistoryView: View {
             } else { ForEach(items) { t in
                 Button { studio.open(t.id) } label: { VStack(alignment:.leading,spacing:9) {
                     HStack(alignment:.firstTextBaseline) { Text(t.title).font(.headline).foregroundStyle(Ink.paper).lineLimit(2); Spacer(); Image(systemName:"chevron.right").font(.caption).foregroundStyle(Ink.muted) }
-                    Text(t.messages.last(where:{ !$0.text.isEmpty })?.text ?? "").font(.subheadline).foregroundStyle(Ink.muted).lineLimit(2)
+                    Text(preview(for:t)).font(.subheadline).foregroundStyle(Ink.muted).lineLimit(2)
                     Text("\(t.route.providerName) · \(t.updated.formatted(date:.abbreviated,time:.shortened))").font(.caption2).foregroundStyle(Ink.muted)
                 }.padding(.vertical,8).frame(maxWidth:.infinity,alignment:.leading) }.buttonStyle(Press()).accessibilityIdentifier("thread-\(t.id.uuidString)").accessibilityHint("Opens this conversation").listRowBackground(Ink.surface)
                     .swipeActions(edge:.trailing,allowsFullSwipe:false) { Button(role:.destructive) { deleteID = t.id } label: { Label("Delete",systemImage:"trash") }; Button { title = t.title; renameID = t.id } label: { Label("Rename",systemImage:"pencil") }.tint(Ink.raised) }
@@ -25,5 +25,26 @@ struct HistoryView: View {
         .toolbar { ToolbarItem(placement:.topBarTrailing) { Button { studio.newChat() } label: { Image(systemName:"square.and.pencil") }.accessibilityLabel("New conversation") } }
         .alert("Rename conversation",isPresented:Binding(get:{renameID != nil},set:{if !$0 {renameID = nil}})) { TextField("Title",text:$title); Button("Save") { if let id = renameID { studio.rename(id,to:title) } }; Button("Cancel",role:.cancel) {} }
         .confirmationDialog("Delete this conversation?",isPresented:Binding(get:{deleteID != nil},set:{if !$0 {deleteID = nil}}),titleVisibility:.visible) { Button("Delete conversation",role:.destructive) { if let id = deleteID { studio.deleteThread(id) } }; Button("Cancel",role:.cancel) {} } message:{ Text("This removes the transcript from this iPhone. It cannot be undone.") }
+    }
+    private func preview(for thread:ChatThread) -> String {
+        guard let entry = thread.messages.last else { return "No messages yet" }
+        let speaker: String
+        if entry.role == .user { speaker = "You" }
+        else {
+            switch entry.state {
+            case .complete: speaker = "Assistant"
+            case .writing: speaker = "Assistant · Replying"
+            case .stopped: speaker = "Assistant · Stopped"
+            case .failed: speaker = "Assistant · Failed"
+            }
+        }
+        var content = entry.text
+        if content.isEmpty {
+            content = entry.images.isEmpty ? "No response text" : "\(entry.images.count) photo\(entry.images.count == 1 ? "" : "s")"
+        } else if !entry.images.isEmpty {
+            content += " · \(entry.images.count) photo\(entry.images.count == 1 ? "" : "s")"
+        }
+        if entry.role == .assistant && entry.state != .complete, let note = entry.note, !note.isEmpty { content += " · " + note }
+        return speaker + " · " + content
     }
 }

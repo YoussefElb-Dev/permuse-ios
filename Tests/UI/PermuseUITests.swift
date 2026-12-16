@@ -1,8 +1,11 @@
 import XCTest
 
 final class PermuseUITests: XCTestCase {
-    private func app() -> XCUIApplication {
-        let app = XCUIApplication(); app.launchArguments = ["-PermuseUITest"]; app.launch(); return app
+    private func app(holdingReply:Bool = false) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = holdingReply ? ["-PermuseUITest", "-HoldReply"] : ["-PermuseUITest"]
+        app.launch()
+        return app
     }
     func testEmptyWorkspaceOffersProviderConnection() {
         let app = app(); XCTAssertTrue(app.buttons["connectProvider"].waitForExistence(timeout:5)); XCTAssertTrue(app.tabBars.buttons["Providers"].exists)
@@ -10,6 +13,50 @@ final class PermuseUITests: XCTestCase {
     func testProviderEditorShowsAccessibilityLabels() {
         let app = app(); app.buttons["connectProvider"].tap(); app.tabBars.buttons["Providers"].tap(); app.buttons["addCustom"].tap()
         XCTAssertTrue(app.textFields["name"].waitForExistence(timeout:3)); XCTAssertTrue(app.textFields["base"].exists); XCTAssertTrue(app.secureTextFields["apiKey"].exists); XCTAssertTrue(app.textFields["manualOnSave"].exists)
+    }
+    func testAttachmentMenuOffersPhotosAndFilesWithoutOpeningDeviceLibrary() {
+        let app = app()
+        let addPhoto = app.buttons["Add photo"]
+        XCTAssertTrue(addPhoto.waitForExistence(timeout:5))
+        addPhoto.tap()
+        XCTAssertTrue(app.buttons["Choose from Photos"].waitForExistence(timeout:3))
+        XCTAssertTrue(app.buttons["Choose from Files"].exists)
+    }
+    func testActiveReplyCanBeReopenedAndProviderModelIsExplicit() {
+        let app = app(holdingReply:true)
+        app.buttons["connectProvider"].tap()
+        app.tabBars.buttons["Providers"].tap()
+        app.buttons["addCustom"].tap()
+        let name = app.textFields["name"]
+        XCTAssertTrue(name.waitForExistence(timeout:5))
+        name.tap(); name.typeText("Fixture provider")
+        let base = app.textFields["base"]
+        base.tap(); base.typeText("https://fixture.example/v1")
+        app.buttons["saveProvider"].tap()
+        XCTAssertTrue(app.buttons["provider-Fixture provider"].waitForExistence(timeout:5))
+
+        app.tabBars.buttons["Chat"].tap()
+        let route = app.buttons["route"]
+        XCTAssertTrue(route.waitForExistence(timeout:5))
+        let composer = app.descendants(matching:.any).matching(identifier:"composer").firstMatch
+        composer.tap(); composer.typeText("Fixture active reply")
+        XCTAssertTrue(route.label.contains("Choose model"))
+        XCTAssertFalse(app.buttons["send"].isEnabled)
+        route.tap()
+        let modelChoice = app.buttons["model-atelier/brief"]
+        XCTAssertTrue(modelChoice.waitForExistence(timeout:5))
+        modelChoice.tap()
+        XCTAssertTrue(route.label.contains("atelier/brief"))
+        XCTAssertTrue(app.buttons["send"].isEnabled)
+        app.buttons["send"].tap()
+        app.buttons["newChat"].tap()
+        let viewReply = app.buttons["View active reply"]
+        XCTAssertTrue(viewReply.waitForExistence(timeout:5))
+        viewReply.tap()
+        XCTAssertTrue(app.staticTexts["Fixture active reply"].waitForExistence(timeout:5))
+        let partial = app.staticTexts.matching(NSPredicate(format:"label CONTAINS[c] %@", "Start with the question")).firstMatch
+        XCTAssertTrue(partial.waitForExistence(timeout:5))
+        app.buttons["stop"].tap()
     }
     func testPresetDiscoveryChatAndReopen() {
         let app = app()

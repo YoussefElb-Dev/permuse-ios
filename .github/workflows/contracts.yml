@@ -2,7 +2,6 @@ name: Build Permuse for iPhone
 on:
   push:
     branches: [main]
-    paths-ignore: ['**/*.md']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -17,21 +16,75 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Generate project with pinned XcodeGen 2.44.1
-        run: xcodebuild -version && bash scripts/xcodegen.sh
+        run: bash scripts/xcodegen.sh
+      - name: Select Xcode and an available iPhone simulator
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          def output(*args, env=None):
+              return subprocess.check_output(args, env=env, text=True)
+
+          preferred = Path('/Applications/Xcode_16.4.app/Contents/Developer')
+          runner_default = Path(output('xcode-select', '-p').strip())
+          for developer in dict.fromkeys([preferred.resolve(), runner_default.resolve()]):
+              if not (developer / 'usr/bin/xcodebuild').is_file():
+                  print(f'Skipping missing Xcode at {developer}')
+                  continue
+              env = dict(os.environ, DEVELOPER_DIR=str(developer))
+              try:
+                  devices = json.loads(output('xcrun', 'simctl', 'list', 'devices', 'available', '--json', env=env))['devices']
+                  destinations = output('xcodebuild', '-project', 'Permuse.xcodeproj', '-scheme', 'Permuse', '-showdestinations', env=env)
+              except (subprocess.CalledProcessError, ValueError) as error:
+                  print(f'Could not discover destinations using {developer}: {error}')
+                  continue
+              # simctl can also see runtimes that the selected Xcode cannot use.
+              eligible = destinations.lower().partition('ineligible destinations')[0]
+              candidates = []
+              for runtime, group in devices.items():
+                  match = re.search(r'\.iOS-(\d+(?:-\d+)*)$', runtime)
+                  if not match:
+                      continue
+                  version = tuple(map(int, match[1].split('-')))
+                  for device in group:
+                      name, udid = device['name'], device['udid']
+                      if version[0] >= 17 and name.startswith('iPhone') and device['isAvailable'] and udid.lower() in eligible:
+                          baseline = version[:2] == (18, 5) and name == 'iPhone 16 Pro'
+                          candidates.append((baseline, version, device['state'] == 'Booted', name, udid))
+              if not candidates:
+                  print(f'No compatible iPhone for {developer}.\n{destinations}')
+                  continue
+              _, version, _, name, udid = max(candidates)
+              print(f'Using {developer} with {name}, iOS {".".join(map(str, version))}, UDID {udid}')
+              with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as exports:
+                  print(f'DEVELOPER_DIR={developer}', file=exports)
+                  print(f'SIMULATOR_UDID={udid}', file=exports)
+              break
+          else:
+              raise SystemExit('An installed Xcode and an available iPhone simulator for iOS 17 or later are required. See the destinations above.')
+          PY
+      - name: Log runner and selected toolchain versions
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcodebuild -showsdks
+          xcrun swift --version
       - name: Core contracts
-        run: swift test
-      - name: Test on iPhone 16 Pro simulator (iOS 18.5)
+        run: xcrun swift test
+      - name: Test on the selected iPhone simulator
         run: |
           set -euo pipefail
           mkdir -p build
-          xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.5' -parallel-testing-enabled NO -resultBundlePath build/PermuseTests.xcresult | tee build/test.log
+          xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" -parallel-testing-enabled NO -resultBundlePath build/PermuseTests.xcresult | tee build/test.log
       - name: Export XCTest evidence
         if: always()
         run: |
@@ -41,7 +94,7 @@ jobs:
             xcrun xcresulttool export attachments --path build/PermuseTests.xcresult --output-path build/evidence/attachments
           fi
       - name: Preserve test results
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: permuse-tests-${{ github.sha }}
@@ -52,13 +105,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
       - name: Archive iPhoneOS, verify IPA and package exact source
-        if: github.event_name != 'pull_request'
         run: bash scripts/package.sh
-      - name: Publish unsigned IPA, matching source and checksums
+      - name: Upload unsigned IPA, matching source and checksums
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: permuse-release-${{ github.sha }}
-          path: dist/
+          path: |
+            dist/Permuse-1.0.0-unsigned.ipa
+            dist/Permuse-1.0.0-source.zip
+            dist/SHA256SUMS
+            dist/BUILD.txt
           if-no-files-found: error
           retention-days: 30
