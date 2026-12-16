@@ -19,6 +19,7 @@ struct ChatView: View {
     @State private var imageImportTask: Task<Void,Never>?
     @State private var imageError: String?
     @State private var photoPickerPresented = false
+    @State private var choosingPhotoSource = false
     @State private var filePickerPresented = false
     @State private var photoImportTarget: PhotoImportTarget?
     @State private var fileImportTarget: PhotoImportTarget?
@@ -115,12 +116,14 @@ struct ChatView: View {
                         }.scrollIndicators(.hidden).accessibilityLabel("Selected photos")
                     }
                     HStack(alignment:.bottom,spacing:8) {
-                        Menu {
-                            Button { beginPhotoImport() } label:{ Label("Choose from Photos",systemImage:"photo.on.rectangle") }.disabled(studio.draftImages.count >= ImageAttachment.maxPerTurn || importingImages)
-                            Button { beginFileImport() } label:{ Label("Choose from Files",systemImage:"folder") }.disabled(studio.draftImages.count >= ImageAttachment.maxPerTurn || importingImages)
-                        } label: {
-                            Image(systemName:"photo").font(.body).frame(width:44,height:44).foregroundStyle(studio.draftImages.count < ImageAttachment.maxPerTurn ? Ink.accent : Ink.muted)
-                        }.buttonStyle(Press()).disabled(studio.draftImages.count >= ImageAttachment.maxPerTurn || importingImages).accessibilityLabel("Add photo").accessibilityValue(String(studio.draftImages.count) + " of \(ImageAttachment.maxPerTurn) photos attached").accessibilityHint("Choose photos from Photos or Files. Photos are resized and compressed before attachment.")
+                        Button { composing = false; choosingPhotoSource = true } label: {
+                            Image(systemName:"photo").font(.body).frame(width:44,height:44).contentShape(Rectangle()).foregroundStyle(studio.draftImages.count < ImageAttachment.maxPerTurn ? Ink.accent : Ink.muted)
+                        }.buttonStyle(.plain).disabled(studio.draftImages.count >= ImageAttachment.maxPerTurn || importingImages).accessibilityLabel("Add photo").accessibilityValue(String(studio.draftImages.count) + " of \(ImageAttachment.maxPerTurn) photos attached").accessibilityHint("Choose photos from Photos or Files. Photos are resized and compressed before attachment.")
+                        .confirmationDialog("Add photo",isPresented:$choosingPhotoSource,titleVisibility:.visible) {
+                            Button("Choose from Photos") { beginPhotoImport() }
+                            Button("Choose from Files") { beginFileImport() }
+                            Button("Cancel",role:.cancel) { }
+                        }
                         TextField("Message…",text:$studio.draft,axis:.vertical).lineLimit(1...6).textFieldStyle(.plain).font(.body).focused($composing).accessibilityLabel("Message").accessibilityIdentifier("composer").padding(.vertical,12).padding(.leading,6)
                         if studio.busyHere {
                             Button { studio.stop(); pulse += 1 } label: { Image(systemName:"stop.fill").frame(width:44,height:44).foregroundStyle(Ink.canvas).background(Ink.accent,in:Circle()) }.buttonStyle(Press()).accessibilityLabel("Stop response").accessibilityIdentifier("stop")
