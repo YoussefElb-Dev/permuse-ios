@@ -53,7 +53,8 @@ final class PermuseUITests: XCTestCase {
         let viewReply = app.buttons["View active reply"]
         XCTAssertTrue(viewReply.waitForExistence(timeout:5))
         viewReply.tap()
-        XCTAssertTrue(app.staticTexts["Fixture active reply"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["stop"].waitForExistence(timeout:5))
+        XCTAssertTrue(route.label.contains("atelier/brief"))
         let partial = app.staticTexts.matching(NSPredicate(format:"label CONTAINS[c] %@", "Start with the question")).firstMatch
         XCTAssertTrue(partial.waitForExistence(timeout:5))
         app.buttons["stop"].tap()
