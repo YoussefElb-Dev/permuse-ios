@@ -41,8 +41,8 @@ import VisionKit
             MediaCaptureController(kind: presented.kind) { images.receive($0, from: presented) }
                 .ignoresSafeArea()
         }
-        .confirmationDialog("Replace the image already in your draft?", isPresented: $confirmReplace, titleVisibility: .visible) {
-            Button("Replace draft image", role: .destructive) { attachPhoto() }
+        .confirmationDialog("Replace the first photo in your draft?", isPresented: $confirmReplace, titleVisibility: .visible) {
+            Button("Replace first draft photo", role: .destructive) { attachPhoto() }
             Button("Cancel", role: .cancel) {}
         }
         .onChange(of: scenePhase) { _, phase in
@@ -88,7 +88,7 @@ import VisionKit
             if let image = UIImage(data: jpeg) {
                 Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 360)
                     .accessibilityLabel("Captured photo")
-                Button(studio.imageDraft == nil ? "Add photo to draft" : "Replace draft image…") {
+                Button(studio.imageDraft == nil ? "Add photo to draft" : "Replace first draft photo…") {
                     if studio.imageDraft == nil { attachPhoto() } else { confirmReplace = true }
                 }
             } else { Text("The photo preview could not be opened.") }
@@ -156,7 +156,8 @@ import VisionKit
             draftError = "Unlock the conversation before adding to this draft."
             return
         }
-        studio.imageDraft = photo
+        // Camera review replaces the first photo while keeping any remaining attachments.
+        studio.draftPhotos = [photo] + Array(studio.draftPhotos.dropFirst())
         discard(); close()
     }
 

@@ -16,7 +16,7 @@ import SwiftUI
                 .modifier(FolioTestTraits())
                 #endif
                 .onChange(of: phase) { _, newPhase in
-                    if newPhase == .active { studio.checkInbox(); if studio.locked { studio.reload() } else { studio.refreshStale() } }
+                    if newPhase == .active { studio.checkInbox(); if studio.locked || studio.recoveryNeeded { studio.reload() } else { studio.refreshStale() } }
                     if newPhase == .background { studio.checkpoint(); studio.relockProjects() }
                 }
         }
@@ -26,17 +26,30 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject var studio: Studio
     @AppMotion private var motion
+    @State private var showingFreshStartConfirmation = false
     var body: some View {
         ZStack {
-            if studio.locked { lockedView.transition(motion.screen) }
+            if studio.recoveryNeeded { recoveryView.transition(motion.screen) }
+            else if studio.locked { lockedView.transition(motion.screen) }
             else { Workspace().transition(motion.screen) }
         }
         .animation(studio.locked ? nil : motion.selection, value: studio.locked)
         .sheet(item: $studio.assistantSheet, onDismiss: { studio.assistantInput = nil }) { item in
             AssistantToolSheet(item: item).environmentObject(studio).environmentObject(studio.skills)
         }
-        .task { studio.checkInbox(); studio.refreshStale(); studio.takeShortcut() }
-        .onReceive(NotificationCenter.default.publisher(for: .init("ShortcutDraftReady"))) { _ in studio.takeShortcut() }
+        .task {
+            guard !studio.locked, !studio.recoveryNeeded else { return }
+            studio.checkInbox(); studio.refreshStale(); studio.takeShortcut()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .init("ShortcutDraftReady"))) { _ in
+            if !studio.locked && !studio.recoveryNeeded { studio.takeShortcut() }
+        }
+        .confirmationDialog("Start with a new library?", isPresented: $showingFreshStartConfirmation, titleVisibility: .visible) {
+            Button("Preserve Copy and Start Fresh", role: .destructive) { studio.recoverCorruptLibrary() }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Permuse will first preserve the unreadable library in a protected copy on this iPhone. The original will only be replaced after that copy is verified.")
+        }
         .alert("Permuse", isPresented: Binding(get: { studio.notice != nil }, set: { if !$0 { studio.notice = nil } })) {
             Button("OK") { studio.notice = nil }
         } message: { Text(studio.notice ?? "") }
@@ -47,6 +60,18 @@ struct RootView: View {
             Intro(index: "Local library", title: "Library unavailable", detail: "Unlock your iPhone and try again. Permuse will not replace a file it cannot read.")
             Button { studio.reload() } label: { ActionLabel(title: "Try again", icon: "arrow.clockwise", filled: true) }.buttonStyle(Press())
         }.padding(24).canvas()
+    }
+
+    private var recoveryView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Seal()
+                Intro(index: "Local library", title: "Library needs recovery", detail: "Permuse cannot read the saved library in its current format. The original stays untouched unless you choose to start fresh.")
+                NoteBox(icon: "externaldrive", text: "Protected recovery copies stay on this iPhone and are excluded from device backups.")
+                Button { studio.reload() } label: { ActionLabel(title: "Try again", icon: "arrow.clockwise", filled: true) }.buttonStyle(Press())
+                Button { showingFreshStartConfirmation = true } label: { ActionLabel(title: "Start fresh", icon: "arrow.counterclockwise") }.buttonStyle(Press())
+            }.padding(24).frame(maxWidth: 520, alignment: .leading)
+        }.canvas()
     }
 }
 

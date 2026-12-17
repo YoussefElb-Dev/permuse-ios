@@ -14,8 +14,15 @@ public struct Turn: Codable, Equatable, Sendable {
     public let role: Role
     public let content: String
     public var file: UploadContent?
-    public var image: Data?
-    public init(role: Role, content: String, image: Data? = nil, file: UploadContent? = nil) { self.file = file; self.role = role; self.content = content; self.image = image }
+    public var images: [Data]
+    public var image: Data? {
+        get { images.first }
+        set { images = newValue.map { [$0] } ?? [] }
+    }
+    public init(role: Role, content: String, image: Data? = nil, images: [Data] = [], file: UploadContent? = nil) {
+        self.file = file; self.role = role; self.content = content
+        self.images = images.isEmpty ? image.map { [$0] } ?? [] : images
+    }
 }
 public enum ReplyInterruption: String, Codable, Sendable { case length, contentFilter = "content_filter" }
 public enum Delta: Equatable { case piece(String, finished: Bool), interrupted(String, ReplyInterruption), end }
@@ -72,10 +79,10 @@ public enum Wire {
         enum Keys: CodingKey { case role, content }
         func encode(to encoder: Encoder) throws {
             var c = encoder.container(keyedBy: Keys.self); try c.encode(turn.role, forKey: .role)
-            guard turn.image != nil || turn.file != nil else { try c.encode(turn.content,forKey:.content); return }
+            guard !turn.images.isEmpty || turn.file != nil else { try c.encode(turn.content,forKey:.content); return }
             struct Part: Encodable { let type: String; var text: String?; var image_url: [String:String]?; var file: [String:String]? }
-            var parts = [Part(type:"text",text:turn.content)]
-            if let image = turn.image { parts.append(Part(type:"image_url",image_url:["url":"data:image/jpeg;base64," + image.base64EncodedString()])) }
+            var parts = turn.content.isEmpty ? [] : [Part(type:"text",text:turn.content)]
+            for image in turn.images { parts.append(Part(type:"image_url",image_url:["url":"data:image/jpeg;base64," + image.base64EncodedString()])) }
             if let f = turn.file { parts.append(Part(type:"file",file:["filename":f.name,"file_data":"data:" + f.mime + ";base64," + f.data.base64EncodedString()])) }
             try c.encode(parts,forKey:.content)
         }

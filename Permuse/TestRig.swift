@@ -23,6 +23,7 @@ struct FolioTestTraits: ViewModifier {
         if flags.contains("-MotionFixture"), !flags.contains("-KeepLibrary") {
             var provider = Provider(name: "Studio", base: "https://fixture.example/v1")
             provider.updateCatalog(["atelier/brief", "gpt-6.2-sol"])
+            provider.selected = "atelier/brief"
             let route = ChatRoute(providerID: provider.id, providerName: provider.name, model: "atelier/brief")
             let threads = ["Reading notes", "Ideas for the weekend"].map { title in
                 ChatThread(route: route, title: title, messages: [Entry(role: .user, text: title)])

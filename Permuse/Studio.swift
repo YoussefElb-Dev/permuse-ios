@@ -41,6 +41,7 @@ import LocalAuthentication
     @Published private(set) var discoveryNotes: [UUID:String] = [:]
     @Published var notice: String?
     @Published private(set) var locked: Bool
+    @Published private(set) var recoveryNeeded = false
     let ephemeral: Bool
     private var volatileImages: [UUID:Data] = [:]
     @Published var focusEntry: UUID?
@@ -67,9 +68,9 @@ import LocalAuthentication
         if let working,library.threads.first(where:{$0.id==working}).map({projectPrivacy.protectedProjects.contains($0.project ?? UUID())}) == true {stop()}
         checkpoint()
         for t in library.threads where projectPrivacy.protectedProjects.contains(t.project ?? UUID()) {
-            drafts[t.id.uuidString]=nil;imageDrafts[t.id.uuidString]=nil;uploadDrafts[t.id.uuidString]=nil
+            drafts[t.id.uuidString]=nil;photoDrafts[t.id.uuidString]=nil;uploadDrafts[t.id.uuidString]=nil
         }
-        if let t=thread,projectPrivacy.protectedProjects.contains(t.project ?? UUID()) {library.lastThread=nil;draft="";imageDraft=nil;uploadDraft=nil;focusEntry=nil}
+        if let t=thread,projectPrivacy.protectedProjects.contains(t.project ?? UUID()) {library.lastThread=nil;draft="";draftPhotos=[];uploadDraft=nil;focusEntry=nil}
         unlockedProjects.removeAll(); privacyEpoch += 1
     }
     var visibleDrives: [DriveGrant] { (library.driveGrants ?? []).filter {canAccess($0.project)} }
@@ -95,11 +96,16 @@ import LocalAuthentication
     func updateBench(_ change: (inout Workbench)->Void) { guard !ephemeral, !locked else { return }; var b = library.workbench ?? Workbench(); change(&b); library.workbench = b; persist() }
     func temporary() -> Studio { Studio(disk:disk,vault:vault,client:client,temporary:library) }
     @Published var draft = ""
-    @Published var imageDraft: Data?
+    @Published var draftPhotos: [Data] = []
+    var imageDraft: Data? {
+        get { draftPhotos.first }
+        set { draftPhotos = newValue.map { [$0] } ?? [] }
+    }
     @Published var uploadDraft: UploadContent?
     private var uploadDrafts: [String:UploadContent] = [:]
     @Published var sharedDrafts: [URL] = []
-    private var imageDrafts: [String:Data] = [:]
+
+    private var photoDrafts: [String:[Data]] = [:]
     private var pendingInstructions: String?
     private var responseStart = Date()
     @Published private var pendingEffort: ReasoningEffort?
@@ -117,12 +123,43 @@ import LocalAuthentication
         if let privacy { projectPrivacy = privacy }
         ephemeral = temporary != nil
         if let temp = temporary { library = Library(providers:temp.providers,chosen:temp.chosen); locked = false; return }
-        do { library = try disk.read(); locked = false } catch { library = Library(); locked = true }; draft = thread?.sharedText ?? ""
+        do { library = try disk.read(); locked = false }
+        catch is ShelfDisk.CorruptLibrary { library = Library(); locked = true; recoveryNeeded = true }
+        catch { library = Library(); locked = true }
+        draft = thread?.sharedText ?? ""
     }
     func reload() {
-        guard !ephemeral else {return}
-        do { library = try disk.read(); locked = false; refreshStale() }
-        catch { notice = "Library unavailable. Unlock the device and reopen Permuse. Your saved file has not been overwritten." }
+        guard !ephemeral, locked || recoveryNeeded else { return }
+        do {
+            library = try disk.read(); locked = false; recoveryNeeded = false
+            draft = thread?.sharedText ?? ""
+            notice = nil
+            refreshStale()
+        } catch is ShelfDisk.CorruptLibrary {
+            locked = true; recoveryNeeded = true
+            notice = nil
+        } catch {
+            locked = true; recoveryNeeded = false
+            notice = "Library unavailable. Unlock the device and try again. Your saved file has not been overwritten."
+        }
+    }
+    func recoverCorruptLibrary() {
+        guard !ephemeral, recoveryNeeded else { return }
+        do {
+            _ = try disk.preserveCorruptFile()
+            try disk.save(Library())
+            // Sidecars remain in place for the preserved library.
+            library = Library(); locked = false; recoveryNeeded = false
+            drafts.removeAll(); photoDrafts.removeAll(); uploadDrafts.removeAll()
+            draft = ""; draftPhotos = []; uploadDraft = nil; sharedDrafts.removeAll()
+            pendingInstructions = nil; pendingEffort = nil; focusEntry = nil
+            excludedTurnIDs.removeAll(); includeInstructions = true
+            assistantSheet = nil; pendingToolFromChat = nil; imagePromptSeed = nil; assistantInput = nil
+            unlockedProjects.removeAll(); privacyEpoch += 1
+            notice = "The damaged library was copied to a recovery file. Permuse is ready with an empty library."
+        } catch {
+            notice = "Could not preserve and replace the damaged library. The original file is unchanged. Check device storage and try again."
+        }
     }
     var thread: ChatThread? { visibleThreads.first { $0.id == library.lastThread } }
     var routeProvider: Provider? { provider(thread?.route.providerID ?? library.chosen) }
@@ -138,7 +175,7 @@ import LocalAuthentication
     }
     func provider(_ id: UUID?) -> Provider? { library.providers.first { $0.id == id } }
     var busyHere: Bool { working != nil && working == library.lastThread }
-    var canSend: Bool { !locked && (library.lastThread == nil || thread != nil) && working == nil && !preparingBrief && routeProvider != nil && routeModel != nil && !draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
+    var canSend: Bool { !locked && (library.lastThread == nil || thread != nil) && working == nil && !preparingBrief && routeProvider != nil && routeModel != nil && (!draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !draftPhotos.isEmpty || uploadDraft != nil) }
     func persist() {
         guard !locked, !ephemeral else { return }; do { try disk.save(library); lastWrite = Date() }
         catch { notice = "Could not save the library. Your changes are still in memory. Check device storage and unlock the phone before closing Permuse." }
@@ -199,10 +236,21 @@ import LocalAuthentication
         library.presets?.removeAll { $0.route.providerID == id }; library.providers.removeAll { $0.id == id }; if library.chosen == id { library.chosen = library.providers.first?.id }; persist()
     }
     private var draftKey: String { library.lastThread?.uuidString ?? "new" }
+    func photoData(_ id: UUID) throws -> Data {
+        guard !locked, let chat = thread, chat.messages.contains(where: { $0.photoIDs.contains(id) }) else {
+            throw LocalFailure("This photo is unavailable in the current conversation.")
+        }
+        return try loadPhoto(id)
+    }
+    private func loadPhoto(_ id: UUID) throws -> Data {
+        if !ephemeral { return try disk.image(id) }
+        guard let data = volatileImages[id] else { throw LocalFailure("This temporary photo is unavailable.") }
+        return data
+    }
     func open(_ id: UUID?) {
         if let id, !visibleThreads.contains(where:{$0.id == id}) {notice="Unlock the project to open this conversation.";return}
         if id != library.lastThread { excludedTurnIDs.removeAll(); includeInstructions = true; assistantInput = nil; imagePromptSeed = nil }
-        rememberSharedText(); drafts[draftKey] = draft; imageDrafts[draftKey] = imageDraft; uploadDrafts[draftKey] = uploadDraft; library.lastThread = id; uploadDraft = uploadDrafts[draftKey]; imageDraft = imageDrafts[draftKey]; draft = drafts[draftKey] ?? thread?.sharedText ?? ""; tab = .chat; persist()
+        rememberSharedText(); drafts[draftKey] = draft; photoDrafts[draftKey] = draftPhotos; uploadDrafts[draftKey] = uploadDraft; library.lastThread = id; uploadDraft = uploadDrafts[draftKey]; draftPhotos = photoDrafts[draftKey] ?? []; draft = drafts[draftKey] ?? thread?.sharedText ?? ""; tab = .chat; persist()
     }
     func newChat() { if !ephemeral { skills.discardDraftSkill() }; open(nil) }
     @discardableResult func prepareContinuation(_ entryID: UUID, in threadID: UUID) -> Bool {
@@ -253,7 +301,8 @@ import LocalAuthentication
     }
     func deleteThread(_ id: UUID) {
         if working == id { stop() }; library.workbench?.clips.removeAll { $0.thread == id }; library.threads.removeAll { $0.id == id }; drafts[id.uuidString] = nil
-        if library.lastThread == id { library.lastThread = nil; draft = drafts["new"] ?? ""; imageDraft = imageDrafts["new"]; uploadDraft = uploadDrafts["new"] }; persist(); if !ephemeral { disk.pruneImages(for:library) }
+        photoDrafts[id.uuidString] = nil; uploadDrafts[id.uuidString] = nil
+        if library.lastThread == id { library.lastThread = nil; draft = drafts["new"] ?? ""; draftPhotos = photoDrafts["new"] ?? []; uploadDraft = uploadDrafts["new"] }; persist(); if !ephemeral { disk.pruneImages(for:library) }
     }
     func deleteSource(_ source:SourceFile) {
         guard !ephemeral, !locked,canAccess(source.project) else {return}
@@ -267,9 +316,12 @@ import LocalAuthentication
     }
     func editPrompt(_ entry: Entry) {
         guard let t = thread, let i = t.messages.firstIndex(where:{$0.id == entry.id}), entry.role == .user else { return }
+        let photos: [Data], file: UploadContent?
+        do { photos = try entry.photoIDs.map(loadPhoto); file = try entry.upload.map(disk.upload) }
+        catch { notice = "Could not restore the attachments for this revision."; return }
         var fork = ChatThread(reasoningEffort:t.reasoningEffort,instructions:t.instructions,project:t.project,forkEntry:entry.id,parent:t.id,route:t.route)
         fork.isRevision = true; fork.sharedText = entry.text; fork.messages = Array(t.messages.prefix(i)); fork.title = "Revision · " + t.title; library.threads.insert(fork,at:0); open(fork.id); draft = entry.text
-        if let id = entry.imageID { imageDraft = ephemeral ? volatileImages[id] : try? disk.image(id) }; if let ref=entry.upload { uploadDraft=try? disk.upload(ref) }; persist()
+        draftPhotos = photos; uploadDraft = file; persist()
     }
     func bookmark(_ e: Entry, text: String) {
         guard let t = thread else { return }; updateBench { b in if !b.clips.contains(where:{$0.thread == t.id && $0.entry == e.id && $0.text == text}) { b.clips.append(.init(thread:t.id,entry:e.id,text:text)) } }
@@ -382,7 +434,14 @@ import LocalAuthentication
         let key: String, base: URL
         do { key = try vault.get(p.id); base = try Endpoint.base(p.base) } catch { notice = safe(error); return }
         let effort = reasoningEffort // Snapshot this turn before changing the active draft or starting async work.
-        var attachID: UUID?; var uploadRef: StoredUpload?
+        let oldKey = draftKey, newThread = thread == nil
+        var chat = thread ?? ChatThread(reasoningEffort: effort, instructions: pendingInstructions,
+            route: .init(providerID: p.id, providerName: p.name, model: model))
+        let id = chat.id
+        if newThread {
+            chat.title = question.isEmpty ? (draftPhotos.isEmpty ? "Attachment conversation" : "Photo conversation") : String(question.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").prefix(64))
+        }
+        var attachIDs: [UUID] = []; var uploadRef: StoredUpload?
         var context = [Turn]()
         do {
             let instructions = includeInstructions ? turnInstructions : ""
@@ -394,28 +453,56 @@ import LocalAuthentication
             guard uploadDraft == nil && !history.contains(where:{ $0.upload != nil }) || (p.fileParts == true && !ephemeral) else { throw LocalFailure("This conversation includes an original file. Enable file attachments on a compatible provider, or leave the file out in Send preview.") }
             var fileBytes = uploadDraft?.data.count ?? 0
             guard fileBytes <= 32_000_000 else { throw LocalFailure("The original file exceeds 32 MB.") }
-            var bytes = imageDraft?.count ?? 0
+            guard draftPhotos.count <= ImagePrompt.maxPhotos else { throw LocalFailure("Attach up to four photos.") }
+            var bytes = 0
+            func countPhoto(_ data: Data) throws {
+                bytes += data.count
+                guard bytes < 12_000_000 else { throw LocalFailure("This chat has too many images to send. Leave out earlier messages in Send preview.") }
+            }
+            // The picker applies its 1 MB limit when importing. Existing photos may be larger.
+            for data in draftPhotos { try countPhoto(data) }
             for e in history {
-                let image = try e.imageID.flatMap { ephemeral ? volatileImages[$0] : try disk.image($0) }; bytes += image?.count ?? 0
-                guard bytes < 12_000_000 else { throw LocalFailure("This chat has too many images to send. Start a new chat or branch from an earlier message.") }
+                let images = try e.photoIDs.map { id -> Data in
+                    let data = try loadPhoto(id); try countPhoto(data); return data
+                }
                 let file = try e.upload.map { try disk.upload($0) }; fileBytes += file?.data.count ?? 0
                 guard fileBytes <= 32_000_000 else {throw LocalFailure("The files in this conversation exceed 32 MB. Start a new chat or send selected excerpts.")}
-                context.append(Turn(role:e.role,content:e.text,image:image,file:file))
+                context.append(Turn(role:e.role,content:e.text,images:images,file:file))
             }
-            context.append(Turn(role:.user,content:question,image:imageDraft,file:uploadDraft)); if let file=uploadDraft { uploadRef = try disk.storeUpload(file) }; if let data = imageDraft { if ephemeral { let id = UUID(); volatileImages[id] = data; attachID = id } else { attachID = try disk.storeImage(data) } }
-        } catch { notice = error.localizedDescription; return }
-        if thread == nil {
-            var t = ChatThread(reasoningEffort:effort,route:.init(providerID:p.id,providerName:p.name,model:model)); t.title = String(question.split(whereSeparator: { $0.isWhitespace }).joined(separator:" ").prefix(64))
-            if !ephemeral { do { try skills.bindDraftSkill(to:t.id,projectID:nil,isTemporary:false,isLocked:locked) } catch { notice=error.localizedDescription; return } }
-            t.instructions = pendingInstructions; pendingInstructions = nil; uploadDrafts["new"] = nil; imageDrafts["new"] = nil; library.threads.insert(t,at:0); drafts["new"] = nil; library.lastThread = t.id
-            pendingEffort = nil
+            context.append(Turn(role:.user,content:question,images:draftPhotos,file:uploadDraft))
+            if let file = uploadDraft { uploadRef = try disk.storeUpload(file) }
+            for photo in draftPhotos { attachIDs.append(ephemeral ? UUID() : try disk.storeImage(photo)) }
+            chat.sharedText = nil; chat.updated = Date()
+            chat.messages.append(Entry(role:.user,text:question,photoIDs:attachIDs,upload:uploadRef))
+            chat.messages.append(Entry(role:.assistant,text:"",state:.writing))
+            var candidate = library
+            if let index = candidate.threads.firstIndex(where: { $0.id == id }) { candidate.threads[index] = chat }
+            else { candidate.threads.insert(chat, at: 0) }
+            candidate.lastThread = id
+            if ephemeral {
+                for (key, photo) in zip(attachIDs, draftPhotos) { volatileImages[key] = photo }
+            } else { try disk.save(candidate); lastWrite = Date() }
+            library = candidate
+        } catch {
+            // Only roll back sidecars created by this attempt. Other threads can share older ones.
+            if !ephemeral {
+                for id in attachIDs { try? FileManager.default.removeItem(at: disk.folder.appendingPathComponent(id.uuidString + ".jpg")) }
+                if let uploadRef { try? FileManager.default.removeItem(at: disk.uploadURL(uploadRef.id)) }
+            }
+            notice = error.localizedDescription; return
         }
-        guard let ti = library.threads.firstIndex(where: { $0.id == library.lastThread }) else { return }
+        if newThread {
+            if !ephemeral {
+                do { try skills.bindDraftSkill(to:id,projectID:nil,isTemporary:false,isLocked:locked) }
+                catch { notice = "Message saved, but the selected skill could not be saved for future turns." }
+            }
+            pendingEffort = nil; pendingInstructions = nil
+        }
         excludedTurnIDs.removeAll(); includeInstructions = true
-        draft = ""; drafts[draftKey] = nil; let id = library.threads[ti].id
-        library.threads[ti].sharedText = nil; library.threads[ti].messages.append(Entry(role:.user,text:question,imageID:attachID,upload:uploadRef)); uploadDraft=nil; uploadDrafts[draftKey]=nil; imageDraft = nil; imageDrafts[draftKey] = nil; responseStart = Date()
-        library.threads[ti].messages.append(Entry(role:.assistant,text:"",state:.writing)); library.threads[ti].updated = Date()
-        let token = UUID(); ticket = token; working = id; persist()
+        draft = ""; draftPhotos = []; uploadDraft = nil
+        drafts[oldKey] = nil; photoDrafts[oldKey] = nil; uploadDrafts[oldKey] = nil
+        responseStart = Date()
+        let token = UUID(); ticket = token; working = id
         let wantsLiveLocation = !ephemeral && autoLocationEnabled && LiveLocationIntent.needsLocation(question)
         let wantsLiveWeather = wantsLiveLocation && LiveLocationIntent.needsWeather(question)
         resolvingLiveContext = wantsLiveLocation

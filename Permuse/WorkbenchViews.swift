@@ -53,7 +53,8 @@ struct TemporaryRoom: View {
                         ForEach(studio.thread?.messages ?? []) { e in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(e.role == .user ? "You" : "Assistant").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
-                                Text(verbatim: e.text).font(.body).foregroundStyle(Ink.paper).textSelection(.enabled)
+                                if !e.photoIDs.isEmpty { MessagePhotoStrip(ids: e.photoIDs) }
+                                if !e.text.isEmpty { Text(verbatim: e.text).font(.body).foregroundStyle(Ink.paper).textSelection(.enabled) }
                                 if let note = e.note { Text(note).font(.caption).foregroundStyle(Ink.accent) }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -62,6 +63,10 @@ struct TemporaryRoom: View {
                     .padding(.horizontal, 4)
                 }
 
+                if !studio.draftPhotos.isEmpty {
+                    DraftPhotoStrip(photos: $studio.draftPhotos)
+                }
+                ChatPhotoImportButtons()
                 HStack(alignment: .bottom, spacing: 8) {
                     TextField("Temporary message…", text: $studio.draft, axis: .vertical)
                         .lineLimit(1...5)
@@ -76,6 +81,8 @@ struct TemporaryRoom: View {
                                 .background(Ink.accent, in: Circle())
                                 .frame(width: 44, height: 44)
                         }
+                        .accessibilityLabel("Stop response")
+                        .accessibilityIdentifier("stop")
                     } else {
                         Button { studio.send() } label: {
                             Image(systemName: "arrow.up").font(.subheadline.weight(.semibold))
@@ -85,6 +92,8 @@ struct TemporaryRoom: View {
                                 .frame(width: 44, height: 44)
                         }
                         .disabled(!studio.canSend)
+                        .accessibilityLabel("Send message")
+                        .accessibilityIdentifier("send")
                     }
                 }
                 .padding(5)
@@ -95,10 +104,16 @@ struct TemporaryRoom: View {
             .navigationTitle("Temporary chat")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Close") { studio.stop(); dismiss() } }
+            .onAppear {
+                #if DEBUG
+                ChatPhotoUITestFixture.install(in: studio)
+                #endif
+            }
             .sheet(isPresented: $route) { RouteSheet().environmentObject(studio) }
             .onDisappear { studio.stop() }
             .alert("Temporary chat", isPresented: Binding(get: { studio.notice != nil }, set: { if !$0 { studio.notice = nil } })) { Button("OK") {} } message: { Text(studio.notice ?? "") }
         }
+        .environmentObject(studio)
     }
 }
 struct DeskList: View {

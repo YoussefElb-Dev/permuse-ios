@@ -42,7 +42,7 @@ extension ChatThread {
         var result = "# " + title + "\n\n"
         for entry in messages {
             result += "## " + (entry.role == .user ? "You" : (entry.model ?? route.model)) + "\n\n"
-            if entry.imageID != nil { result += "[Attached image]\n\n" }
+            if !entry.photoIDs.isEmpty { result += "[Attached photos: \(entry.photoIDs.count)]\n\n" }
             if let file=entry.upload {result += "[Attached file: " + file.name + "]\n\n"}; result += entry.text
             if let note = entry.note { result += "\n\n> " + note }
             result += "\n\n"

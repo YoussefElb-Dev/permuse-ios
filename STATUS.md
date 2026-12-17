@@ -1,14 +1,13 @@
 # Permuse release status
 
-1.9.0 (10) is a release candidate based on the [1.8.0 release](https://github.com/YoussefElb-Dev/permuse-ios/releases/tag/v1.8.0). The [1.8 simulator and unsigned packaging run](https://github.com/YoussefElb-Dev/permuse-ios/actions/runs/49458918357) is evidence for that earlier version only.
+1.9.0 (10) is based on the 1.8.0 source and visual design. The existing [pull-request candidate run](https://github.com/YoussefElb-Dev/permuse-ios/actions/runs/49470758759) passed before the latest photo, recovery and test additions. A new Actions run must pass against the final release commit before its IPA is treated as verified.
 
-The candidate fixes the bottom navigator, explains incomplete provider replies and lets you prepare an editable continuation. The iPhone Send preview can narrow the next request to recent exchanges. See the [feature guide](README.md) for what the current apps support, and the [distribution guide](DEPLOYMENT.md) for signing.
+The candidate retains the 1.8 workspace, Images, Explore, Library, Providers, drawer, chat, original icon and theme. It adds direct Photos/Files chat attachments, guarded local-library recovery, bounded request preview, and editable continuation of length-limited replies.
 
 ## Before sharing the candidate
 
-- Run the Core, app and UI suites on Xcode 26.2. Exercise the native navigator on iOS 26.2 and the material pill and accessibility picker on iOS 18.5. Confirm the composer clears the keyboard and that the drawer still works.
-- Check Android with both gesture and three-button navigation, landscape, and the real keyboard. The [Chromium regression test](android/tests/test_navigation.py) covers the layout with simulated insets, not the native OS bridge.
-- On an actual iPhone, test the signed app and share extension together, VoiceOver, app locking and permissions. Send, stop and resume a real conversation with a provider you intend to support. Use a test account and an explicit spending limit.
+- Run the Core, app and UI suites on Xcode 26.2. Exercise the native navigator on iOS 26.2 and material navigation on iOS 18.5. Confirm photo selection and removal, image-only sends, follow-up context, accessible previews, composer keyboard behavior, recovery refusal/retry, and that drawer/navigation remain intact.
+- On an actual iPhone, test the signed app and share extension together, VoiceOver, app locking, permission paths, Photos and Files import, and a live image-capable provider. A physical device and real provider were not tested from this Windows workspace.
 - Confirm the selected Apple team owns both bundle IDs and their App Group. Export the signed IPA, validate it with Apple, then complete the privacy disclosures, support and policy URLs, screenshots and reviewer instructions. An unsigned CI artifact cannot be submitted to TestFlight.
 
 ## Where to invest next

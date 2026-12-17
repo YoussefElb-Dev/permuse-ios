@@ -12,7 +12,7 @@ struct Provider: Identifiable, Codable, Equatable {
     }
     mutating func updateCatalog(_ list: [String]) {
         discovered = list; checked = Date()
-        if !models.contains(selected ?? "") { selected = models.first }
+        if let selected, !models.contains(selected) { self.selected = nil }
     }
 }
 struct ChatRoute: Codable, Equatable { let providerID: UUID; let providerName: String; let model: String }
@@ -20,8 +20,49 @@ enum EntryState: String, Codable { case complete, writing, stopped, failed }
 struct StoredUpload: Codable, Equatable { let id: UUID; let name: String; let mime: String }
 struct Entry: Identifiable, Codable, Equatable {
     var id = UUID(); let role: Role; var text: String; var state: EntryState = .complete; var note: String?
-    var imageID: UUID?; var model: String?; var usage: TokenUsage?; var elapsed: Double?; var upload: StoredUpload?
+    var photoIDs: [UUID]; var model: String?; var usage: TokenUsage?; var elapsed: Double?; var upload: StoredUpload?
     var interruption: ReplyInterruption?
+    var imageID: UUID? {
+        get { photoIDs.first }
+        set { photoIDs = newValue.map { [$0] } ?? [] }
+    }
+
+    init(id: UUID = UUID(), role: Role, text: String, state: EntryState = .complete, note: String? = nil,
+         imageID: UUID? = nil, photoIDs: [UUID] = [], model: String? = nil, usage: TokenUsage? = nil,
+         elapsed: Double? = nil, upload: StoredUpload? = nil, interruption: ReplyInterruption? = nil) {
+        self.id = id; self.role = role; self.text = text; self.state = state; self.note = note
+        self.photoIDs = photoIDs.isEmpty ? imageID.map { [$0] } ?? [] : photoIDs
+        self.model = model; self.usage = usage; self.elapsed = elapsed; self.upload = upload; self.interruption = interruption
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, role, text, state, note, imageID, photoIDs, model, usage, elapsed, upload, interruption
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        role = try c.decode(Role.self, forKey: .role); text = try c.decode(String.self, forKey: .text)
+        state = try c.decodeIfPresent(EntryState.self, forKey: .state) ?? .complete
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+        let legacy = try c.decodeIfPresent(UUID.self, forKey: .imageID)
+        let saved = try c.decodeIfPresent([UUID].self, forKey: .photoIDs) ?? []
+        photoIDs = saved.isEmpty ? legacy.map { [$0] } ?? [] : saved
+        model = try c.decodeIfPresent(String.self, forKey: .model); usage = try c.decodeIfPresent(TokenUsage.self, forKey: .usage)
+        elapsed = try c.decodeIfPresent(Double.self, forKey: .elapsed); upload = try c.decodeIfPresent(StoredUpload.self, forKey: .upload)
+        interruption = try c.decodeIfPresent(ReplyInterruption.self, forKey: .interruption)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id); try c.encode(role, forKey: .role); try c.encode(text, forKey: .text)
+        try c.encode(state, forKey: .state); try c.encodeIfPresent(note, forKey: .note)
+        try c.encodeIfPresent(imageID, forKey: .imageID); try c.encode(photoIDs, forKey: .photoIDs)
+        try c.encodeIfPresent(model, forKey: .model)
+        try c.encodeIfPresent(usage, forKey: .usage); try c.encodeIfPresent(elapsed, forKey: .elapsed)
+        try c.encodeIfPresent(upload, forKey: .upload); try c.encodeIfPresent(interruption, forKey: .interruption)
+    }
+
     var canContinueInDraft: Bool {
         role == .assistant && state == .stopped && interruption == .length && !text.isEmpty
     }

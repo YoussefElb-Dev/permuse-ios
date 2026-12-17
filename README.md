@@ -18,12 +18,13 @@ There is also an [Android edition](android/README.md). The two apps have differe
 
 ## Changes for 1.9
 
+- Attach up to four Photos or Files images to a chat message. Preview and remove photos before sending. Permuse makes a metadata-free JPEG copy on the iPhone, capped at 2,048 pixels and 1 MB per photo, while leaving the original unchanged. Image-only messages and follow-ups keep attachments in the pinned conversation context. The receiving model must support images.
 - The native iPhone tab bar uses the bottom edge of the window. The earlier iOS material pill and the large-text section picker sit directly above the home-indicator safe area. Android also keeps the navigator and composer together and hides the navigator while typing.
 - If a provider stops at its output length limit, the partial answer stays in the transcript. **Continue in draft** adds the end of that answer to an editable follow-up on the same model. Nothing is resent until you tap **Send**. If the provider reports a content filter, the app shows the reason instead.
 - **Chat tools → Send preview** shows how much text the next request includes. **Keep only the last 3 exchanges** omits older turns from that send without deleting history or restoring manually excluded messages. Above 1 MB of selected text, Permuse keeps your draft and asks you to trim it before contacting the provider. Model token limits may be lower.
 - For a signed TestFlight or App Store build, follow the [distribution guide](DEPLOYMENT.md). The [release status and feature priorities](STATUS.md) distinguish implemented work from checks that require Apple or a live provider.
 
-## New in 1.8
+## The 1.8 design foundation
 
 The workspace extends its graphite background under the system bars, and the chat composer clears the keyboard. Choose **Chat tools → Chat reading size** for Standard, Large or Extra large text. Tap **Quote** below a reply, or long-press a sent message and choose **Quote in reply**, to append an editable excerpt to your draft. These controls are also available in the Android edition.
 
@@ -99,7 +100,7 @@ To send original bytes, enable **Accept original file attachments** for a provid
 - Long-press a message and choose **Branch from here** to continue from that point on another model. Both conversations remain in the library.
 - Open **+ → Model presets** to save the current provider, model and effort with reusable instructions.
 - From Safari or Notes choose **Share → Permuse**. Save the draft, then open the shared inbox under **+**. Review the text and destination before sending. The app and extension require matching App Group provisioning.
-- Choose **+ → Attach a screenshot or photo** to send an image with a question to a vision-capable model. The app downsizes it locally and includes it in subsequent conversation context.
+- In **+ → Compose**, choose **Attach photos** or **Attach photos from Files**. Sending shares the prepared images with your selected model. Follow-ups include earlier photos unless you omit their messages in **Send preview**.
 - **+ → Find in chat** jumps to a message; **Export Markdown** writes the conversation to Files with code fences preserved. Images are represented by a label in the export.
 - Replies record elapsed time and the provider-reported model and token count when supplied. Enable **Request token counts** only on providers supporting streaming usage events.
 - The app opts into high refresh rates on supported phones, avoids re-rendering unchanged message rows while streaming, and uses system-driven animations that respect Reduce Motion. Actual frame rate depends on hardware and load.

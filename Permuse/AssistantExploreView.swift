@@ -150,14 +150,22 @@ private struct AssistantSendPreview: View {
             } }
             Section {
                 ForEach(studio.completeHistory) { entry in
-                    Toggle(isOn: Binding(get: { !studio.excludedTurnIDs.contains(entry.id) }, set: { included in
-                        if included { studio.excludedTurnIDs.remove(entry.id) } else { studio.excludedTurnIDs.insert(entry.id) }
-                    })) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(entry.role == .user ? "You" : "Assistant").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
-                            Text(verbatim: entry.text).font(.subheadline)
-                            if entry.imageID != nil { Label("Includes an image", systemImage: "photo").font(.caption) }
-                            if let file = entry.upload { Label(file.name, systemImage: "doc").font(.caption) }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(isOn: Binding(get: { !studio.excludedTurnIDs.contains(entry.id) }, set: { included in
+                            if included { studio.excludedTurnIDs.remove(entry.id) } else { studio.excludedTurnIDs.insert(entry.id) }
+                        })) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(entry.role == .user ? "You" : "Assistant").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
+                                Text(verbatim: entry.text).font(.subheadline)
+                                if !entry.photoIDs.isEmpty {
+                                    let title = entry.photoIDs.count == 1 ? "Includes 1 photo" : "Includes " + String(entry.photoIDs.count) + " photos"
+                                    Label(title, systemImage: "photo.on.rectangle").font(.caption)
+                                }
+                                if let file = entry.upload { Label(file.name, systemImage: "doc").font(.caption) }
+                            }
+                        }
+                        if !entry.photoIDs.isEmpty {
+                            MessagePhotoStrip(ids: entry.photoIDs).padding(.leading, 34)
                         }
                     }
                 }
@@ -167,7 +175,7 @@ private struct AssistantSendPreview: View {
             }
             Section("Your next message") {
                 TextField("Edit your draft",text:$studio.draft,axis:.vertical).lineLimit(2...12)
-                if studio.imageDraft != nil { Button("Remove draft image",role:.destructive) { studio.imageDraft = nil } }
+                if !studio.draftPhotos.isEmpty { DraftPhotoStrip(photos: $studio.draftPhotos) }
                 if let file = studio.uploadDraft { Button("Remove " + file.name,role:.destructive) { studio.uploadDraft = nil } }
             }
         }.folioForm().navigationTitle("Send preview").navigationBarTitleDisplayMode(.inline)

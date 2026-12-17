@@ -6,6 +6,7 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(ids.map(ModelName.display), ["GPT 6.2 Sol", "GPT 6.2 Sol", "GPT 4o Mini", "DeepSeek R1", "Custom Model"])
         var p = Provider(name: "Catalog", base: "https://unit.test/v1")
         p.updateCatalog(ids)
+        XCTAssertNil(p.selected)
         XCTAssertEqual(Set(p.models.filter { ModelName.matches($0, query: "gpt 6.2 sol") }), Set(ids.prefix(2)))
         XCTAssertEqual(p.models.filter { ModelName.matches($0, query: "foglare/gpt-6.2") }, [ids[1]])
     }
@@ -18,7 +19,7 @@ final class LibraryTests: XCTestCase {
     }
     func testRefreshRetiresVanishedDiscoveredSelection() {
         var p = Provider(name: "Desk", base: "https://desk.test")
-        p.updateCatalog(["old"]); p.updateCatalog(["new"]); XCTAssertEqual(p.selected,"new")
+        p.updateCatalog(["old"]); p.selected = "old"; p.updateCatalog(["new"]); XCTAssertNil(p.selected)
     }
     func testOlderConversationWithoutEffortDecodesAsAuto() throws {
         let model = "Lab/gpt-6.2-sol"

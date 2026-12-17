@@ -1,6 +1,4 @@
 import SwiftUI
-import PhotosUI
-import ImageIO
 import UniformTypeIdentifiers
 
 struct MarkdownDocument: FileDocument {
@@ -9,15 +7,6 @@ struct MarkdownDocument: FileDocument {
     init(text: String) { self.text = text }
     init(configuration: ReadConfiguration) throws { text = String(decoding:configuration.file.regularFileContents ?? Data(),as:UTF8.self) }
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents:Data(text.utf8)) }
-}
-
-enum ImagePrompt {
-    static func prepare(_ data: Data) throws -> Data {
-        guard data.count < 40_000_000, let source = CGImageSourceCreateWithData(data as CFData,nil),
-              let thumb = CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:1600] as CFDictionary),
-              let jpeg = UIImage(cgImage:thumb).jpegData(compressionQuality:0.78), jpeg.count < 2_000_000 else { throw LocalFailure("Choose a smaller still image.") }
-        return jpeg
-    }
 }
 
 struct BranchPicker: View {
@@ -44,8 +33,6 @@ struct ConversationTools: View {
     @State private var instructions = ""
     @State private var exporting = false
     @State private var document = MarkdownDocument(text:"")
-    @State private var photo: PhotosPickerItem?
-    @State private var importing = false
     @State private var failure: String?
     @State private var saved = false
     @AppStorage("chat.readingSize") private var readingSizeRaw = ChatReadingSize.standard.rawValue
@@ -85,8 +72,9 @@ struct ConversationTools: View {
             SharedFileInboxView()
             WorkbenchLinks(close:{ dismiss() })
             Section("Compose") {
-                PhotosPicker(selection:$photo,matching:.images) { Label(importing ? "Preparing image…" : "Attach a screenshot or photo",systemImage:"photo") }.disabled(importing)
-                Text("Choose a vision-capable model. Your image is sent with the conversation when you tap Send.").font(.caption).foregroundStyle(.secondary)
+                ChatPhotoImportButtons { dismiss() }
+                if !studio.draftPhotos.isEmpty { DraftPhotoStrip(photos: $studio.draftPhotos) }
+                Text("Attach up to four photos, prepared as JPEGs up to 1 MB and 2048 pixels each. Choose a vision-capable model. Photos are sent when you tap Send.").font(.caption).foregroundStyle(.secondary)
                 NavigationLink { presets } label: { Label("Model presets",systemImage:"slider.horizontal.3") }
             }
             if let t = studio.thread { Section("This conversation") {
@@ -97,10 +85,6 @@ struct ConversationTools: View {
             } }
         }.folioForm().navigationTitle("Chat tools").toolbar { Button("Done") { dismiss() } }
         }.fileExporter(isPresented:$exporting,document:document,contentType:MarkdownDocument.readableContentTypes[0],defaultFilename:"Permuse conversation.md") { if case .failure(let error) = $0 { failure = error.localizedDescription } }
-        .task(id:photo) { guard let item = photo else { return }; importing = true; defer { importing = false }; do {
-            guard let data = try await item.loadTransferable(type:Data.self) else { throw LocalFailure("The selected image is unavailable.") }
-            let jpeg = try await Task.detached(priority:.userInitiated) { try ImagePrompt.prepare(data) }.value; try Task.checkCancellation(); studio.imageDraft = jpeg; dismiss()
-        } catch { if !Task.isCancelled { failure = error.localizedDescription } } }
         .alert("Chat tools",isPresented:Binding(get:{ failure != nil },set:{ if !$0 { failure = nil } })) { Button("OK") {} } message: { Text(failure ?? "") }
     }
     private var presets: some View {

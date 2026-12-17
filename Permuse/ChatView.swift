@@ -18,6 +18,9 @@ struct ChatView: View {
     @State private var stops = 0
     @AppStorage("chat.readingSize") private var readingSizeRaw = ChatReadingSize.standard.rawValue
     @StateObject private var reader = ReplyReader()
+    #if DEBUG
+    @State private var photoFixtureInstalled = false
+    #endif
 
     private var readingSize: ChatReadingSize { ChatReadingSize(rawValue: readingSizeRaw) ?? .standard }
 
@@ -42,6 +45,11 @@ struct ChatView: View {
             composer
         }
         .canvas()
+        #if DEBUG
+        .onAppear {
+            if !photoFixtureInstalled { photoFixtureInstalled = true; ChatPhotoUITestFixture.install(in: studio) }
+        }
+        #endif
         .sheet(isPresented: $toolsSheet, onDismiss: {
             if let item = studio.pendingToolFromChat { studio.pendingToolFromChat = nil; studio.showAssistant(item) }
         }) { ConversationTools { jumpTo = $0 }.environmentObject(studio).presentationDragIndicator(.visible) }
@@ -243,8 +251,8 @@ struct ChatView: View {
             if let file = studio.uploadDraft {
                 attachment(file.name, icon: "doc", removal: "Remove original file") { studio.uploadDraft = nil }
             }
-            if studio.imageDraft != nil {
-                attachment("Image attached", icon: "photo", removal: "Remove image") { studio.imageDraft = nil }
+            if !studio.draftPhotos.isEmpty {
+                DraftPhotoStrip(photos: $studio.draftPhotos)
             }
             if let id = studio.working, !studio.busyHere {
                 Button("View active reply") { composing = false; studio.open(id) }
@@ -277,7 +285,7 @@ struct ChatView: View {
                     .accessibilityLabel("Message")
                     .accessibilityIdentifier("composer")
 
-                if !studio.busyHere && studio.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if !studio.busyHere && studio.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && studio.draftPhotos.isEmpty && studio.uploadDraft == nil {
                     Button { composing = false; reader.stop(); studio.assistantSheet = .voice } label: {
                         Image(systemName: "waveform")
                             .font(.system(size: 16, weight: .semibold))
@@ -534,7 +542,7 @@ struct MessageRow: View, Equatable {
         if entry.role == .user {
             VStack(alignment: .leading, spacing: 6) {
                 if let file = entry.upload { Label(file.name, systemImage: "doc").font(.caption).foregroundStyle(Ink.muted) }
-                if entry.imageID != nil { Label("Attached image", systemImage: "photo").font(.caption).foregroundStyle(Ink.accent) }
+                if !entry.photoIDs.isEmpty { MessagePhotoStrip(ids: entry.photoIDs) }
                 Text(verbatim: entry.text).font(readingSize.bodyFont).lineSpacing(readingSize.lineSpacing).textSelection(.enabled)
             }
             .padding(.horizontal, 15).padding(.vertical, 12)

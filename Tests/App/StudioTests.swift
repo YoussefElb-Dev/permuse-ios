@@ -3,6 +3,76 @@ import CoreLocation
 @testable import Permuse
 
 @MainActor final class StudioTests: XCTestCase {
+    func testPhotoOnlySendAndFollowUpReplayKeepOrderedImages() async throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        var provider = Provider(name: "Fixture", base: "https://fixture.example/v1")
+        provider.useManual("fixture/vision")
+        let first = try disk.storeImage(Data([1]))
+        let second = try disk.storeImage(Data([2]))
+        let chat = ChatThread(route: .init(providerID: provider.id, providerName: provider.name, model: "fixture/vision"), messages: [
+            Entry(role: .user, text: "Look", photoIDs: [first, second]),
+            Entry(role: .assistant, text: "Two photos")
+        ])
+        try disk.save(Library(providers: [provider], chosen: provider.id, threads: [chat], lastThread: chat.id))
+        let client = EffortRecorder(), studio = Studio(disk: disk, vault: MemoryVault(), client: client)
+
+        studio.draft = "Compare these with the old photos"
+        studio.draftPhotos = [Data([3]), Data([4])]
+        XCTAssertTrue(studio.canSend)
+        studio.send()
+        let finished = try await eventually { studio.working == nil }
+        XCTAssertTrue(finished)
+        let recorded = await client.requests
+        let request = try XCTUnwrap(recorded.last)
+        XCTAssertEqual(request.context.map(\.content), ["Look", "Two photos", "Compare these with the old photos"])
+        XCTAssertEqual(request.context.map(\.images), [[Data([1]), Data([2])], [], [Data([3]), Data([4])]])
+        XCTAssertTrue(studio.draftPhotos.isEmpty)
+        let sentEntry = try XCTUnwrap(studio.thread?.messages.first(where: { $0.role == .user && $0.text.hasPrefix("Compare") }))
+        XCTAssertEqual(sentEntry.photoIDs.count, 2)
+        XCTAssertEqual(try sentEntry.photoIDs.map(disk.image), [Data([3]), Data([4])])
+
+        studio.draft = ""
+        studio.draftPhotos = [Data([5])]
+        XCTAssertTrue(studio.canSend)
+        studio.send()
+        let finishedAgain = try await eventually { studio.working == nil }
+        XCTAssertTrue(finishedAgain)
+        let allRequests = await client.requests
+        let last = try XCTUnwrap(allRequests.last)
+        XCTAssertEqual(last.context.last?.role, .user)
+        XCTAssertEqual(last.context.last?.content, "")
+        XCTAssertEqual(last.context.last?.images, [Data([5])])
+        XCTAssertEqual(studio.thread?.messages.first(where: { $0.role == .user && $0.text.isEmpty })?.photoIDs.count, 1)
+    }
+
+    func testFailedLibrarySaveRollsBackPhotoSidecarsAndKeepsDraft() async throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        var provider = Provider(name: "Fixture", base: "https://fixture.example/v1")
+        provider.useManual("fixture/vision")
+        provider.fileParts = true
+        try disk.save(Library(providers: [provider], chosen: provider.id))
+        let client = EffortRecorder(), studio = Studio(disk: disk, vault: MemoryVault(), client: client)
+        studio.draft = "Keep this question"
+        studio.draftPhotos = [Data([7, 8])]
+        studio.uploadDraft = UploadContent(name: "notes.txt", mime: "text/plain", data: Data([9]))
+
+        try FileManager.default.removeItem(at: disk.file)
+        try FileManager.default.createDirectory(at: disk.file, withIntermediateDirectories: true)
+        studio.send()
+
+        XCTAssertNil(studio.working)
+        XCTAssertEqual(studio.draft, "Keep this question")
+        XCTAssertEqual(studio.draftPhotos, [Data([7, 8])])
+        XCTAssertEqual(studio.uploadDraft?.data, Data([9]))
+        XCTAssertNil(studio.thread)
+        let files = try FileManager.default.contentsOfDirectory(atPath: disk.folder.path)
+        XCTAssertFalse(files.contains { $0.hasSuffix(".jpg") || $0.hasSuffix(".upload") })
+        let requests = await client.requests
+        XCTAssertTrue(requests.isEmpty)
+    }
+
     func testQuotingKeepsTheDraftAndDoesNotSend() throws {
         let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         defer { try? FileManager.default.removeItem(at: disk.folder) }
