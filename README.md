@@ -16,7 +16,7 @@ There is also an [Android edition](android/README.md). The two apps have differe
 - Streaming OpenAI-compatible `/chat/completions`, cancellation, bounded responses, partial reply recovery, and no automatic retry.
 - Conversation routes pinned to the provider UUID and model selected when the thread begins.
 
-## Changes for 1.9
+## Changes for 1.9.1 (12)
 
 - Unsent text, photos and file drafts restore after relaunch. Switching conversations offers Keep draft, Discard draft and Stay here.
 - Library filters by date, provider, model and conversation labels. Rename from the chat title menu, restore the reading position, see new-message counts and retry failed requests with their original attachments.
@@ -112,7 +112,7 @@ To send original bytes, enable **Accept original file attachments** for a provid
 
 ## Build and verify (macOS)
 
-Use Xcode 26.2 and the iOS 26.2 simulator runtime for local UI testing. The CI workflow keeps only the fast Core/package checks and the unsigned archive job; it does not boot simulators or record motion. From the root of a Git checkout:
+Use Xcode 26.2 and the iOS 26.2 simulator runtime for local UI testing. Normal CI runs Core/package checks and the unsigned archive. To run the app and UI suites on iOS 26.2 and 18.5, dispatch **Build Permuse for iPhone** with **simulator_tests** enabled. The optional simulator jobs run in parallel with packaging. From the root of a Git checkout, run the following commands.
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer

@@ -5,6 +5,11 @@ on:
     paths-ignore: ['**/*.md']
   pull_request:
   workflow_dispatch:
+    inputs:
+      simulator_tests:
+        description: Run app and UI suites on iOS 26.2 and 18.5
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -44,3 +49,55 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 30
+  simulator-tests:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.simulator_tests }}
+    runs-on: macos-15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [native, fallback]
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Initialize Xcode and generate project
+        run: |
+          sudo xcode-select --switch "$DEVELOPER_DIR"
+          xcodebuild -checkFirstLaunchStatus || sudo xcodebuild -runFirstLaunch
+          bash scripts/xcodegen.sh
+      - name: Boot pinned iPhone simulator
+        id: simulator
+        run: |
+          device=$(python3 scripts/ci_simulator.py '${{ matrix.profile }}')
+          printf 'device=%s\n' "$device" >> "$GITHUB_OUTPUT"
+      - name: Run app and UI suites
+        env:
+          SIMULATOR_ID: ${{ steps.simulator.outputs.device }}
+        run: |
+          mkdir -p test-results
+          xcodebuild test -project Permuse.xcodeproj -scheme Permuse -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -destination-timeout 60 -parallel-testing-enabled NO \
+            -derivedDataPath build/SimulatorTests \
+            -resultBundlePath 'test-results/${{ matrix.profile }}.xcresult' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+      - name: Attach simulator test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: permuse-tests-${{ github.sha }}-${{ matrix.profile }}
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Delete disposable simulator
+        if: always() && steps.simulator.outputs.device != ''
+        env:
+          SIMULATOR_ID: ${{ steps.simulator.outputs.device }}
+        run: xcrun simctl delete "$SIMULATOR_ID"
