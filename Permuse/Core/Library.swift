@@ -3,8 +3,14 @@ import Foundation
 struct Provider: Identifiable, Codable, Equatable {
     var id = UUID(); var name: String; let base: String
     var discovered: [String] = [], manual: [String] = []; var selected: String?
+    var favorites: [String]? = nil // Older libraries do not contain model favorites.
+    var modelCapabilities: [String: ModelCapabilities]? = nil
     var checked: Date?; var stream = true; var requestUsage: Bool?; var fileParts: Bool?
-    var models: [String] { Array(Set(discovered + manual)).sorted() }
+    var models: [String] {
+        let all = Array(Set(discovered + manual)).sorted()
+        let saved = favorites ?? []
+        return saved.filter { all.contains($0) } + all.filter { !saved.contains($0) }
+    }
     var host: String { URL(string: base)?.host ?? base }
     mutating func useManual(_ raw: String) {
         let model = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -13,7 +19,23 @@ struct Provider: Identifiable, Codable, Equatable {
     mutating func updateCatalog(_ list: [String]) {
         discovered = list; checked = Date()
         if let selected, !models.contains(selected) { self.selected = nil }
+        favorites = (favorites ?? []).filter { models.contains($0) }
     }
+    mutating func updateCatalog(_ catalog: ModelCatalog) {
+        updateCatalog(catalog.models)
+        modelCapabilities = catalog.capabilities
+    }
+    mutating func toggleFavorite(_ model: String) {
+        guard models.contains(model) || discovered.contains(model) || manual.contains(model) else { return }
+        var saved = favorites ?? []
+        if let index = saved.firstIndex(of: model) { saved.remove(at: index) }
+        else { saved.append(model) }
+        favorites = saved
+    }
+    func supportsImages(_ model: String) -> Bool? {
+        modelCapabilities?[model]?.supportsImages
+    }
+    func contextWindow(_ model: String) -> Int? { modelCapabilities?[model]?.contextWindow }
 }
 struct ChatRoute: Codable, Equatable { let providerID: UUID; let providerName: String; let model: String }
 enum EntryState: String, Codable { case complete, writing, stopped, failed }
@@ -69,6 +91,9 @@ struct Entry: Identifiable, Codable, Equatable {
 }
 struct ChatThread: Identifiable, Codable, Equatable {
     var pinned: Bool? = nil // Older libraries omit this key.
+    var labels: [String]? = nil // Older libraries do not contain conversation labels.
+    var scrollAnchor: UUID? = nil
+    var lastReadEntry: UUID? = nil
     var reasoningEffort: ReasoningEffort? = nil // Missing in older libraries; nil is the provider default.
     var instructions: String? = nil
     var isRevision: Bool?; var project: UUID?; var forkEntry: UUID?; var parent: UUID? = nil; var sharedText: String? = nil
@@ -80,6 +105,9 @@ struct ChatThread: Identifiable, Codable, Equatable {
 struct Library: Codable, Equatable {
     var version = 1; var providers: [Provider] = []; var chosen: UUID?; var threads: [ChatThread] = []; var lastThread: UUID?
     var presets: [ModelPreset]?; var workbench: Workbench?; var driveGrants: [DriveGrant]?
+    var draftText: [String: String]? = nil // Drafts survive a background/termination cycle without storing secrets.
+    var draftPhotos: [String: [UUID]]? = nil
+    var draftUploads: [String: StoredUpload]? = nil
     mutating func recover() {
         for t in threads.indices {
             for m in threads[t].messages.indices where threads[t].messages[m].state == .writing {

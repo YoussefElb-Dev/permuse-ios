@@ -147,12 +147,30 @@ extension ShelfDisk {
         try data.write(to:folder.appendingPathComponent(id.uuidString + ".jpg"),options:[.atomic,.completeFileProtection]); return id
     }
     func image(_ id: UUID) throws -> Data { try Data(contentsOf:folder.appendingPathComponent(id.uuidString + ".jpg")) }
+    func storeDraftImage(_ data: Data) throws -> UUID {
+        let id = UUID()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+        try data.write(to: folder.appendingPathComponent("draft-\(id.uuidString).jpg"), options: [.atomic, .completeFileProtection])
+        return id
+    }
+    func draftImage(_ id: UUID) throws -> Data { try Data(contentsOf: folder.appendingPathComponent("draft-\(id.uuidString).jpg"), options: .mappedIfSafe) }
+    func removeDraftImages(_ ids: [UUID]) { for id in ids { try? FileManager.default.removeItem(at: folder.appendingPathComponent("draft-\(id.uuidString).jpg")) } }
+    func hasDraftImage(_ id: UUID) -> Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent("draft-\(id.uuidString).jpg").path) }
     func uploadURL(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString + ".upload") }
     func storeUpload(_ file:UploadContent) throws -> StoredUpload {
         let ref = StoredUpload(id:UUID(),name:file.name,mime:file.mime)
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.protectionKey:FileProtectionType.complete]); try file.data.write(to:uploadURL(ref.id),options:[.atomic,.completeFileProtection]); return ref
     }
     func upload(_ ref: StoredUpload) throws -> UploadContent { .init(name:ref.name,mime:ref.mime,data:try Data(contentsOf:uploadURL(ref.id),options:.mappedIfSafe)) }
+    func storeDraftUpload(_ file: UploadContent) throws -> StoredUpload {
+        let ref = StoredUpload(id: UUID(), name: file.name, mime: file.mime)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+        try file.data.write(to: folder.appendingPathComponent("draft-\(ref.id.uuidString).upload"), options: [.atomic, .completeFileProtection])
+        return ref
+    }
+    func draftUpload(_ ref: StoredUpload) throws -> UploadContent { .init(name: ref.name, mime: ref.mime, data: try Data(contentsOf: folder.appendingPathComponent("draft-\(ref.id.uuidString).upload"), options: .mappedIfSafe)) }
+    func removeDraftUpload(_ ref: StoredUpload?) { if let ref { try? FileManager.default.removeItem(at: folder.appendingPathComponent("draft-\(ref.id.uuidString).upload")) } }
+    func hasDraftUpload(_ ref: StoredUpload) -> Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent("draft-\(ref.id.uuidString).upload").path) }
     func pruneImages(for library: Library) {
         let keep = Set(library.threads.flatMap { $0.messages.flatMap(\.photoIDs) + $0.messages.compactMap { $0.upload?.id } })
         for url in (try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil)) ?? [] where ["jpg","upload"].contains(url.pathExtension) {

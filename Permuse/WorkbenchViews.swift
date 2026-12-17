@@ -69,6 +69,7 @@ struct TemporaryRoom: View {
                 ChatPhotoImportButtons(inline: true)
                 HStack(alignment: .bottom, spacing: 8) {
                     TextField("Temporary message…", text: $studio.draft, axis: .vertical)
+                        .focusedValue(\.permuseSendMessage, studio.canSend ? { studio.send() } : nil)
                         .lineLimit(1...3)
                         .textFieldStyle(.plain)
                         .padding(.vertical, 6)
@@ -116,6 +117,7 @@ struct TemporaryRoom: View {
             .alert("Temporary chat", isPresented: Binding(get: { studio.notice != nil }, set: { if !$0 { studio.notice = nil } })) { Button("OK") {} } message: { Text(studio.notice ?? "") }
         }
         .environmentObject(studio)
+        .focusedSceneObject(studio)
     }
 }
 struct DeskList: View {

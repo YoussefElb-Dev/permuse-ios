@@ -20,6 +20,7 @@ import SwiftUI
                     if newPhase == .background { studio.checkpoint(); studio.relockProjects() }
                 }
         }
+        .commands { PermuseCommands() }
     }
 }
 
@@ -36,6 +37,13 @@ struct RootView: View {
         .animation(studio.locked ? nil : motion.selection, value: studio.locked)
         .sheet(item: $studio.assistantSheet, onDismiss: { studio.assistantInput = nil }) { item in
             AssistantToolSheet(item: item).environmentObject(studio).environmentObject(studio.skills)
+        }
+        .confirmationDialog("Keep this unsent draft?", isPresented: $studio.showDraftSwitchConfirmation, titleVisibility: .visible) {
+            Button("Keep draft") { studio.resolveDraftSwitch(keepDraft: true) }
+            Button("Discard draft", role: .destructive) { studio.resolveDraftSwitch(keepDraft: false) }
+            Button("Stay here", role: .cancel) { studio.cancelDraftSwitch() }
+        } message: {
+            Text("You have text or attachments that have not been sent.")
         }
         .task {
             guard !studio.locked, !studio.recoveryNeeded else { return }
@@ -82,6 +90,7 @@ private struct NativeSections: UIViewControllerRepresentable {
     @Binding var selection: Studio.Tab
     let content: (Studio.Tab) -> AnyView
     let chatObscured: Bool
+    @EnvironmentObject private var studio: Studio
     @Environment(\.layoutDirection) private var direction
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var type
@@ -97,7 +106,8 @@ private struct NativeSections: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     private func root(_ tab: Studio.Tab) -> AnyView {
         AnyView(content(tab).environment(\.layoutDirection, direction).environment(\.scenePhase, phase)
-            .environment(\.dynamicTypeSize, type).preferredColorScheme(.dark).tint(Ink.accent))
+            .environment(\.dynamicTypeSize, type).preferredColorScheme(.dark).tint(Ink.accent)
+            .focusedSceneObject(studio))
     }
     func makeUIViewController(context: Context) -> UITabBarController {
         let controller = UITabBarController()
@@ -239,6 +249,7 @@ private struct Workspace: View {
             }
         }
         .sensoryFeedback(.selection, trigger: studio.tab)
+        .focusedSceneObject(studio)
     }
 
     private func setDrawer(_ value: Bool) {
@@ -302,7 +313,7 @@ private struct Workspace: View {
 
     @ViewBuilder private func page(for tab: Studio.Tab) -> some View {
         switch tab {
-        case .chat: ChatView(drawerObscuresChat: drawer != .closed) { setDrawer(true) }
+        case .chat: LandscapeChatLibrary(drawerObscuresChat: drawer != .closed) { setDrawer(true) }
         case .images: ImageStudioView()
         case .explore: AssistantExploreView()
         case .library: NavigationStack { HistoryView() }
@@ -387,6 +398,31 @@ private struct Workspace: View {
         .accessibilityLabel(name)
         .accessibilityIdentifier("tab-" + name)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct LandscapeChatLibrary: View {
+    let drawerObscuresChat: Bool
+    let showDrawer: () -> Void
+    @Environment(\.dynamicTypeSize) private var type
+
+    var body: some View {
+        GeometryReader { geometry in
+            if geometry.size.width > geometry.size.height,
+               geometry.size.width >= 740,
+               !type.isAccessibilitySize {
+                HStack(spacing: 0) {
+                    ChatView(drawerObscuresChat: drawerObscuresChat, showDrawer: showDrawer)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Rectangle().fill(Ink.line).frame(width: 1).padding(.vertical, 12)
+                    NavigationStack { HistoryView(allowSearchShortcutFocus: false) }
+                        .frame(width: min(420, max(320, geometry.size.width * 0.38)))
+                        .frame(maxHeight: .infinity)
+                }
+            } else {
+                ChatView(drawerObscuresChat: drawerObscuresChat, showDrawer: showDrawer)
+            }
+        }
     }
 }
 

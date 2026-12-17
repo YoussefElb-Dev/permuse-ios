@@ -69,9 +69,14 @@ final class PermuseUITests: XCTestCase {
         app.buttons["sidebar"].tap(); app.buttons["Close sidebar"].tap()
         send("Keep what arrives", in: app)
         let partial = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Start with the question")).firstMatch
-        XCTAssertTrue(partial.waitForExistence(timeout: 8)); app.buttons["stop"].tap()
+        XCTAssertTrue(partial.waitForExistence(timeout: 8))
+        let options = app.buttons["conversation-options"]
+        XCTAssertEqual(options.value as? String, "Streaming response…")
+        app.buttons["stop"].tap()
         XCTAssertTrue(app.staticTexts["Stopped by you."].waitForExistence(timeout: 3))
+        XCTAssertNotEqual(options.value as? String, "Streaming response…")
         XCTAssertTrue(partial.exists); XCTAssertTrue(app.buttons["send"].exists)
+        XCTAssertFalse(app.buttons["retry-reply"].exists)
     }
     func testFailedRequestReturnsControlToComposer() {
         let app = app(["-MotionFixture", "-OfflineReplyFixture"])
@@ -79,6 +84,76 @@ final class PermuseUITests: XCTestCase {
         let note = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "offline")).firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 8)); XCTAssertTrue(app.buttons["send"].exists)
         XCTAssertFalse(app.buttons["stop"].exists)
+        waitForHit(app.buttons["retry-reply"])
+        XCTAssertTrue(app.buttons["retry-reply"].isEnabled)
+
+        // Reopen the same failure with the online fixture and retry without retyping.
+        app.terminate()
+        app.launchArguments = ["-PermuseUITest", "-KeepLibrary"]
+        app.launch()
+        let retry = app.buttons["retry-reply"]
+        waitForHit(retry)
+        retry.tap()
+        XCTAssertTrue(app.buttons["Copy reply"].waitForExistence(timeout: 10))
+        XCTAssertFalse(retry.exists)
+        XCTAssertFalse(note.exists)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "A fixture error")).count, 1)
+    }
+    func testRenameFromConversationOptions() {
+        let app = app(["-MotionFixture"])
+        send("Working name", in: app)
+        let options = app.buttons["conversation-options"]
+        waitForHit(options)
+        options.tap()
+        app.buttons["Rename conversation"].tap()
+        let alert = app.alerts["Rename conversation"]
+        let name = alert.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 3))
+        name.tap()
+        name.typeText(" revised")
+        alert.buttons["Save"].tap()
+        let renamed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "revised"), object: options)
+        XCTAssertEqual(XCTWaiter.wait(for: [renamed], timeout: 4), .completed)
+    }
+    func testQuickLongPressKeepsOtherMessageActionsAvailable() {
+        let app = app(["-MotionFixture", "-chat.longPressAction", "quote"])
+        send("A question to quote", in: app)
+        XCTAssertTrue(app.buttons["Copy reply"].waitForExistence(timeout: 10))
+        let actions = app.buttons.matching(identifier: "message-actions").firstMatch
+        waitForHit(actions)
+        actions.tap()
+        XCTAssertTrue(app.buttons["Edit and resend"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Bookmark message"].exists)
+        XCTAssertTrue(app.buttons["Branch from here"].exists)
+        XCTAssertTrue(app.buttons["Copy message"].exists)
+        XCTAssertTrue(app.buttons["Reply"].exists)
+        app.buttons["Quote in reply"].tap()
+        let field = app.descendants(matching: .any).matching(identifier: "composer").firstMatch
+        let quoted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "> A question to quote"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [quoted], timeout: 4), .completed)
+    }
+    func testReadingPositionAndUnreadReplySurviveReopeningUntilJump() {
+        let app = app(["-MotionFixture", "-chat.readingSize", "extraLarge"])
+        // A tall prompt makes the first question and latest reply separate scroll targets.
+        send(String(repeating: "abcdefghij ", count: 65), in: app)
+        let jump = app.buttons["jump-to-latest"]
+        let transcript = app.scrollViews.firstMatch
+        waitForHit(transcript)
+        transcript.swipeDown()
+        let unread = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            jump.exists && (jump.value as? String) == "1 new message"
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [unread], timeout: 8), .completed)
+        for _ in 0..<2 {
+            app.terminate()
+            app.launchArguments = ["-PermuseUITest", "-KeepLibrary", "-chat.readingSize", "extraLarge"]
+            app.launch()
+            waitForHit(jump)
+            XCTAssertEqual(jump.value as? String, "1 new message")
+        }
+        jump.tap()
+        waitForHit(app.buttons["Copy reply"])
+        XCTAssertFalse(jump.exists)
     }
     func testLimitedReplyCanBeContinuedInAnEditableDraft() {
         let app = app(["-MotionFixture", "-LengthReplyFixture"])

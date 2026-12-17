@@ -1,19 +1,53 @@
 import SwiftUI
 
 struct HistoryView: View {
+    var allowSearchShortcutFocus = true
     @EnvironmentObject private var studio: Studio
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppMotion private var motion
     @State private var query = ""
     @State private var renameID: UUID?
     @State private var title = ""
+    @State private var labelID: UUID?
+    @State private var labels = ""
     @State private var deleteID: UUID?
+    @State private var selectedDate = "Any time"
+    @State private var selectedProvider: UUID?
+    @State private var selectedModel: String?
+    @State private var selectedLabel: String?
+    @State private var searchPresented = false
+
+    private let dateFilters = ["Any time", "Today", "This week", "Earlier"]
 
     private var items: [ChatThread] {
         studio.visibleThreads.filter { t in
-            query.isEmpty || t.title.localizedCaseInsensitiveContains(query) || ModelName.matches(t.route.model, query: query) ||
-                t.messages.contains { $0.text.localizedCaseInsensitiveContains(query) }
-        }.sorted { $0.updated > $1.updated }
+            let queryMatch = query.isEmpty || t.title.localizedCaseInsensitiveContains(query) ||
+                ModelName.matches(t.route.model, query: query) || t.messages.contains { $0.text.localizedCaseInsensitiveContains(query) }
+            let providerMatch = selectedProvider == nil || t.route.providerID == selectedProvider
+            let modelMatch = selectedModel == nil || t.route.model == selectedModel
+            let labelMatch = selectedLabel.map { (t.labels ?? []).contains($0) } ?? true
+            let dateMatch: Bool
+            switch selectedDate {
+            case "Today": dateMatch = Calendar.current.isDateInToday(t.updated)
+            case "This week": dateMatch = Calendar.current.dateInterval(of: .weekOfYear, for: .now)?.contains(t.updated) == true
+            case "Earlier": dateMatch = Calendar.current.dateInterval(of: .weekOfYear, for: .now)?.contains(t.updated) != true
+            default: dateMatch = true
+            }
+            return queryMatch && providerMatch && modelMatch && labelMatch && dateMatch
+        }.sorted { lhs, rhs in
+            if lhs.pinned != rhs.pinned { return lhs.pinned == true }
+            return lhs.updated > rhs.updated
+        }
+    }
+
+    private var providers: [ChatRoute] {
+        Dictionary(grouping: studio.visibleThreads.map(\.route), by: \.providerID)
+            .compactMap { $0.value.first }.sorted { $0.providerName < $1.providerName }
+    }
+    private var models: [String] { Array(Set(studio.visibleThreads.map(\.route.model))).sorted() }
+    private var availableLabels: [String] { Array(Set(studio.visibleThreads.flatMap { $0.labels ?? [] })).sorted() }
+    private var hasFilters: Bool {
+        selectedDate != "Any time" || selectedProvider != nil || selectedModel != nil || selectedLabel != nil
     }
 
     private enum Shelf: String, CaseIterable {
@@ -32,6 +66,7 @@ struct HistoryView: View {
         List {
             masthead(count: matches.count)
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            filterBar.listRowBackground(Color.clear).listRowSeparator(.hidden)
             if matches.isEmpty {
                 emptyShelf.listRowBackground(Ink.surface).listRowSeparator(.hidden)
             } else {
@@ -48,9 +83,13 @@ struct HistoryView: View {
         }
         .folioForm()
         .navigationTitle("Library").navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Search conversations")
+        .searchable(text: $query, isPresented: $searchPresented, prompt: "Search conversations")
+        .onAppear { presentRequestedSearch() }
+        .onChange(of: studio.focusLibrarySearch) { _, _ in presentRequestedSearch() }
+        .onChange(of: studio.tab) { _, _ in presentRequestedSearch() }
+        .accessibilityIdentifier("conversation-library")
         .toolbar { ToolbarItem(placement: .topBarTrailing) {
-            Button { withAnimation(motion.selection) { studio.newChat() } } label: {
+            Button { withAnimation(motion.selection) { studio.requestNewChat() } } label: {
                 Image(systemName: "square.and.pencil").foregroundStyle(Ink.accent)
             }.accessibilityLabel("New conversation")
         } }
@@ -59,10 +98,49 @@ struct HistoryView: View {
             Button("Save") { if let id = renameID { studio.rename(id, to: title) } }
             Button("Cancel", role: .cancel) {}
         }
+        .alert("Conversation labels", isPresented: Binding(get: { labelID != nil }, set: { if !$0 { labelID = nil } })) {
+            TextField("Work, Ideas, Follow up", text: $labels)
+            Button("Save") { if let id = labelID { studio.setLabels(id, from: labels) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Separate labels with commas. Labels stay on this iPhone.") }
         .confirmationDialog("Delete this conversation?", isPresented: Binding(get: { deleteID != nil }, set: { if !$0 { deleteID = nil } }), titleVisibility: .visible) {
             Button("Delete conversation", role: .destructive) { if let id = deleteID { studio.deleteThread(id) } }
             Button("Cancel", role: .cancel) {}
         } message: { Text("This removes the transcript from this iPhone. It cannot be undone.") }
+    }
+
+    private var filterBar: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                Menu {
+                    Picker("Date", selection: $selectedDate) {
+                        ForEach(dateFilters, id: \.self) { Text($0).tag($0) }
+                    }
+                    Picker("Provider", selection: $selectedProvider) {
+                        Text("All providers").tag(nil as UUID?)
+                        ForEach(providers, id: \.providerID) { Text($0.providerName).tag(Optional($0.providerID)) }
+                    }
+                    Picker("Model", selection: $selectedModel) {
+                        Text("All models").tag(nil as String?)
+                        ForEach(models, id: \.self) { Text(ModelName.display($0)).tag(Optional($0)) }
+                    }
+                    Picker("Label", selection: $selectedLabel) {
+                        Text("All labels").tag(nil as String?)
+                        ForEach(availableLabels, id: \.self) { Text($0).tag(Optional($0)) }
+                    }
+                } label: {
+                    Label(hasFilters ? "Filters applied" : "Filter", systemImage: "line.3.horizontal.decrease.circle")
+                        .font(.subheadline.weight(.medium)).frame(minHeight: 44).padding(.horizontal, 10)
+                        .background(Ink.surface, in: Capsule())
+                }.accessibilityIdentifier("library-filters")
+                if hasFilters {
+                    Button("Clear filters") {
+                        selectedDate = "Any time"; selectedProvider = nil
+                        selectedModel = nil; selectedLabel = nil
+                    }.font(.subheadline).frame(minHeight: 44).padding(.horizontal, 10)
+                }
+            }
+        }.scrollIndicators(.hidden)
     }
 
     private func masthead(count: Int) -> some View {
@@ -82,19 +160,27 @@ struct HistoryView: View {
         VStack(alignment: .leading, spacing: 10) {
             Image(systemName: studio.locked ? "lock" : (query.isEmpty ? "book.closed" : "magnifyingglass"))
                 .font(.title2).foregroundStyle(Ink.accent).accessibilityHidden(true)
-            Text(studio.locked ? "Library unavailable" : (query.isEmpty ? "No conversations yet" : "No matches"))
+            Text(studio.locked ? "Library unavailable" : (query.isEmpty && !hasFilters ? "No conversations yet" : "No matches"))
                 .font(.system(.title2, design: .serif)).foregroundStyle(Ink.paper)
             Text(studio.locked ? "Unlock this iPhone and reopen Permuse to read your conversations." :
-                    (query.isEmpty ? "Send a message and the conversation will appear here." : "Try another title, model, or phrase."))
+                    (hasFilters ? "Try changing or clearing your conversation filters." : query.isEmpty ? "Send a message and the conversation will appear here." : "Try another title, model, or phrase."))
                 .font(.body).foregroundStyle(Ink.muted)
-            if query.isEmpty { Button("Go to chat") { studio.tab = .chat }.frame(minHeight: 44) }
+            if hasFilters {
+                Button("Clear filters") {
+                    selectedDate = "Any time"; selectedProvider = nil
+                    selectedModel = nil; selectedLabel = nil
+                }.frame(minHeight: 44)
+            }
+            if query.isEmpty {
+                if !hasFilters && allowSearchShortcutFocus { Button("Go to chat") { studio.tab = .chat }.frame(minHeight: 44) }
+            }
             else { Button("Clear search") { query = "" }.frame(minHeight: 44) }
         }.padding(.vertical, 12).tint(Ink.accent)
     }
 
     private func conversation(_ thread: ChatThread) -> some View {
         let isCurrent = studio.library.lastThread == thread.id
-        return Button { withAnimation(motion.selection) { studio.open(thread.id) } } label: {
+        return Button { withAnimation(motion.selection) { studio.requestOpen(thread.id) } } label: {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 VStack(alignment: .leading, spacing: 5) {
                     if isCurrent {
@@ -105,6 +191,13 @@ struct HistoryView: View {
                     Text(verbatim: "\(thread.route.providerName) · \(ModelName.display(thread.route.model))")
                         .font(.subheadline).foregroundStyle(Ink.muted)
                     Text(thread.updated.formatted(date: .abbreviated, time: .shortened)).font(.footnote).foregroundStyle(Ink.muted)
+                    let unread = studio.unreadCount(in: thread.id)
+                    if unread > 0 {
+                        Text(unread == 1 ? "1 new message" : "\(unread) new messages").font(.caption2.weight(.semibold)).foregroundStyle(Ink.accent)
+                    }
+                    if let labels = thread.labels, !labels.isEmpty {
+                        Text(labels.joined(separator: " · ")).font(.caption).foregroundStyle(Ink.accent).lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 0)
                 if !typeSize.isAccessibilitySize { Image(systemName: "chevron.right").font(.footnote.weight(.medium)).foregroundStyle(Ink.accent).accessibilityHidden(true) }
@@ -119,9 +212,15 @@ struct HistoryView: View {
         }
         .contextMenu {
             Button("Rename") { beginRename(thread) }
+            Button("Edit labels") { labels = (thread.labels ?? []).joined(separator: ", "); labelID = thread.id }
             Button("Delete", role: .destructive) { deleteID = thread.id }
         }
     }
 
+    private func presentRequestedSearch() {
+        guard allowSearchShortcutFocus, studio.tab == .library, studio.focusLibrarySearch else { return }
+        studio.focusLibrarySearch = false
+        searchPresented = true
+    }
     private func beginRename(_ thread: ChatThread) { title = thread.title; renameID = thread.id }
 }

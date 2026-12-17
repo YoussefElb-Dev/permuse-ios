@@ -2,7 +2,14 @@ import Foundation
 
 protocol PortalServing {
     func discover(base: URL, key: String) async throws -> [String]
+    func discoverCatalog(base: URL, key: String) async throws -> ModelCatalog
     func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?, requestUsage: Bool, receive: @escaping @Sendable (String) async -> Void) async throws -> ReplyInfo
+}
+
+extension PortalServing {
+    func discoverCatalog(base: URL, key: String) async throws -> ModelCatalog {
+        ModelCatalog(models: try await discover(base: base, key: key))
+    }
 }
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
@@ -31,7 +38,11 @@ struct PortalClient: PortalServing {
         try Task.checkCancellation(); return data
     }
     func discover(base: URL, key: String) async throws -> [String] {
-        try await withBytes(Wire.catalog(base:base,key:key)) { bytes,_ in try Wire.models(await bounded(bytes)) }
+        let catalog = try await discoverCatalog(base: base, key: key)
+        return catalog.models
+    }
+    func discoverCatalog(base: URL, key: String) async throws -> ModelCatalog {
+        try await withBytes(Wire.catalog(base:base,key:key)) { bytes,_ in try Wire.modelCatalog(await bounded(bytes)) }
     }
     func search(base:URL,key:String,model:String,question:String) async throws -> ResearchAnswer {
         let request=try ResearchWire.request(base:base,key:key,model:model,question:question)

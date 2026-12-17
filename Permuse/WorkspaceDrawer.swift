@@ -154,7 +154,7 @@ struct WorkspaceDrawer: View {
 
                 Spacer(minLength: 4)
 
-                Button { studio.newChat(); close() } label: {
+                Button { studio.requestNewChat(); close() } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "plus").font(.body.weight(.semibold))
                         Text("New chat").font(.subheadline.weight(.semibold))
@@ -217,7 +217,7 @@ struct WorkspaceDrawer: View {
     private func conversationRow(_ t: ChatThread) -> some View {
         let active = studio.library.lastThread == t.id
         return HStack(spacing: 0) {
-            Button { guard interactive else { return }; studio.open(t.id); close() } label: {
+            Button { guard interactive else { return }; studio.requestOpen(t.id); close() } label: {
                 HStack(spacing: 11) {
                     Image(systemName: "bubble.left")
                         .font(.subheadline)
@@ -226,6 +226,12 @@ struct WorkspaceDrawer: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(t.title).font(.body.weight(.medium)).foregroundStyle(Ink.paper).lineLimit(1)
                         Text(ModelName.display(t.route.model)).font(.caption).foregroundStyle(Ink.muted).lineLimit(1)
+                        let unread = studio.unreadCount(in: t.id)
+                        if unread > 0 {
+                            Text(unread == 1 ? "1 new message" : "\(unread) new messages")
+                                .font(.caption2.weight(.semibold)).foregroundStyle(Ink.accent)
+                                .accessibilityIdentifier("unread-\(t.id.uuidString)")
+                        }
                     }
                     Spacer(minLength: 0)
                 }

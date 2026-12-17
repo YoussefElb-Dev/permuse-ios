@@ -1,6 +1,6 @@
 # Permuse release status
 
-1.9.0 (10) includes direct Photos/Files chat attachments, guarded local-library recovery, bounded request preview, and editable continuation of length-limited replies. The Actions workflow is intentionally limited to Core/package checks and the unsigned archive so release artifacts finish quickly; simulator/UI and physical-device checks remain local release gates.
+1.9.0 (11) adds durable text and attachment drafts, draft-switch confirmation, Library filters and labels, chat rename and reading-position recovery, new-message counts, failed-request retry, clearer reply states, model favorites, key-free settings export, optional private notifications, hardware-keyboard shortcuts, landscape chat and Library, and configurable long-press actions. It also includes the direct Photos/Files picker, guarded library recovery, bounded request preview and editable continuation from build 10. Actions runs Core/package checks and the unsigned archive. App and UI suites require a Mac, and device notification delivery requires an iPhone check.
 
 ## Before sharing the candidate
 

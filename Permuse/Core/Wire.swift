@@ -27,8 +27,6 @@ public struct Turn: Codable, Equatable, Sendable {
 public enum ReplyInterruption: String, Codable, Sendable { case length, contentFilter = "content_filter" }
 public enum Delta: Equatable { case piece(String, finished: Bool), interrupted(String, ReplyInterruption), end }
 public enum Wire {
-    private struct Entry: Decodable { let id: String }
-    private struct Catalog: Decodable { let data: [Entry] }
     private struct Payload: Decodable {
         struct Fragment: Decodable { let content: String? }
         struct Choice: Decodable {
@@ -39,10 +37,7 @@ public enum Wire {
         let choices: [Choice]?; let error: Failure?
     }
     public static func models(_ data: Data) throws -> [String] {
-        guard let list = try? JSONDecoder().decode(Catalog.self, from: data) else { throw PortalError.badCatalog }
-        let unique = Set(list.data.map { $0.id.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
-        guard !unique.isEmpty else { throw PortalError.badCatalog }
-        return unique.sorted()
+        try modelCatalog(data).models
     }
     public static func event(_ text: String) throws -> Delta {
         if text.trimmingCharacters(in: .whitespacesAndNewlines) == "[DONE]" { return .end }

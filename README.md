@@ -18,6 +18,11 @@ There is also an [Android edition](android/README.md). The two apps have differe
 
 ## Changes for 1.9
 
+- Unsent text, photos and file drafts restore after relaunch. Switching conversations offers Keep draft, Discard draft and Stay here.
+- Library filters by date, provider, model and conversation labels. Rename from the chat title menu, restore the reading position, see new-message counts and retry failed requests with their original attachments.
+- Favorite models lead the picker. Provider settings export to JSON without API keys or conversations. Model capability indicators use metadata supplied by the provider and show unknown when metadata is absent.
+- Choose the message long-press action from the chat title menu. Hardware keyboards support Command-Return to send from the composer, Command-F for Library search and Command-1 through Command-5 for navigation. Wide landscape layouts show chat and Library side by side.
+- Reply-complete notifications require opt-in under Privacy and shortcuts. Reply previews are hidden by default and stay generic for protected content. Delivery requires the reply to finish while iOS is still running the app in the background.
 - Attach up to four Photos or Files images directly beside the chat composer. Preview and remove photos before sending. Permuse makes a metadata-free JPEG copy on the iPhone, capped at 2,048 pixels and 1 MB per photo, while leaving the original unchanged. Image-only messages and follow-ups keep attachments in the pinned conversation context. The receiving model must support images.
 - The native iPhone tab bar uses the bottom edge of the window. The earlier iOS material pill and the large-text section picker sit directly above the home-indicator safe area. Android also keeps the navigator and composer together and hides the navigator while typing.
 - If a provider stops at its output length limit, the partial answer stays in the transcript. **Continue in draft** adds the end of that answer to an editable follow-up on the same model. Nothing is resent until you tap **Send**. If the provider reports a content filter, the app shows the reason instead.

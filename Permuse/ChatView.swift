@@ -13,17 +13,27 @@ struct ChatView: View {
     @State private var toolsSheet = false
     @State private var temporaryChat = false
     @State private var branching: Entry?
+    @State private var renameThreadID: UUID?
+    @State private var renameDraft = ""
     @State private var jumpTo: UUID?
     @State private var routeSheet = false
+    @State private var newChatAfterRoute = false
     @State private var sentReply: UUID?
     @State private var stops = 0
     @AppStorage("chat.readingSize") private var readingSizeRaw = ChatReadingSize.standard.rawValue
+    @AppStorage("chat.longPressAction") private var longPressActionRaw = ChatLongPressAction.menu.rawValue
     @StateObject private var reader = ReplyReader()
     #if DEBUG
     @State private var photoFixtureInstalled = false
     #endif
 
     private var readingSize: ChatReadingSize { ChatReadingSize(rawValue: readingSizeRaw) ?? .standard }
+    private var longPressAction: ChatLongPressAction { ChatLongPressAction(rawValue: longPressActionRaw) ?? .menu }
+    private var transcriptVisible: Bool {
+        scenePhase == .active && studio.tab == .chat && !drawerObscuresChat && !studio.locked &&
+        !toolsSheet && !temporaryChat && !routeSheet && branching == nil && renameThreadID == nil &&
+        studio.assistantSheet == nil && !studio.showDraftSwitchConfirmation && studio.notice == nil
+    }
 
     init(drawerObscuresChat: Bool = false, showDrawer: @escaping () -> Void) {
         self.drawerObscuresChat = drawerObscuresChat
@@ -34,11 +44,17 @@ struct ChatView: View {
         VStack(spacing: 0) {
             header
             if let thread = studio.thread {
-                ChatTranscript(thread: thread, searchTarget: $jumpTo, sentReply: sentReply,
+                conversationBar(thread)
+                ChatTranscript(thread: thread, isVisible: transcriptVisible, searchTarget: $jumpTo, sentReply: sentReply,
                                read: { reader.read($0) }, branch: { branching = $0 }, quote: { entry in
                                    if studio.quote(entry.id, in: thread.id) { composing = true }
-                               }, continueReply: { entry in
+                               }, reply: {
+                                   composing = true
+                               }, longPressAction: longPressAction, continueReply: { entry in
                                    if studio.prepareContinuation(entry.id, in: thread.id) { composing = true }
+                               }, retry: { entryID in
+                                   guard studio.thread?.id == thread.id, studio.retry(entryID) else { return }
+                                   replyStarted()
                                })
                     .environment(\.chatReadingSize, readingSize)
                     .id(thread.id)
@@ -62,10 +78,24 @@ struct ChatView: View {
         }) { ConversationTools { jumpTo = $0 }.environmentObject(studio).presentationDragIndicator(.visible) }
         .fullScreenCover(isPresented: $temporaryChat) { TemporaryRoom(studio: studio.temporary()) }
         .sheet(item: $branching) { BranchPicker(entry: $0).environmentObject(studio).presentationDragIndicator(.visible) }
-        .sheet(isPresented: $routeSheet) { RouteSheet().environmentObject(studio).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $routeSheet, onDismiss: {
+            // Present any draft confirmation after the route sheet has dismissed.
+            if newChatAfterRoute { newChatAfterRoute = false; studio.requestNewChat() }
+        }) {
+            RouteSheet(onNewChat: { newChatAfterRoute = true }).environmentObject(studio).presentationDragIndicator(.visible)
+        }
+        .alert("Rename conversation", isPresented: Binding(get: { renameThreadID != nil }, set: { if !$0 { renameThreadID = nil } }),
+               presenting: renameThreadID) { id in
+            TextField("Conversation name", text: $renameDraft)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { studio.rename(id, to: renameDraft) }
+                .disabled(!(1...100).contains(renameDraft.trimmingCharacters(in: .whitespacesAndNewlines).count))
+        } message: { _ in
+            Text("Use a name of up to 100 characters.")
+        }
         .sensoryFeedback(.impact(weight: .light), trigger: sentReply)
         .sensoryFeedback(.selection, trigger: stops)
-        .onChange(of: studio.library.lastThread) { _, _ in reader.stop() }
+        .onChange(of: studio.library.lastThread) { _, _ in reader.stop(); renameThreadID = nil }
         .onChange(of: studio.assistantSheet) { _, sheet in if sheet == .voice { reader.stop() } }
         .onChange(of: drawerObscuresChat) { _, open in if open { composing = false } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { reader.stop() } }
@@ -93,7 +123,7 @@ struct ChatView: View {
             }
 
             if studio.thread != nil {
-                Button { composing = false; studio.newChat() } label: {
+                Button { composing = false; studio.requestNewChat() } label: {
                     glassCircleIcon("square.and.pencil")
                 }
                 .accessibilityLabel("New conversation")
@@ -112,6 +142,57 @@ struct ChatView: View {
         .padding(.horizontal, 14)
         .padding(.top, heightClass == .compact ? 2 : 6)
         .padding(.bottom, heightClass == .compact ? 2 : 4)
+    }
+
+    private func conversationBar(_ thread: ChatThread) -> some View {
+        let status = activityStatus(in: thread)
+        return Menu {
+            Button("Rename conversation", systemImage: "pencil") {
+                composing = false
+                renameDraft = thread.title
+                renameThreadID = thread.id
+            }
+            Picker("Long-press action", selection: $longPressActionRaw) {
+                ForEach(ChatLongPressAction.allCases) { action in
+                    Label(action.title, systemImage: action.symbol).tag(action.rawValue)
+                }
+            }
+            .pickerStyle(.menu)
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: thread.title)
+                        .font(.system(.subheadline, design: .serif).weight(.semibold))
+                        .foregroundStyle(Ink.paper)
+                        .lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
+                    if let status { status }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Ink.muted)
+                    .frame(width: 44, height: 44)
+                    .floatingCircle()
+            }
+            .frame(maxWidth: 640, alignment: .leading)
+            .padding(.horizontal, 16)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(Press())
+        .accessibilityLabel("Conversation options, \(thread.title)")
+        .accessibilityValue(status?.title ?? "")
+        .accessibilityHint("Rename the conversation or choose the message long-press action.")
+        .accessibilityIdentifier("conversation-options")
+    }
+
+    private func activityStatus(in thread: ChatThread) -> ChatActivityStatusView? {
+        guard studio.busyHere, let entry = thread.messages.last,
+              entry.role == .assistant, entry.state == .writing else { return nil }
+        if studio.resolvingLiveContext { return ChatActivityStatusView(title: "Checking live location and weather…") }
+        if entry.text.isEmpty { return ChatActivityStatusView(title: "Waiting for reply…") }
+        if studio.routeProvider?.stream == true { return ChatActivityStatusView(title: "Streaming response…", streaming: true) }
+        return ChatActivityStatusView(title: "Receiving response…")
     }
 
     private var burgerButton: some View {
@@ -241,14 +322,6 @@ struct ChatView: View {
                         .floatingCapsule()
                 }
             }
-            if studio.resolvingLiveContext {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.mini).tint(Ink.accent)
-                    Text("Checking live location & weather…").font(.footnote).foregroundStyle(Ink.muted)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4)
-            }
             if studio.thread != nil && studio.routeProvider == nil {
                 Text("Provider removed. Start a new conversation to use another provider.")
                     .font(.footnote)
@@ -259,7 +332,7 @@ struct ChatView: View {
                 attachment(file.name, icon: "doc", removal: "Remove original file") { studio.uploadDraft = nil }
             }
             if let id = studio.working, !studio.busyHere {
-                Button("View active reply") { composing = false; studio.open(id) }
+                Button("View active reply") { composing = false; studio.requestOpen(id) }
                     .font(.subheadline)
                     .frame(minHeight: 40)
                     .padding(.horizontal, 8)
@@ -287,6 +360,7 @@ struct ChatView: View {
                     .textFieldStyle(.plain)
                     .font(.body)
                     .focused($composing)
+                    .focusedValue(\.permuseSendMessage, studio.canSend ? send : nil)
                     .padding(.vertical, 6)
                     .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
                     .accessibilityLabel("Message")
@@ -367,8 +441,17 @@ struct ChatView: View {
     }
 
     private func send() {
-        guard studio.canSend, studio.ephemeral || AssistantCommand.parse(studio.draft) == nil else { return }
+        guard studio.canSend else { return }
+        if !studio.ephemeral, let command = AssistantCommand.parse(studio.draft) {
+            composing = false
+            studio.runCommand(command)
+            return
+        }
         studio.send()
+        replyStarted()
+    }
+
+    private func replyStarted() {
         if studio.busyHere, let reply = studio.thread?.messages.last, reply.state == .writing {
             sentReply = reply.id; composing = false
         }
@@ -377,24 +460,38 @@ struct ChatView: View {
 
 private struct ChatTranscript: View {
     let thread: ChatThread
+    let isVisible: Bool
     @Binding var searchTarget: UUID?
     let sentReply: UUID?
     let read: (Entry) -> Void
     let branch: (Entry) -> Void
     let quote: (Entry) -> Void
+    let reply: () -> Void
+    let longPressAction: ChatLongPressAction
     let continueReply: (Entry) -> Void
+    let retry: (UUID) -> Void
     @EnvironmentObject private var studio: Studio
     @Environment(\.chatReadingSize) private var environmentReadingSize
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @AppMotion private var motion
     @State private var following = true
-    @State private var nearEnd = true
+    @State private var nearEnd = false
+    @State private var visibleEntry: UUID?
+    @State private var trackingScroll = false
     @State private var returningToEnd = false
     @State private var measurements = ChatMeasurements()
     @State private var highlighted: UUID?
     @State private var catchUp: Task<Void, Never>?
     @GestureState private var dragging = false
     private enum Anchor: Hashable { case end }
+
+    // Restoration and catch-up can briefly expose other rows before layout settles.
+    private var readingPosition: UUID? {
+        guard isVisible, !nearEnd, trackingScroll, !following || voiceOver else { return nil }
+        return visibleEntry
+    }
+
+    private var viewingLatest: Bool { isVisible && nearEnd && (following || trackingScroll) }
 
     var body: some View {
         GeometryReader { viewport in
@@ -408,17 +505,33 @@ private struct ChatTranscript: View {
                     }
                 }
                 .coordinateSpace(name: thread.id)
+                .scrollPosition(id: $visibleEntry, anchor: .center)
                 .scrollDismissesKeyboard(.interactively)
                 .simultaneousGesture(readingGesture)
                 .onPreferenceChange(ChatBottomKey.self) { if let extent = $0 { observe(extent, proxy: proxy) } }
                 .onAppear {
+                    trackingScroll = false
                     if let target = studio.focusEntry ?? searchTarget, reveal(target, proxy: proxy) { return }
-                    if !voiceOver { toEnd(proxy) }
+                    if let anchor = thread.scrollAnchor, thread.messages.contains(where: { $0.id == anchor }) {
+                        pauseFollowing()
+                        proxy.scrollTo(anchor, anchor: .center)
+                    } else if !voiceOver {
+                        followLatest(proxy)
+                    }
                 }
                 .onChange(of: studio.focusEntry) { _, target in if let target { reveal(target, proxy: proxy) } }
                 .onChange(of: searchTarget) { _, target in if let target { reveal(target, proxy: proxy) } }
                 .onChange(of: sentReply) { _, id in
                     if let id, id == thread.messages.last?.id { followLatest(proxy) }
+                }
+                .onChange(of: readingPosition) { _, id in
+                    if let id, id != thread.scrollAnchor, studio.library.lastThread == thread.id {
+                        studio.saveScrollPosition(id, in: thread.id)
+                    }
+                }
+                .onChange(of: viewingLatest) { _, visible in if visible { recordLatest() } }
+                .onChange(of: thread.messages.last?.state) { _, state in
+                    if state == .complete && viewingLatest { recordLatest() }
                 }
                 .onChange(of: voiceOver) { _, enabled in if enabled { pauseFollowing() } }
                 .onDisappear { cancelCatchUp() }
@@ -429,26 +542,41 @@ private struct ChatTranscript: View {
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if !nearEnd && (!following || voiceOver) {
-                        Button { followLatest(proxy) } label: {
-                            Image(systemName: "arrow.down").font(.body.weight(.semibold)).frame(width: 44, height: 44).floatingCircle()
-                        }.buttonStyle(Press()).padding(10).accessibilityLabel("Jump to latest message").accessibilityIdentifier("jump-to-latest")
+                        jumpButton(proxy)
                     }
                 }
             }
         }
     }
 
+    private func recordLatest() {
+        guard studio.library.lastThread == thread.id else { return }
+        if thread.scrollAnchor != nil { studio.clearUnread(in: thread.id) }
+        else if studio.unreadCount(in: thread.id) > 0 { studio.markLatestRead(in: thread.id) }
+    }
+
+    private func jumpButton(_ proxy: ScrollViewProxy) -> some View {
+        let unread = studio.unreadCount(in: thread.id)
+        return Button { followLatest(proxy) } label: {
+            HStack(spacing: 8) {
+                if unread > 0 { Text("\(unread) new").font(.caption.weight(.semibold)).lineLimit(1) }
+                Image(systemName: "arrow.down").font(.body.weight(.semibold))
+            }
+            .padding(.horizontal, unread > 0 ? 13 : 0)
+            .frame(minWidth: 44, minHeight: 44)
+            .floatingCapsule(prominent: true)
+        }
+        .buttonStyle(Press()).padding(10)
+        .accessibilityLabel("Jump to latest message")
+        .accessibilityValue(unread == 0 ? "" : (unread == 1 ? "1 new message" : "\(unread) new messages"))
+        .accessibilityIdentifier("jump-to-latest")
+    }
+
     private var pages: some View {
         VStack(spacing: 0) {
             LazyVStack(alignment: .leading, spacing: 24) {
-                Text(verbatim: thread.title)
-                    .font(.system(.title2, design: .serif).weight(.regular))
-                    .foregroundStyle(Ink.paper)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.bottom, 2)
                 ForEach(thread.messages) { entry in row(entry).id(entry.id) }
-            }.padding(.horizontal, 20).padding(.vertical, 16).frame(maxWidth: 640, alignment: .leading)
+            }.scrollTargetLayout().padding(.horizontal, 20).padding(.vertical, 16).frame(maxWidth: 640, alignment: .leading)
             Color.clear.frame(height: 1).id(Anchor.end).accessibilityHidden(true)
         }.frame(maxWidth: .infinity)
     }
@@ -458,6 +586,7 @@ private struct ChatTranscript: View {
             .updating($dragging) { value, state, _ in state = abs(value.translation.height) > abs(value.translation.width) }
             .onChanged { value in
                 guard abs(value.translation.height) > abs(value.translation.width) else { return }
+                trackingScroll = true
                 if following { pauseFollowing() }
                 returningToEnd = value.translation.height < 0
             }
@@ -467,9 +596,21 @@ private struct ChatTranscript: View {
     }
 
     private func row(_ entry: Entry) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let quickAction: (() -> Void)? = longPressAction.isAvailable(for: entry) ? { perform(longPressAction, on: entry) } : nil
+        return VStack(alignment: .leading, spacing: 0) {
             MessageRow(entry: entry, model: ModelName.display(entry.model ?? thread.route.model), readingSize: environmentReadingSize,
                        quote: { quote(entry) }).equatable()
+                .accessibilityActions { messageMenu(entry) }
+                .modifier(ChatMessageLongPressModifier(quickAction: quickAction, menuItems: { messageMenu(entry) }))
+            if entry.role == .assistant, entry.state == .failed, entry.id == thread.messages.last?.id,
+               thread.messages.dropLast().last?.role == .user, studio.routeProvider != nil, studio.routeModel != nil {
+                Button { retry(entry.id) } label: {
+                    Label("Retry", systemImage: "arrow.clockwise").font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }.buttonStyle(Press()).foregroundStyle(Ink.accent)
+                    .disabled(studio.locked || studio.working != nil || studio.preparingBrief)
+                    .accessibilityHint("Resends the original message and its attachments.")
+                    .accessibilityIdentifier("retry-reply")
+            }
             if entry.canContinueInDraft, entry.id == thread.messages.last?.id, studio.routeProvider != nil {
                 Button { continueReply(entry) } label: {
                     Label("Continue in draft", systemImage: "text.append").font(.subheadline.weight(.medium)).frame(minHeight: 44)
@@ -479,17 +620,31 @@ private struct ChatTranscript: View {
                     .accessibilityIdentifier("continue-reply")
             }
         }
-            .background(highlighted == entry.id ? Ink.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 12))
-            .contextMenu {
-                if entry.state != .writing && !entry.text.isEmpty {
-                    Button("Quote in reply", systemImage: "quote.bubble") { quote(entry) }
-                }
-                if entry.role == .assistant && entry.state != .writing && !entry.text.isEmpty { Button("Read aloud") { read(entry) } }
-                if entry.role == .user { Button("Edit and resend") { studio.editPrompt(entry) } }
-                Button("Bookmark message") { studio.bookmark(entry, text: entry.text) }
-                Button { branch(entry) } label: { Label("Branch from here", systemImage: "arrow.triangle.branch") }.disabled(entry.state == .writing)
+        .background(highlighted == entry.id ? Ink.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder private func messageMenu(_ entry: Entry) -> some View {
+        ForEach(ChatLongPressAction.allCases) { action in
+            if action.isAvailable(for: entry) {
+                Button { perform(action, on: entry) } label: { Label(action.title, systemImage: action.symbol) }
             }
-            .accessibilityAction(named: "Branch from here") { if entry.state != .writing { branch(entry) } }
+        }
+        if entry.role == .assistant && entry.state != .writing && !entry.text.isEmpty { Button("Read aloud") { read(entry) } }
+        if entry.role == .user { Button("Edit and resend") { studio.editPrompt(entry) } }
+        Button("Bookmark message") { studio.bookmark(entry, text: entry.text) }
+        Button { branch(entry) } label: { Label("Branch from here", systemImage: "arrow.triangle.branch") }.disabled(entry.state == .writing)
+    }
+
+    private func perform(_ action: ChatLongPressAction, on entry: Entry) {
+        guard !studio.locked, studio.thread?.id == thread.id, action.isAvailable(for: entry) else { return }
+        switch action {
+        case .menu: break
+        case .reply: reply()
+        case .quote: quote(entry)
+        case .copy:
+            UIPasteboard.general.setItems([["public.utf8-plain-text": entry.text]],
+                                          options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+        }
     }
 
     @discardableResult private func reveal(_ id: UUID, proxy: ScrollViewProxy) -> Bool {
@@ -507,9 +662,13 @@ private struct ChatTranscript: View {
         measurements.last = extent
         let layoutChanged = previous.map { abs(extent.height - $0.height) > 0.5 || abs(extent.viewport - $0.viewport) > 0.5 } ?? true
         let gap = extent.bottom - extent.viewport
-        let atBottom = gap < 24
+        let atBottom = extent.viewport > 0 && extent.height > 0 && gap <= 1
         if nearEnd != atBottom { nearEnd = atBottom }
+        if !layoutChanged, let previous, voiceOver, abs(extent.bottom - previous.bottom) > 0.5 {
+            trackingScroll = true
+        }
         if following, !atBottom, !layoutChanged, let previous, extent.bottom > previous.bottom + 0.5 {
+            trackingScroll = true
             pauseFollowing()
         } else if atBottom && returningToEnd && !dragging {
             following = true; returningToEnd = false
@@ -517,7 +676,7 @@ private struct ChatTranscript: View {
         if layoutChanged && gap > 1 { scheduleCatchUp(proxy) }
     }
     private func followLatest(_ proxy: ScrollViewProxy) {
-        cancelCatchUp(); following = true; returningToEnd = false; highlighted = nil; toEnd(proxy)
+        cancelCatchUp(); trackingScroll = false; following = true; returningToEnd = false; highlighted = nil; toEnd(proxy)
     }
     private func pauseFollowing() { following = false; returningToEnd = false; cancelCatchUp() }
     private func cancelCatchUp() { catchUp?.cancel(); catchUp = nil }
@@ -603,6 +762,7 @@ struct MessageRow: View, Equatable {
 struct RouteSheet: View {
     @EnvironmentObject var studio: Studio
     @Environment(\.dismiss) var dismiss
+    var onNewChat: (() -> Void)? = nil
     var body: some View {
         NavigationStack {
             Group {
@@ -617,7 +777,10 @@ struct RouteSheet: View {
                             Text(studio.routeProvider?.name ?? t.route.providerName)
                             if let p = studio.routeProvider { Text(p.base).font(.system(.footnote, design: .monospaced)).foregroundStyle(Ink.muted) }
                             NoteBox(icon: "pin", text: "Every message in this conversation goes to the same provider and model. Start a new conversation to change them.")
-                            Button { studio.newChat(); dismiss() } label: { ActionLabel(title: "Start new conversation", icon: "square.and.pencil", filled: true) }.buttonStyle(Press())
+                            Button {
+                                if let onNewChat { onNewChat() } else { studio.requestNewChat() }
+                                dismiss()
+                            } label: { ActionLabel(title: "Start new conversation", icon: "square.and.pencil", filled: true) }.buttonStyle(Press())
                         }.padding(20)
                     }
                 } else { ModelList(fixed: nil) { dismiss() } }
