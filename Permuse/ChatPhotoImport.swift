@@ -180,10 +180,10 @@ struct ChatPhotoImportButtons: View {
     @State private var pickingPhotos = false
     @State private var pickingFiles = false
     @State private var target: ChatPhotoImportTarget?
-    var finished: () -> Void = {}
+    private let finished: () -> Void
     var inline = false
 
-    init(_ finished: @escaping () -> Void = {}, inline: Bool = false) {
+    init(finished: @escaping () -> Void = {}, inline: Bool = false) {
         self.finished = finished
         self.inline = inline
     }
