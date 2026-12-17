@@ -6,6 +6,7 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(ids.map(ModelName.display), ["GPT 6.2 Sol", "GPT 6.2 Sol", "GPT 4o Mini", "DeepSeek R1", "Custom Model"])
         var p = Provider(name: "Catalog", base: "https://unit.test/v1")
         p.updateCatalog(ids)
+        XCTAssertNil(p.selected)
         XCTAssertEqual(Set(p.models.filter { ModelName.matches($0, query: "gpt 6.2 sol") }), Set(ids.prefix(2)))
         XCTAssertEqual(p.models.filter { ModelName.matches($0, query: "foglare/gpt-6.2") }, [ids[1]])
     }
@@ -16,9 +17,43 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(a.selected, "lab/pinned"); XCTAssertEqual(b.models,["south/only"])
         XCTAssertFalse(a.models.contains("south/only"))
     }
+    func testFavoriteModelsAppearFirstAndCanBeRemoved() {
+        var provider = Provider(name: "Catalog", base: "https://unit.test/v1")
+        provider.updateCatalog(["zeta", "alpha", "beta"])
+        provider.toggleFavorite("zeta")
+        XCTAssertEqual(provider.models, ["zeta", "alpha", "beta"])
+        provider.toggleFavorite("zeta")
+        XCTAssertEqual(provider.models, ["alpha", "beta", "zeta"])
+    }
+    func testMissingImageMetadataStaysUnknownForEachModel() {
+        var provider = Provider(name: "Catalog", base: "https://unit.test/v1")
+        provider.updateCatalog(["vision", "unknown"])
+        provider.useManual("manual/model")
+        provider.updateCatalog(ModelCatalog(models: ["vision", "unknown", "text-only"], capabilities: [
+            "vision": ModelCapabilities(supportsImages: true, contextWindow: 8192),
+            "text-only": ModelCapabilities(supportsImages: false)
+        ]))
+
+        XCTAssertEqual(provider.supportsImages("vision"), true)
+        XCTAssertEqual(provider.supportsImages("text-only"), false)
+        XCTAssertNil(provider.supportsImages("unknown"))
+        XCTAssertNil(provider.supportsImages("manual/model"))
+        XCTAssertNil(provider.supportsImages("absent"))
+        XCTAssertEqual(provider.contextWindow("vision"), 8192)
+        XCTAssertNil(provider.contextWindow("unknown"))
+    }
+    func testLegacyProviderDecodesWithoutFavoritesOrCapabilities() throws {
+        let data = Data(#"{"id":"5FA138BC-CB50-4B6B-8A13-54166D4ECF06","name":"Legacy","base":"https://unit.test/v1","discovered":["legacy/model"],"manual":[],"selected":"legacy/model","stream":true}"#.utf8)
+        let provider = try JSONDecoder().decode(Provider.self, from: data)
+
+        XCTAssertNil(provider.favorites)
+        XCTAssertNil(provider.supportsImages("legacy/model"))
+        XCTAssertNil(provider.contextWindow("legacy/model"))
+        XCTAssertEqual(provider.models, ["legacy/model"])
+    }
     func testRefreshRetiresVanishedDiscoveredSelection() {
         var p = Provider(name: "Desk", base: "https://desk.test")
-        p.updateCatalog(["old"]); p.updateCatalog(["new"]); XCTAssertEqual(p.selected,"new")
+        p.updateCatalog(["old"]); p.selected = "old"; p.updateCatalog(["new"]); XCTAssertNil(p.selected)
     }
     func testOlderConversationWithoutEffortDecodesAsAuto() throws {
         let model = "Lab/gpt-6.2-sol"
@@ -28,6 +63,13 @@ final class LibraryTests: XCTestCase {
         let library = try JSONDecoder().decode(Library.self, from: saved)
         let chat = try XCTUnwrap(library.threads.first)
         XCTAssertNil(chat.reasoningEffort); XCTAssertEqual(chat.route.model, model)
+    }
+    func testOldLibraryDecodesWithoutDraftsAndConversationMetadata() throws {
+        let data = Data(#"{"version":1,"providers":[],"threads":[{"id":"57E635FD-B83A-4AC1-B777-ADF598D7FB51","route":{"providerID":"5FA138BC-CB50-4B6B-8A13-54166D4ECF06","providerName":"Lab","model":"m"},"title":"Existing chat","updated":0,"messages":[]}]}"#.utf8)
+        let library = try JSONDecoder().decode(Library.self, from: data)
+        let thread = try XCTUnwrap(library.threads.first)
+        XCTAssertNil(thread.labels); XCTAssertNil(thread.scrollAnchor); XCTAssertNil(thread.lastReadEntry)
+        XCTAssertNil(library.draftText)
     }
     func testInterruptedMessageRecoveryDoesNotDiscardPartialText() throws {
         let route = ChatRoute(providerID: UUID(), providerName: "Desk", model: "m")

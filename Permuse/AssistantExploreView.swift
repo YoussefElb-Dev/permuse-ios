@@ -143,20 +143,29 @@ private struct AssistantSendPreview: View {
                 Text(studio.routeModel ?? "No model selected").font(.subheadline).foregroundStyle(Ink.muted)
             } header: { Text("Destination") } footer: { Text("Review what the provider will receive. Nothing is sent from this screen.") }
             let instructions = studio.turnInstructions
+            requestSizeSection(instructions: instructions)
             if !instructions.isEmpty { Section("Instructions, skill and memory") {
                 Toggle("Include instructions this time",isOn:$studio.includeInstructions)
                 Text(verbatim:instructions).font(.footnote).textSelection(.enabled)
             } }
             Section {
                 ForEach(studio.completeHistory) { entry in
-                    Toggle(isOn: Binding(get: { !studio.excludedTurnIDs.contains(entry.id) }, set: { included in
-                        if included { studio.excludedTurnIDs.remove(entry.id) } else { studio.excludedTurnIDs.insert(entry.id) }
-                    })) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(entry.role == .user ? "You" : "Assistant").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
-                            Text(verbatim: entry.text).font(.subheadline)
-                            if entry.imageID != nil { Label("Includes an image", systemImage: "photo").font(.caption) }
-                            if let file = entry.upload { Label(file.name, systemImage: "doc").font(.caption) }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(isOn: Binding(get: { !studio.excludedTurnIDs.contains(entry.id) }, set: { included in
+                            if included { studio.excludedTurnIDs.remove(entry.id) } else { studio.excludedTurnIDs.insert(entry.id) }
+                        })) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(entry.role == .user ? "You" : "Assistant").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
+                                Text(verbatim: entry.text).font(.subheadline)
+                                if !entry.photoIDs.isEmpty {
+                                    let title = entry.photoIDs.count == 1 ? "Includes 1 photo" : "Includes " + String(entry.photoIDs.count) + " photos"
+                                    Label(title, systemImage: "photo.on.rectangle").font(.caption)
+                                }
+                                if let file = entry.upload { Label(file.name, systemImage: "doc").font(.caption) }
+                            }
+                        }
+                        if !entry.photoIDs.isEmpty {
+                            MessagePhotoStrip(ids: entry.photoIDs).padding(.leading, 34)
                         }
                     }
                 }
@@ -166,9 +175,25 @@ private struct AssistantSendPreview: View {
             }
             Section("Your next message") {
                 TextField("Edit your draft",text:$studio.draft,axis:.vertical).lineLimit(2...12)
-                if studio.imageDraft != nil { Button("Remove draft image",role:.destructive) { studio.imageDraft = nil } }
+                if !studio.draftPhotos.isEmpty { DraftPhotoStrip(photos: $studio.draftPhotos) }
                 if let file = studio.uploadDraft { Button("Remove " + file.name,role:.destructive) { studio.uploadDraft = nil } }
             }
         }.folioForm().navigationTitle("Send preview").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func requestSizeSection(instructions: String) -> some View {
+        let included = studio.includedHistory
+        let size = ChatInputSize(instructions: studio.includeInstructions ? instructions : "", history: included,
+                                 question: studio.draft.trimmingCharacters(in: .whitespacesAndNewlines))
+        return Section {
+            LabeledContent("Earlier messages included", value: included.count.formatted())
+            LabeledContent("Selected text", value: size.bytes.formatted() + " bytes")
+            if size.tooLarge { Label("Above the 1 MB text limit", systemImage: "exclamationmark.circle").foregroundStyle(Ink.accent) }
+            if studio.completeHistory.filter({ $0.role == .user }).count > 3 {
+                Button("Keep only the last 3 exchanges") { studio.keepRecentExchanges(3) }
+            }
+        } header: { Text("Request size") } footer: {
+            Text("Counts your draft, included messages and instructions. Attachments are separate. Your model may have a smaller limit. You can change the selection below.")
+        }
     }
 }

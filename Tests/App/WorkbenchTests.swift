@@ -57,6 +57,25 @@ import XCTest
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: disk.folder.path).sorted(), files)
     }
 
+    func testTemporaryPhotoOnlyTurnUsesVolatileImageStorage() async throws {
+        let portal = WorkbenchPortal(), permanent = try savedStudio(client: portal), disk = permanent.disk
+        let before = try Data(contentsOf: disk.file)
+        let beforeFiles = try FileManager.default.contentsOfDirectory(atPath: disk.folder.path).sorted()
+        let temporary = permanent.temporary()
+        temporary.draftPhotos = [Data([7, 8, 9])]
+
+        _ = try await sendAndWait(temporary)
+
+        let row = try XCTUnwrap(temporary.thread?.messages.first(where: { $0.role == .user }))
+        XCTAssertTrue(row.text.isEmpty)
+        XCTAssertEqual(row.photoIDs.count, 1)
+        XCTAssertEqual(try temporary.photoData(try XCTUnwrap(row.photoIDs.first)), Data([7, 8, 9]))
+        let context = await portal.lastContext
+        XCTAssertEqual(context, [Turn(role: .user, content: "", images: [Data([7, 8, 9])])])
+        XCTAssertEqual(try Data(contentsOf: disk.file), before)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: disk.folder.path).sorted(), beforeFiles)
+    }
+
     func testDeletingTemporaryThreadLeavesSavedAttachmentReadable() throws {
         let permanent = try savedStudio()
         let before = try Data(contentsOf: permanent.disk.file)

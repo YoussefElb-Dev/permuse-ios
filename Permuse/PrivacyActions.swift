@@ -1,12 +1,32 @@
 import SwiftUI
 import LocalAuthentication
 import AppIntents
+import UserNotifications
 
 struct PrivacyControls: View {
     @AppStorage("lockLibrary") var enabled = false
+    @AppStorage("privacy.hideReplyTextInNotifications") private var hideReplyTextInNotifications = true
+    @AppStorage("notifications.replyCompletion") private var notifyOnCompletion = false
     @State private var message = ""
+    @State private var notificationMessage = ""
     var body: some View { Form { Section("Protect the entire app") {
         Toggle("Require Face ID or device passcode",isOn:Binding(get:{enabled},set:{value in Task { let la = LAContext(); do { if try await la.evaluatePolicy(.deviceOwnerAuthentication,localizedReason:"Change Permuse privacy settings") { enabled = value } } catch {message=error.localizedDescription} } }));Text(message).font(.footnote)
+    }; Section("Notifications") {
+        Toggle("Notify when a reply finishes", isOn: Binding(get: { notifyOnCompletion }, set: { value in
+            guard value else { notifyOnCompletion = false; notificationMessage = ""; return }
+            Task {
+                do {
+                    let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+                    await MainActor.run {
+                        notifyOnCompletion = granted
+                        notificationMessage = granted ? "Reply notifications are enabled." : "Notifications were not allowed. Change this in iPhone Settings."
+                    }
+                } catch { await MainActor.run { notifyOnCompletion = false; notificationMessage = error.localizedDescription } }
+            }
+        }))
+        if notifyOnCompletion { Toggle("Hide reply text on Lock Screen", isOn: $hideReplyTextInNotifications) }
+        if !notificationMessage.isEmpty { Text(notificationMessage).font(.footnote) }
+        Text("Notifications are optional. Reply text is hidden by default. The selected provider still receives your message directly.").font(.footnote)
     }; Section("Shortcuts and Action Button") {Text("Add Prepare Permuse Draft in Shortcuts. Pass selected text or the output of Dictate Text, and optionally enter a preset name. Assign that shortcut to the Action Button in Settings. Review the draft before sending.") } }.folioForm().navigationTitle("Privacy and shortcuts") }
 }
 struct PrivacyGate: View {

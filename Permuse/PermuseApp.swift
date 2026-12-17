@@ -16,27 +16,48 @@ import SwiftUI
                 .modifier(FolioTestTraits())
                 #endif
                 .onChange(of: phase) { _, newPhase in
-                    if newPhase == .active { studio.checkInbox(); if studio.locked { studio.reload() } else { studio.refreshStale() } }
+                    if newPhase == .active { studio.checkInbox(); if studio.locked || studio.recoveryNeeded { studio.reload() } else { studio.refreshStale() } }
                     if newPhase == .background { studio.checkpoint(); studio.relockProjects() }
                 }
         }
+        .commands { PermuseCommands() }
     }
 }
 
 struct RootView: View {
     @EnvironmentObject var studio: Studio
     @AppMotion private var motion
+    @State private var showingFreshStartConfirmation = false
     var body: some View {
         ZStack {
-            if studio.locked { lockedView.transition(motion.screen) }
+            if studio.recoveryNeeded { recoveryView.transition(motion.screen) }
+            else if studio.locked { lockedView.transition(motion.screen) }
             else { Workspace().transition(motion.screen) }
         }
         .animation(studio.locked ? nil : motion.selection, value: studio.locked)
         .sheet(item: $studio.assistantSheet, onDismiss: { studio.assistantInput = nil }) { item in
             AssistantToolSheet(item: item).environmentObject(studio).environmentObject(studio.skills)
         }
-        .task { studio.checkInbox(); studio.refreshStale(); studio.takeShortcut() }
-        .onReceive(NotificationCenter.default.publisher(for: .init("ShortcutDraftReady"))) { _ in studio.takeShortcut() }
+        .confirmationDialog("Keep this unsent draft?", isPresented: $studio.showDraftSwitchConfirmation, titleVisibility: .visible) {
+            Button("Keep draft") { studio.resolveDraftSwitch(keepDraft: true) }
+            Button("Discard draft", role: .destructive) { studio.resolveDraftSwitch(keepDraft: false) }
+            Button("Stay here", role: .cancel) { studio.cancelDraftSwitch() }
+        } message: {
+            Text("You have text or attachments that have not been sent.")
+        }
+        .task {
+            guard !studio.locked, !studio.recoveryNeeded else { return }
+            studio.checkInbox(); studio.refreshStale(); studio.takeShortcut()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .init("ShortcutDraftReady"))) { _ in
+            if !studio.locked && !studio.recoveryNeeded { studio.takeShortcut() }
+        }
+        .confirmationDialog("Start with a new library?", isPresented: $showingFreshStartConfirmation, titleVisibility: .visible) {
+            Button("Preserve Copy and Start Fresh", role: .destructive) { studio.recoverCorruptLibrary() }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Permuse will first preserve the unreadable library in a protected copy on this iPhone. The original will only be replaced after that copy is verified.")
+        }
         .alert("Permuse", isPresented: Binding(get: { studio.notice != nil }, set: { if !$0 { studio.notice = nil } })) {
             Button("OK") { studio.notice = nil }
         } message: { Text(studio.notice ?? "") }
@@ -48,6 +69,18 @@ struct RootView: View {
             Button { studio.reload() } label: { ActionLabel(title: "Try again", icon: "arrow.clockwise", filled: true) }.buttonStyle(Press())
         }.padding(24).canvas()
     }
+
+    private var recoveryView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Seal()
+                Intro(index: "Local library", title: "Library needs recovery", detail: "Permuse cannot read the saved library in its current format. The original stays untouched unless you choose to start fresh.")
+                NoteBox(icon: "externaldrive", text: "Protected recovery copies stay on this iPhone and are excluded from device backups.")
+                Button { studio.reload() } label: { ActionLabel(title: "Try again", icon: "arrow.clockwise", filled: true) }.buttonStyle(Press())
+                Button { showingFreshStartConfirmation = true } label: { ActionLabel(title: "Start fresh", icon: "arrow.counterclockwise") }.buttonStyle(Press())
+            }.padding(24).frame(maxWidth: 520, alignment: .leading)
+        }.canvas()
+    }
 }
 
 /// Keep one hosting controller per destination. UIKit owns the Liquid Glass bar;
@@ -57,6 +90,7 @@ private struct NativeSections: UIViewControllerRepresentable {
     @Binding var selection: Studio.Tab
     let content: (Studio.Tab) -> AnyView
     let chatObscured: Bool
+    @EnvironmentObject private var studio: Studio
     @Environment(\.layoutDirection) private var direction
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var type
@@ -72,7 +106,8 @@ private struct NativeSections: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     private func root(_ tab: Studio.Tab) -> AnyView {
         AnyView(content(tab).environment(\.layoutDirection, direction).environment(\.scenePhase, phase)
-            .environment(\.dynamicTypeSize, type).preferredColorScheme(.dark).tint(Ink.accent))
+            .environment(\.dynamicTypeSize, type).preferredColorScheme(.dark).tint(Ink.accent)
+            .focusedSceneObject(studio))
     }
     func makeUIViewController(context: Context) -> UITabBarController {
         let controller = UITabBarController()
@@ -95,9 +130,10 @@ private struct NativeSections: UIViewControllerRepresentable {
             controller.selectedIndex = index
         }
         for (index, tab) in Studio.Tab.destinations.enumerated() {
+            guard let host = controller.viewControllers?[index] as? UIHostingController<AnyView> else { continue }
             if previous.phase != phase || previous.direction != direction || previous.type != type ||
                 (tab == .chat && previous.chatObscured != chatObscured) {
-                (controller.viewControllers?[index] as? UIHostingController<AnyView>)?.rootView = root(tab)
+                host.rootView = root(tab)
             }
         }
     }
@@ -116,6 +152,11 @@ private struct Workspace: View {
     @State private var drawerProgress: CGFloat = 0
     @GestureState private var touching = false
 
+    private var nativeTabBar: Bool {
+        if #available(iOS 26, *) { return !type.isAccessibilitySize }
+        return false
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let width = min(type.isAccessibilitySize ? 424 : 340, geometry.size.width * (type.isAccessibilitySize ? 0.88 : 0.78))
@@ -127,6 +168,9 @@ private struct Workspace: View {
             let workspace = ZStack(alignment: direction == .rightToLeft ? .trailing : .leading) {
                 sections
                 .clipShape(card)
+                // The native controller places its own bar relative to the window. Give it
+                // the bottom edge *outside* the clip, without moving drawer or keyboard targets.
+                .ignoresSafeArea(.container, edges: nativeTabBar ? .bottom : [])
                 .offset(x: contentShift)
                 .environment(\.layoutDirection, direction)
                 .animation(motion.selection, value: studio.tab)
@@ -205,6 +249,7 @@ private struct Workspace: View {
             }
         }
         .sensoryFeedback(.selection, trigger: studio.tab)
+        .focusedSceneObject(studio)
     }
 
     private func setDrawer(_ value: Bool) {
@@ -256,7 +301,7 @@ private struct Workspace: View {
     }
 
     @ViewBuilder private var sections: some View {
-        if #available(iOS 26, *), !type.isAccessibilitySize {
+        if #available(iOS 26, *), nativeTabBar {
             NativeSections(selection: $studio.tab, content: { tab in
                 AnyView(page(for: tab).environmentObject(studio))
             }, chatObscured: drawer != .closed)
@@ -268,7 +313,7 @@ private struct Workspace: View {
 
     @ViewBuilder private func page(for tab: Studio.Tab) -> some View {
         switch tab {
-        case .chat: ChatView(drawerObscuresChat: drawer != .closed) { setDrawer(true) }
+        case .chat: LandscapeChatLibrary(drawerObscuresChat: drawer != .closed) { setDrawer(true) }
         case .images: ImageStudioView()
         case .explore: AssistantExploreView()
         case .library: NavigationStack { HistoryView() }
@@ -310,14 +355,14 @@ private struct Workspace: View {
                         destination(tab, tab.title, tab.glyph)
                     }
                 }
-                .padding(5)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
                 .floatingCapsule(prominent: true)
             }
         }
         .frame(maxWidth: 620)
         .padding(.horizontal, 14)
         .padding(.top, 4)
-        .padding(.bottom, 6)
     }
 
     private func destination(_ tab: Studio.Tab, _ name: String, _ icon: String) -> some View {
@@ -332,7 +377,7 @@ private struct Workspace: View {
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 46)
+            .frame(minHeight: 43)
             .foregroundStyle(selected ? Ink.paper : Ink.muted)
             .background {
                 if selected {
@@ -353,6 +398,31 @@ private struct Workspace: View {
         .accessibilityLabel(name)
         .accessibilityIdentifier("tab-" + name)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct LandscapeChatLibrary: View {
+    let drawerObscuresChat: Bool
+    let showDrawer: () -> Void
+    @Environment(\.dynamicTypeSize) private var type
+
+    var body: some View {
+        GeometryReader { geometry in
+            if geometry.size.width > geometry.size.height,
+               geometry.size.width >= 740,
+               !type.isAccessibilitySize {
+                HStack(spacing: 0) {
+                    ChatView(drawerObscuresChat: drawerObscuresChat, showDrawer: showDrawer)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Rectangle().fill(Ink.line).frame(width: 1).padding(.vertical, 12)
+                    NavigationStack { HistoryView(allowSearchShortcutFocus: false) }
+                        .frame(width: min(420, max(320, geometry.size.width * 0.38)))
+                        .frame(maxHeight: .infinity)
+                }
+            } else {
+                ChatView(drawerObscuresChat: drawerObscuresChat, showDrawer: showDrawer)
+            }
+        }
     }
 }
 

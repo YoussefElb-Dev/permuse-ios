@@ -5,6 +5,11 @@ on:
     paths-ignore: ['**/*.md']
   pull_request:
   workflow_dispatch:
+    inputs:
+      simulator_tests:
+        description: Run app and UI suites on iOS 26.2 and 18.5
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -13,7 +18,7 @@ concurrency:
 jobs:
   verify-and-package:
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 25
     defaults:
       run:
         shell: bash
@@ -22,63 +27,77 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          # The source ZIP, build record and artifact name refer to the revision tested here.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Initialize the selected Xcode and simulator services
+        run: |
+          sudo xcode-select --switch "$DEVELOPER_DIR"
+          xcodebuild -checkFirstLaunchStatus || sudo xcodebuild -runFirstLaunch
       - name: Generate project with pinned XcodeGen 2.44.1
         run: xcodebuild -version && bash scripts/xcodegen.sh
       - name: Core contracts
         run: swift test
-      - name: Test on iPhone 17 Pro simulator (iOS 26.2)
-        run: |
-          set -euo pipefail
-          mkdir -p build
-          xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.2' -parallel-testing-enabled NO -resultBundlePath build/PermuseTests.xcresult | tee build/test.log
-      - name: Check material pill and drawer on iOS 18.5
-        run: |
-          set -euo pipefail
-          xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.5' -parallel-testing-enabled NO -only-testing:PermuseUITests/FolioNavigationUITests -only-testing:PermuseUITests/PermuseUITests/testDrawerPullCanCancelThenCloseAndReopenFromEdge -resultBundlePath build/FallbackTests.xcresult | tee build/fallback.log
-      - name: Export XCTest evidence
-        if: always()
-        run: |
-          if [[ -d build/PermuseTests.xcresult ]]; then
-            mkdir -p build/evidence
-            xcrun xcresulttool get test-results summary --path build/PermuseTests.xcresult > build/evidence/summary.json
-            xcrun xcresulttool export attachments --path build/PermuseTests.xcresult --output-path build/evidence/attachments
-          fi
-      - name: Preserve test results
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: permuse-tests-${{ github.sha }}
-          path: |
-            build/test.log
-            build/fallback.log
-            build/evidence
-            build/PermuseTests.xcresult
-            build/FallbackTests.xcresult
-          if-no-files-found: ignore
-          retention-days: 14
+      - name: Check release packaging contracts without signing credentials
+        run: python3 scripts/test_packaging.py -v
       - name: Archive iPhoneOS, verify IPA and package exact source
-        if: github.event_name != 'pull_request'
         run: bash scripts/package.sh
-      - name: Publish unsigned IPA, matching source and checksums
-        if: github.event_name != 'pull_request'
+      - name: Attach verified unsigned IPA, matching source and checksums
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: permuse-release-${{ github.sha }}
+          name: permuse-release-${{ github.event.pull_request.head.sha || github.sha }}
           path: dist/
           if-no-files-found: error
           retention-days: 30
-
-  motion-review:
-    if: github.event_name == 'workflow_dispatch'
+  simulator-tests:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.simulator_tests }}
     runs-on: macos-15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [native, fallback]
+    defaults:
+      run:
+        shell: bash
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - run: bash scripts/xcodegen.sh && bash scripts/record-motion.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          name: permuse-motion-walkthrough
-          path: build/motion/walkthrough.mp4
-          retention-days: 14
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Initialize Xcode and generate project
+        run: |
+          sudo xcode-select --switch "$DEVELOPER_DIR"
+          xcodebuild -checkFirstLaunchStatus || sudo xcodebuild -runFirstLaunch
+          bash scripts/xcodegen.sh
+      - name: Boot pinned iPhone simulator
+        id: simulator
+        run: |
+          device=$(python3 scripts/ci_simulator.py '${{ matrix.profile }}')
+          printf 'device=%s\n' "$device" >> "$GITHUB_OUTPUT"
+      - name: Run app and UI suites
+        env:
+          SIMULATOR_ID: ${{ steps.simulator.outputs.device }}
+        run: |
+          mkdir -p test-results
+          xcodebuild test -project Permuse.xcodeproj -scheme Permuse -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -destination-timeout 60 -parallel-testing-enabled NO \
+            -derivedDataPath build/SimulatorTests \
+            -resultBundlePath 'test-results/${{ matrix.profile }}.xcresult' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+      - name: Attach simulator test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: permuse-tests-${{ github.sha }}-${{ matrix.profile }}
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Delete disposable simulator
+        if: always() && steps.simulator.outputs.device != ''
+        env:
+          SIMULATOR_ID: ${{ steps.simulator.outputs.device }}
+        run: xcrun simctl delete "$SIMULATOR_ID"

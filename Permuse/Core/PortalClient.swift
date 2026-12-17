@@ -2,7 +2,14 @@ import Foundation
 
 protocol PortalServing {
     func discover(base: URL, key: String) async throws -> [String]
+    func discoverCatalog(base: URL, key: String) async throws -> ModelCatalog
     func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?, requestUsage: Bool, receive: @escaping @Sendable (String) async -> Void) async throws -> ReplyInfo
+}
+
+extension PortalServing {
+    func discoverCatalog(base: URL, key: String) async throws -> ModelCatalog {
+        ModelCatalog(models: try await discover(base: base, key: key))
+    }
 }
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
@@ -31,7 +38,11 @@ struct PortalClient: PortalServing {
         try Task.checkCancellation(); return data
     }
     func discover(base: URL, key: String) async throws -> [String] {
-        try await withBytes(Wire.catalog(base:base,key:key)) { bytes,_ in try Wire.models(await bounded(bytes)) }
+        let catalog = try await discoverCatalog(base: base, key: key)
+        return catalog.models
+    }
+    func discoverCatalog(base: URL, key: String) async throws -> ModelCatalog {
+        try await withBytes(Wire.catalog(base:base,key:key)) { bytes,_ in try Wire.modelCatalog(await bounded(bytes)) }
     }
     func search(base:URL,key:String,model:String,question:String) async throws -> ResearchAnswer {
         let request=try ResearchWire.request(base:base,key:key,model:model,question:question)
@@ -43,14 +54,26 @@ struct PortalClient: PortalServing {
         let request = try Wire.chat(base:base,key:key,model:model,messages:context,stream:stream,effort:effort,requestUsage:requestUsage)
         return try await withBytes(request) { bytes,http in
             if http.mimeType?.lowercased().contains("json") == true || !stream {
-                let data = try await bounded(bytes); let text = try Wire.full(data); try Task.checkCancellation(); await receive(text); return (try? JSONDecoder().decode(ReplyInfo.self,from:data)) ?? ReplyInfo()
+                let data = try await bounded(bytes), reply = try Wire.fullReply(data)
+                var info = (try? JSONDecoder().decode(ReplyInfo.self, from: data)) ?? ReplyInfo()
+                info.interruption = reply.interruption
+                try Task.checkCancellation()
+                if !reply.text.isEmpty { await receive(reply.text) }
+                return info
             }
             var frames = EventFrames(), size = 0, produced = false, finished = false
             var info = ReplyInfo()
             func emit(_ value: String) async throws -> Bool {
-                try Task.checkCancellation(); if let meta = try? JSONDecoder().decode(ReplyInfo.self,from:Data(value.utf8)) { info.model = meta.model ?? info.model; info.usage = meta.usage ?? info.usage }; switch try Wire.event(value) {
+                try Task.checkCancellation()
+                if let meta = try? JSONDecoder().decode(ReplyInfo.self,from:Data(value.utf8)) { info.model = meta.model ?? info.model; info.usage = meta.usage ?? info.usage }
+                switch try Wire.event(value) {
                 case .end: finished = true; return true
+                case .interrupted(let text, let reason):
+                    guard !finished else { return false }
+                    if !text.isEmpty { await receive(text) }
+                    info.interruption = reason; finished = true; return !requestUsage
                 case .piece(let text, let last):
+                    guard !finished else { return false }
                     if !text.isEmpty { produced = true; await receive(text) }; if last { finished = true }; return last && !requestUsage
                 }
             }
@@ -59,7 +82,8 @@ struct PortalClient: PortalServing {
                 if let value = try frames.push(byte), try await emit(value) { break }
             }
             if !finished, let value = try frames.finish() { _ = try await emit(value) }
-            try Task.checkCancellation(); guard finished else { throw PortalError.unfinished }; guard produced else { throw PortalError.emptyReply }; return info
+            try Task.checkCancellation(); guard finished else { throw PortalError.unfinished }
+            guard produced || info.interruption != nil else { throw PortalError.emptyReply }; return info
         }
     }
 }

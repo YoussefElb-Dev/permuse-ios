@@ -27,7 +27,6 @@
   --safe-left: env(safe-area-inset-left, 0px);
   --ime-bottom: 0px;
   --topbar-h: 56px;
-  --nav-clearance: 84px;
 
   --chat-user-size: 0.97rem;
   --chat-user-lh: 1.52;
@@ -794,12 +793,21 @@ body.ime-open .sidebar-drawer {
 /* Composer Dock */
 .composer-dock {
   flex-shrink: 0;
-  padding: 8px calc(14px + var(--safe-right)) calc(var(--nav-clearance) + var(--safe-bottom)) calc(14px + var(--safe-left));
+  padding: 8px calc(14px + var(--safe-right)) 6px calc(14px + var(--safe-left));
   background: linear-gradient(180deg, rgba(21, 21, 21, 0) 0%, rgba(21, 21, 21, 0.92) 22%, var(--cloth) 100%);
 }
 
 body.ime-open .composer-dock {
   padding-bottom: calc(var(--ime-bottom) + 10px);
+}
+
+/* In compact landscape the IME can leave less than a header plus a composer.
+   Give typing priority; the header returns as soon as the keyboard closes. */
+@media (orientation: landscape) and (max-height: 480px) {
+  body.ime-open .topbar { display: none; }
+  body.ime-open .main-stage { padding-top: var(--safe-top); }
+  body.ime-open .chat-scroll { padding-block: 0; }
+  body.ime-open .composer-top-row textarea { max-height: min(80px, 18vh); }
 }
 
 .composer-form {
@@ -943,7 +951,7 @@ body.ime-open .composer-dock {
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 18px calc(16px + var(--safe-right)) calc(var(--nav-clearance) + var(--safe-bottom) + 18px) calc(16px + var(--safe-left));
+  padding: 18px calc(16px + var(--safe-right)) 18px calc(16px + var(--safe-left));
 }
 
 body.ime-open .page-scroll {
@@ -1563,27 +1571,19 @@ body.ime-open .page-scroll {
 
 /* Floating Pill Navigation */
 .floating-nav-wrap {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: calc(12px + var(--safe-bottom));
+  /* The last row of the shell owns the system inset. Content above it uses the
+     pill's actual height, including when labels or the system text size grow. */
+  position: relative;
+  flex: none;
   z-index: 30;
   display: flex;
   justify-content: center;
-  padding: 0 calc(12px + var(--safe-right)) 0 calc(12px + var(--safe-left));
+  padding: 0 calc(12px + var(--safe-right)) max(4px, var(--safe-bottom)) calc(12px + var(--safe-left));
   pointer-events: none;
-  transition: opacity 150ms var(--ease-out), transform 170ms var(--ease-out), visibility 170ms;
 }
 
 body.ime-open .floating-nav-wrap {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transform: translateY(18px);
-}
-
-body.ime-open .floating-pill-nav {
-  pointer-events: none;
+  display: none;
 }
 
 .floating-pill-nav {
@@ -1603,6 +1603,7 @@ body.ime-open .floating-pill-nav {
 }
 
 .nav-pill-btn {
+  min-height: 48px;
   display: flex;
   flex-direction: column;
   align-items: center;

@@ -2,7 +2,7 @@
 
 Permuse is a native SwiftUI chat client for people who want to bring their own OpenAI-compatible AI provider. It has no hosted account or relay.
 
-Version 1.7 also includes an [Android edition](android/README.md). The private release includes both the iPhone IPA for personal signing and the signed Android APK.
+There is also an [Android edition](android/README.md). The two apps have different feature sets; the list below describes the iPhone app.
 
 ## Included
 
@@ -16,9 +16,22 @@ Version 1.7 also includes an [Android edition](android/README.md). The private r
 - Streaming OpenAI-compatible `/chat/completions`, cancellation, bounded responses, partial reply recovery, and no automatic retry.
 - Conversation routes pinned to the provider UUID and model selected when the thread begins.
 
-## New in 1.8
+## Changes for 1.9.1 (12)
 
-The workspace extends its graphite background under the system bars, and the chat composer clears the keyboard. Choose **Chat tools → Chat reading size** for Standard, Large or Extra large text. Tap **Quote** below a reply, or long-press a sent message and choose **Quote in reply**, to append an editable excerpt to your draft. These controls are also available in the Android edition.
+- Unsent text, photos and file drafts restore after relaunch. Switching conversations offers Keep draft, Discard draft and Stay here.
+- Library filters by date, provider, model and conversation labels. Rename from the chat title menu, restore the reading position, see new-message counts and retry failed requests with their original attachments.
+- Favorite models lead the picker. Provider settings export to JSON without API keys or conversations. Model capability indicators use metadata supplied by the provider and show unknown when metadata is absent.
+- Choose the message long-press action from the chat title menu. Hardware keyboards support Command-Return to send from the composer, Command-F for Library search and Command-1 through Command-5 for navigation. Wide landscape layouts show chat and Library side by side.
+- Reply-complete notifications require opt-in under Privacy and shortcuts. Reply previews are hidden by default and stay generic for protected content. Delivery requires the reply to finish while iOS is still running the app in the background.
+- Attach up to four Photos or Files images directly beside the chat composer. Preview and remove photos before sending. Permuse makes a metadata-free JPEG copy on the iPhone, capped at 2,048 pixels and 1 MB per photo, while leaving the original unchanged. Image-only messages and follow-ups keep attachments in the pinned conversation context. The receiving model must support images.
+- The native iPhone tab bar uses the bottom edge of the window. The earlier iOS material pill and the large-text section picker sit directly above the home-indicator safe area. Android also keeps the navigator and composer together and hides the navigator while typing.
+- If a provider stops at its output length limit, the partial answer stays in the transcript. **Continue in draft** adds the end of that answer to an editable follow-up on the same model. Nothing is resent until you tap **Send**. If the provider reports a content filter, the app shows the reason instead.
+- **Chat tools → Send preview** shows how much text the next request includes. **Keep only the last 3 exchanges** omits older turns from that send without deleting history or restoring manually excluded messages. Above 1 MB of selected text, Permuse keeps your draft and asks you to trim it before contacting the provider. Model token limits may be lower.
+- For a signed TestFlight or App Store build, follow the [distribution guide](DEPLOYMENT.md). The [release status and feature priorities](STATUS.md) distinguish implemented work from checks that require Apple or a live provider.
+
+## The 1.8 design foundation
+
+The workspace extends its graphite background under the system bars, and tapping outside the chat composer dismisses the keyboard. Choose **Chat tools → Chat reading size** for Standard, Large or Extra large text. Tap **Quote** below a reply, or long-press a sent message and choose **Quote in reply**, to append an editable excerpt to your draft. These controls are also available in the Android edition.
 
 ## New in 1.7
 
@@ -92,14 +105,14 @@ To send original bytes, enable **Accept original file attachments** for a provid
 - Long-press a message and choose **Branch from here** to continue from that point on another model. Both conversations remain in the library.
 - Open **+ → Model presets** to save the current provider, model and effort with reusable instructions.
 - From Safari or Notes choose **Share → Permuse**. Save the draft, then open the shared inbox under **+**. Review the text and destination before sending. The app and extension require matching App Group provisioning.
-- Choose **+ → Attach a screenshot or photo** to send an image with a question to a vision-capable model. The app downsizes it locally and includes it in subsequent conversation context.
+- In **+ → Compose**, choose **Attach photos** or **Attach photos from Files**. Sending shares the prepared images with your selected model. Follow-ups include earlier photos unless you omit their messages in **Send preview**.
 - **+ → Find in chat** jumps to a message; **Export Markdown** writes the conversation to Files with code fences preserved. Images are represented by a label in the export.
 - Replies record elapsed time and the provider-reported model and token count when supplied. Enable **Request token counts** only on providers supporting streaming usage events.
 - The app opts into high refresh rates on supported phones, avoids re-rendering unchanged message rows while streaming, and uses system-driven animations that respect Reduce Motion. Actual frame rate depends on hardware and load.
 
 ## Build and verify (macOS)
 
-Use Xcode 26.2 and the iOS 26.2 simulator runtime. CI also checks the fallback navigation on iOS 18.5. From the root of a Git checkout:
+Use Xcode 26.2 and the iOS 26.2 simulator runtime for local UI testing. Normal CI runs Core/package checks and the unsigned archive. To run the app and UI suites on iOS 26.2 and 18.5, dispatch **Build Permuse for iPhone** with **simulator_tests** enabled. The optional simulator jobs run in parallel with packaging. From the root of a Git checkout, run the following commands.
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer
@@ -112,7 +125,7 @@ bash scripts/package.sh   # creates the unsigned arm64 iPhoneOS IPA and source Z
 
 For a local build from the source ZIP rather than Git, run the first three commands and open `Permuse.xcodeproj` in Xcode. The source packaging/verification step requires a Git checkout of the exact revision. Tool versions and source are pinned; a fresh Xcode archive is not promised to be byte-for-byte identical to the published IPA.
 
-See [private releases](https://github.com/YoussefElb-Dev/permuse-ios/releases) for the unsigned IPA, matching source, checksums and build record. Follow the [sideloading guide](SIDeloading.md) to sign the app and share extension.
+See [releases](https://github.com/YoussefElb-Dev/permuse-ios/releases) for published unsigned IPAs, matching source, checksums and build records. Follow the [sideloading guide](SIDeloading.md) to sign the app and share extension for personal use.
 
 ## Configure a provider
 

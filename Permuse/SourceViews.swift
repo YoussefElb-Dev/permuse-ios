@@ -64,6 +64,8 @@ struct SourceShelf: View {
 
 struct SourceReader: View {
     @EnvironmentObject var studio: Studio
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var photoImporter = ChatPhotoImporter()
     let source: SourceFile
     let close: () -> Void
     var initialPage = 0
@@ -95,7 +97,8 @@ struct SourceReader: View {
                     if source.kind == "PDF" {
                         Stepper("Page \(page+1)",value:$page,in:0...max(0,pageCount-1))
                     }
-                    Button(source.kind == "Image" ? "Attach image to draft" : "Attach selected PDF page as image") { attach() }
+                    Button(photoImporter.busy ? "Preparing photo…" : source.kind == "Image" ? "Attach image to draft" : "Attach selected PDF page as image") { attach() }
+                        .disabled(photoImporter.busy || studio.draftPhotos.count >= ImagePrompt.maxPhotos)
                     Text("Image prompts require a vision-capable model.").font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -117,6 +120,11 @@ struct SourceReader: View {
                 }
             }
         }.folioForm().navigationTitle(source.name).navigationBarTitleDisplayMode(.inline)
+        .onChange(of: phase) { _, phase in if phase == .background { photoImporter.cancel() } }
+        .onChange(of: studio.privacyEpoch) { _, _ in photoImporter.cancel() }
+        .onChange(of: studio.library.lastThread) { _, _ in photoImporter.cancel() }
+        .onChange(of: photoImporter.failure) { _, failure in if let failure { message = failure } }
+        .onDisappear { photoImporter.cancel() }
         .onAppear { if source.kind == "PDF" {pageCount = PDFDocument(url:original)?.pageCount ?? 0}; page=initialPage; if openOriginal && source.kind == "PDF" {preview=true} }
         .sheet(isPresented:$preview) {
             NavigationStack {
@@ -138,14 +146,13 @@ struct SourceReader: View {
         studio.draft=next; close()
     }
     private func attach() {
-        guard studio.canAccess(source.project) else {return}
+        guard studio.canAccess(source.project), phase == .active else {return}
         do {
-            let data:Data
-            if source.kind == "PDF" {
-                guard let pdf=PDFDocument(url:original),let selected=pdf.page(at:page),let jpeg=selected.thumbnail(of:CGSize(width:1600,height:2200),for:.mediaBox).jpegData(compressionQuality:0.78) else {throw LocalFailure("The PDF page could not be opened.")}
-                data=jpeg
-            } else { data=try Data(contentsOf:original) }
-            studio.imageDraft=try ImagePrompt.prepare(data); close()
+            let target = try ChatPhotoImportTarget(studio: studio)
+            let url = original, pdfPage = source.kind == "PDF" ? page : nil
+            photoImporter.start(target: target, count: 1, studio: studio, load: {
+                try await ChatPhotoImport.source(url, pdfPage: pdfPage)
+            }, finished: close)
         } catch {message=error.localizedDescription}
     }
 }

@@ -6,6 +6,8 @@ struct ProvidersView: View {
     @EnvironmentObject private var studio: Studio
     @AppMotion private var motion
     @State private var editor: EditorRequest?
+    @State private var exportDocument: ProviderExportDocument?
+    @State private var exportError: String?
 
     var body: some View {
         NavigationStack {
@@ -34,9 +36,27 @@ struct ProvidersView: View {
                 }
             }
             .folioForm().navigationTitle("Providers").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        do { exportDocument = try ProviderExportDocument(providers: studio.library.providers) }
+                        catch { exportError = error.localizedDescription }
+                    } label: { Label("Export settings", systemImage: "square.and.arrow.up") }
+                    .disabled(studio.library.providers.isEmpty)
+                    .accessibilityHint("Saves provider settings without API keys or conversations.")
+                    .accessibilityIdentifier("exportProviderSettings")
+                }
+            }
             .sheet(item: $editor) { request in
                 ProviderEditor(existing: request.existing, nim: request.nim, openAI: request.openAI).environmentObject(studio)
             }
+            .fileExporter(isPresented: Binding(get: { exportDocument != nil }, set: { if !$0 { exportDocument = nil } }), document: exportDocument,
+                          contentType: ProviderExportDocument.readableContentTypes[0], defaultFilename: "Permuse provider settings.json") { result in
+                if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled { exportError = error.localizedDescription }
+            }
+            .alert("Provider settings", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
+                Button("OK") { exportError = nil }
+            } message: { Text(exportError ?? "") }
         }
     }
 
@@ -257,7 +277,7 @@ struct ModelList: View {
                     ForEach(matches, id: \.self) { model in modelRow(model, provider: p) }
                 } header: {
                     if !matches.isEmpty { Text(search.isEmpty ? "Available models · \(matches.count)" : "Matches · \(matches.count)") }
-                } footer: { Text("Providers can list non-chat models too. Pick a model that supports text chat completions.") }
+                } footer: { Text("Star models to keep them at the top. Image support and context size appear when the catalog supplies them. Providers can also list models without text chat completions.") }
             } else {
                 ContentUnavailableView(studio.library.providers.isEmpty ? "No providers yet" : "Provider unavailable", systemImage: "server.rack",
                                        description: Text("Open Providers to add or check a connection."))
@@ -270,19 +290,60 @@ struct ModelList: View {
 
     private func modelRow(_ model: String, provider p: Provider) -> some View {
         let chosen = model == p.selected
-        return Button { choose(model, p.id, false) } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: chosen ? "checkmark.circle.fill" : "circle").foregroundStyle(chosen ? Ink.accent : Ink.muted).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: ModelName.display(model)).font(.body.weight(chosen ? .semibold : .regular)).foregroundStyle(Ink.paper)
-                    Text(verbatim: model).font(.system(.footnote, design: .monospaced)).foregroundStyle(Ink.muted)
-                    if p.manual.contains(model) { Text("Manual ID").font(.footnote.weight(.medium)).foregroundStyle(Ink.muted) }
+        let favorite = p.favorites?.contains(model) == true
+        return HStack(spacing: 8) {
+            Button { choose(model, p.id, false) } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: chosen ? "checkmark.circle.fill" : "circle").foregroundStyle(chosen ? Ink.accent : Ink.muted).accessibilityHidden(true).padding(.top, 2)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(verbatim: ModelName.display(model)).font(.body.weight(chosen ? .semibold : .regular)).foregroundStyle(Ink.paper)
+                        Text(verbatim: model).font(.system(.footnote, design: .monospaced)).foregroundStyle(Ink.muted)
+                        if p.manual.contains(model) { Text("Manual ID").font(.footnote.weight(.medium)).foregroundStyle(Ink.muted) }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 12) { capabilityLabels(p, model) }
+                            VStack(alignment: .leading, spacing: 4) { capabilityLabels(p, model) }
+                        }.font(.caption).foregroundStyle(Ink.muted)
+                    }
                 }
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        }.buttonStyle(Press()).accessibilityAddTraits(chosen ? .isSelected : []).accessibilityIdentifier("model-\(model)")
+            .buttonStyle(Press()).accessibilityAddTraits(chosen ? .isSelected : []).accessibilityIdentifier("model-\(model)")
+            Button {
+                withAnimation(motion.selection) {
+                    studio.toggleFavorite(model, provider: p.id)
+                }
+            } label: {
+                Image(systemName: favorite ? "star.fill" : "star")
+                    .foregroundStyle(favorite ? Ink.accent : Ink.muted)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(Press())
+            .accessibilityLabel(favorite ? "Remove \(ModelName.display(model)) from favorites" : "Add \(ModelName.display(model)) to favorites")
+            .accessibilityValue(favorite ? "Favorite" : "Not favorite")
+            .accessibilityIdentifier("favorite-model-\(model)")
+        }
         .listRowBackground(chosen ? Ink.raised : Ink.surface)
+    }
+    @ViewBuilder
+    private func capabilityLabels(_ provider: Provider, _ model: String) -> some View {
+        Label(imageCapability(provider, model), systemImage: "photo")
+            .accessibilityIdentifier("imageCapability-\(model)")
+        Label(contextCapability(provider, model), systemImage: "text.alignleft")
+            .accessibilityIdentifier("contextCapability-\(model)")
+    }
+    private func imageCapability(_ provider: Provider, _ model: String) -> String {
+        switch provider.supportsImages(model) {
+        case .some(true): return "Images supported"
+        case .some(false): return "No image input"
+        case .none: return "Image support unknown"
+        }
+    }
+    private func contextCapability(_ provider: Provider, _ model: String) -> String {
+        guard let count = provider.contextWindow(model) else { return "Context window unknown" }
+        return "\(count.formatted()) context tokens"
     }
     private func choose(_ value:String,_ id:UUID,_ isManual:Bool) { do { try studio.useModel(value,provider:id,manual:isManual); withAnimation(motion.selection) { done() } } catch { self.error = error.localizedDescription } }
 }
