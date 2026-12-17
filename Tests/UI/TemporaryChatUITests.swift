@@ -17,6 +17,7 @@ final class TemporaryChatUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Temporary chat"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["draft-photo-0"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["open-voice"].exists == false)
+        XCTAssertTrue(app.buttons["chat-photo-menu"].exists)
         XCTAssertTrue(app.buttons["send"].isEnabled)
         app.buttons["send"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "message-photo-")).firstMatch.waitForExistence(timeout: 5))
@@ -35,7 +36,7 @@ final class TemporaryChatUITests: XCTestCase {
         startTemporary.tap()
 
         XCTAssertTrue(app.buttons["draft-photo-3"].waitForExistence(timeout: 3))
-        XCTAssertFalse(app.buttons["attach-photos"].isEnabled)
+        XCTAssertFalse(app.buttons["chat-photo-menu"].isEnabled)
         XCTAssertTrue(app.buttons["send"].isEnabled)
     }
 }

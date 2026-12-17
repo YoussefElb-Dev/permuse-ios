@@ -121,7 +121,7 @@ enum ChatPhotoImport {
 
 @MainActor final class ChatPhotoImporter: ObservableObject {
     @Published private(set) var busy = false
-    @Published var failure: String?
+    @Published private(set) var failure: String?
     private var task: Task<Void, Never>?
     private var generation = UUID()
 
@@ -167,6 +167,9 @@ enum ChatPhotoImport {
     func cancel() {
         generation = UUID(); task?.cancel(); task = nil; busy = false
     }
+
+    func clearFailure() { failure = nil }
+    func showFailure(_ message: String) { failure = message }
 }
 
 struct ChatPhotoImportButtons: View {
@@ -178,15 +181,42 @@ struct ChatPhotoImportButtons: View {
     @State private var pickingFiles = false
     @State private var target: ChatPhotoImportTarget?
     var finished: () -> Void = {}
+    var inline = false
+
+    init(_ finished: @escaping () -> Void = {}, inline: Bool = false) {
+        self.finished = finished
+        self.inline = inline
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Button { choose(files: false) } label: {
-                Label(importer.busy ? "Preparing photos…" : "Attach photos", systemImage: "photo.on.rectangle")
-            }.accessibilityIdentifier("attach-photos")
-            Button { choose(files: true) } label: {
-                Label("Attach photos from Files", systemImage: "folder")
-            }.accessibilityIdentifier("attach-photo-files")
+            if inline {
+                Menu {
+                    Button { choose(files: false) } label: {
+                        Label(importer.busy ? "Preparing photos…" : "Photos", systemImage: "photo.on.rectangle")
+                    }
+                    Button { choose(files: true) } label: {
+                        Label("Files", systemImage: "folder")
+                    }
+                } label: {
+                    Image(systemName: "photo.badge.plus")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(Ink.paper)
+                        .frame(width: 36, height: 36)
+                        .background(Color.white.opacity(0.08), in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Attach photo")
+                .accessibilityIdentifier("chat-photo-menu")
+            } else {
+                Button { choose(files: false) } label: {
+                    Label(importer.busy ? "Preparing photos…" : "Attach photos", systemImage: "photo.on.rectangle")
+                }.accessibilityIdentifier("attach-photos")
+                Button { choose(files: true) } label: {
+                    Label("Attach photos from Files", systemImage: "folder")
+                }.accessibilityIdentifier("attach-photo-files")
+            }
         }
         .buttonStyle(.borderless)
         .disabled(importer.busy || studio.draftPhotos.count >= ImagePrompt.maxPhotos || studio.locked)
@@ -197,8 +227,8 @@ struct ChatPhotoImportButtons: View {
             switch result {
             case .success(let urls): importer.files(urls, target: target, studio: studio, finished: finished)
             case .failure(let error) where ChatPhotoImport.isPickerCancellation(error):
-                importer.failure = nil
-            case .failure(let error): importer.failure = error.localizedDescription
+                importer.clearFailure()
+            case .failure(let error): importer.showFailure(error.localizedDescription)
             }
         }
         .onChange(of: photos) { _, items in
@@ -209,8 +239,8 @@ struct ChatPhotoImportButtons: View {
         .onChange(of: studio.privacyEpoch) { _, _ in invalidate() }
         .onChange(of: studio.library.lastThread) { _, _ in invalidate() }
         .onDisappear { invalidate() }
-        .alert("Photo import", isPresented: Binding(get: { importer.failure != nil }, set: { if !$0 { importer.failure = nil } })) {
-            Button("OK") {}
+        .alert("Photo import", isPresented: Binding(get: { importer.failure != nil }, set: { if !$0 { importer.clearFailure() } })) {
+            Button("OK") { importer.clearFailure() }
         } message: { Text(importer.failure ?? "") }
     }
 
@@ -219,7 +249,7 @@ struct ChatPhotoImportButtons: View {
             target = try ChatPhotoImportTarget(studio: studio)
             photos = []
             if files { pickingFiles = true } else { pickingPhotos = true }
-        } catch { importer.failure = error.localizedDescription }
+        } catch { importer.showFailure(error.localizedDescription) }
     }
 
     private func invalidate() {

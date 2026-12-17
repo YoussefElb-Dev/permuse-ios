@@ -72,9 +72,9 @@ struct ConversationTools: View {
             SharedFileInboxView()
             WorkbenchLinks(close:{ dismiss() })
             Section("Compose") {
-                ChatPhotoImportButtons { dismiss() }
+                ChatPhotoImportButtons(dismiss, inline: true)
                 if !studio.draftPhotos.isEmpty { DraftPhotoStrip(photos: $studio.draftPhotos) }
-                Text("Attach up to four photos, prepared as JPEGs up to 1 MB and 2048 pixels each. Choose a vision-capable model. Photos are sent when you tap Send.").font(.caption).foregroundStyle(.secondary)
+                Text("Photos attached here are sent with your next message to the selected model.").font(.caption).foregroundStyle(.secondary)
                 NavigationLink { presets } label: { Label("Model presets",systemImage:"slider.horizontal.3") }
             }
             if let t = studio.thread { Section("This conversation") {

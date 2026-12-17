@@ -18,7 +18,7 @@ There is also an [Android edition](android/README.md). The two apps have differe
 
 ## Changes for 1.9
 
-- Attach up to four Photos or Files images to a chat message. Preview and remove photos before sending. Permuse makes a metadata-free JPEG copy on the iPhone, capped at 2,048 pixels and 1 MB per photo, while leaving the original unchanged. Image-only messages and follow-ups keep attachments in the pinned conversation context. The receiving model must support images.
+- Attach up to four Photos or Files images directly beside the chat composer. Preview and remove photos before sending. Permuse makes a metadata-free JPEG copy on the iPhone, capped at 2,048 pixels and 1 MB per photo, while leaving the original unchanged. Image-only messages and follow-ups keep attachments in the pinned conversation context. The receiving model must support images.
 - The native iPhone tab bar uses the bottom edge of the window. The earlier iOS material pill and the large-text section picker sit directly above the home-indicator safe area. Android also keeps the navigator and composer together and hides the navigator while typing.
 - If a provider stops at its output length limit, the partial answer stays in the transcript. **Continue in draft** adds the end of that answer to an editable follow-up on the same model. Nothing is resent until you tap **Send**. If the provider reports a content filter, the app shows the reason instead.
 - **Chat tools → Send preview** shows how much text the next request includes. **Keep only the last 3 exchanges** omits older turns from that send without deleting history or restoring manually excluded messages. Above 1 MB of selected text, Permuse keeps your draft and asks you to trim it before contacting the provider. Model token limits may be lower.
@@ -26,7 +26,7 @@ There is also an [Android edition](android/README.md). The two apps have differe
 
 ## The 1.8 design foundation
 
-The workspace extends its graphite background under the system bars, and the chat composer clears the keyboard. Choose **Chat tools → Chat reading size** for Standard, Large or Extra large text. Tap **Quote** below a reply, or long-press a sent message and choose **Quote in reply**, to append an editable excerpt to your draft. These controls are also available in the Android edition.
+The workspace extends its graphite background under the system bars, and tapping outside the chat composer dismisses the keyboard. Choose **Chat tools → Chat reading size** for Standard, Large or Extra large text. Tap **Quote** below a reply, or long-press a sent message and choose **Quote in reply**, to append an editable excerpt to your draft. These controls are also available in the Android edition.
 
 ## New in 1.7
 

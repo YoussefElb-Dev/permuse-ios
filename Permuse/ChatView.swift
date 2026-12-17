@@ -9,6 +9,7 @@ struct ChatView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppMotion private var motion
     @FocusState private var composing: Bool
+    @State private var composerFrame: CGRect = .zero
     @State private var toolsSheet = false
     @State private var temporaryChat = false
     @State private var branching: Entry?
@@ -45,6 +46,12 @@ struct ChatView: View {
             composer
         }
         .canvas()
+        .onPreferenceChange(ChatComposerFrameKey.self) { composerFrame = $0 }
+        .simultaneousGesture(SpatialTapGesture(coordinateSpace: .global).onEnded { tap in
+            guard composing, !composerFrame.contains(tap.location) else { return }
+            composing = false
+        })
+        .scrollDismissesKeyboard(.interactively)
         #if DEBUG
         .onAppear {
             if !photoFixtureInstalled { photoFixtureInstalled = true; ChatPhotoUITestFixture.install(in: studio) }
@@ -224,7 +231,7 @@ struct ChatView: View {
     }
 
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             if reader.active != nil {
                 Button { reader.stop() } label: {
                     Label("Stop reading aloud", systemImage: "stop.circle")
@@ -251,9 +258,6 @@ struct ChatView: View {
             if let file = studio.uploadDraft {
                 attachment(file.name, icon: "doc", removal: "Remove original file") { studio.uploadDraft = nil }
             }
-            if !studio.draftPhotos.isEmpty {
-                DraftPhotoStrip(photos: $studio.draftPhotos)
-            }
             if let id = studio.working, !studio.busyHere {
                 Button("View active reply") { composing = false; studio.open(id) }
                     .font(.subheadline)
@@ -261,8 +265,11 @@ struct ChatView: View {
                     .padding(.horizontal, 8)
             }
 
-            // Floating glass message pill matching Claude iOS: [+] [Message Permuse...] [mic/voice] [send/wave]
+            if !studio.draftPhotos.isEmpty { DraftPhotoStrip(photos: $studio.draftPhotos) }
+            // Keep photo import reachable without first opening Chat tools.
             HStack(alignment: .bottom, spacing: 6) {
+                ChatPhotoImportButtons(inline: true)
+
                 Button { composing = false; toolsSheet = true } label: {
                     Image(systemName: studio.sharedDrafts.isEmpty ? "plus" : "tray.full.fill")
                         .font(.system(size: 17, weight: .medium))
@@ -276,14 +283,19 @@ struct ChatView: View {
                 .accessibilityIdentifier("chat-tools")
 
                 TextField("Message Permuse…", text: $studio.draft, axis: .vertical)
-                    .lineLimit(1...(type.isAccessibilitySize || heightClass == .compact ? 2 : 5))
+                    .lineLimit(1...(type.isAccessibilitySize || heightClass == .compact ? 2 : 3))
                     .textFieldStyle(.plain)
                     .font(.body)
                     .focused($composing)
-                    .padding(.vertical, 10)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
                     .accessibilityLabel("Message")
                     .accessibilityIdentifier("composer")
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: ChatComposerFrameKey.self, value: proxy.frame(in: .global))
+                        }
+                    }
 
                 if !studio.busyHere && studio.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && studio.draftPhotos.isEmpty && studio.uploadDraft == nil {
                     Button { composing = false; reader.stop(); studio.assistantSheet = .voice } label: {
@@ -308,8 +320,8 @@ struct ChatView: View {
         .buttonStyle(Press())
         .frame(maxWidth: 640)
         .padding(.horizontal, 14)
-        .padding(.top, 4)
-        .padding(.bottom, 6)
+        .padding(.top, 2)
+        .padding(.bottom, 4)
     }
 
     private func attachment(_ name: String, icon: String, removal: String, remove: @escaping () -> Void) -> some View {

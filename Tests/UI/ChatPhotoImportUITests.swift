@@ -28,6 +28,36 @@ final class ChatPhotoImportUITests: XCTestCase {
         XCTAssertTrue(app.buttons["attach-photo-files"].isEnabled)
     }
 
+    func testInlinePhotoMenuOffersLibraryAndFiles() {
+        let app = app()
+        let menu = app.buttons["chat-photo-menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 3))
+        XCTAssertTrue(menu.isEnabled)
+        menu.tap()
+        XCTAssertTrue(app.buttons["Photos"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Files"].exists)
+    }
+
+    func testCancellingInlinePhotoPickerPreservesComposerDraft() {
+        let app = app()
+        let composer = app.descendants(matching: .any).matching(identifier: "composer").firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 3))
+        composer.tap()
+        composer.typeText("Keep this draft")
+
+        let menu = app.buttons["chat-photo-menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 3))
+        menu.tap()
+        let photos = app.buttons["Photos"]
+        XCTAssertTrue(photos.waitForExistence(timeout: 3))
+        photos.tap()
+
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertEqual(composer.value as? String, "Keep this draft")
+    }
+
     func testCancellingFilesPickerDoesNotPresentAnError() {
         let app = app()
         openImportTools(app)

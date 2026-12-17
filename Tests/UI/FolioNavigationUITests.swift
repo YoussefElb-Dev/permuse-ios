@@ -24,6 +24,7 @@ final class FolioNavigationUITests: XCTestCase {
         // a second home inset left ~50 pt visible below the pill in the 1.8 recording.
         if #available(iOS 26, *) { XCTAssertLessThanOrEqual(gap, 40) }
         else { XCTAssertLessThanOrEqual(gap, 39) } // home inset + material capsule stroke/padding
+        XCTAssertLessThanOrEqual(tab.frame.height, 50) // Compact native control on iOS 26 and the legacy glass pill elsewhere.
         XCTAssertGreaterThanOrEqual(gap, 0)
         XCTAssertLessThanOrEqual(tools.frame.maxY, tab.frame.minY + 1)
         app.buttons["tab-Library"].tap(); ready(app.staticTexts["Conversations"])
@@ -38,6 +39,21 @@ final class FolioNavigationUITests: XCTestCase {
             !keyboard.exists && tab.exists && tab.isHittable && abs(window.maxY - tab.frame.maxY - gap) <= 2
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 6), .completed)
+    }
+    func testComposerHasInlinePhotoPickerAndTappingOutsideDismissesKeyboard() {
+        let app = launch()
+        let photoMenu = app.buttons["chat-photo-menu"]
+        ready(photoMenu)
+
+        let composer = app.descendants(matching: .any).matching(identifier: "composer").firstMatch
+        XCTAssertLessThanOrEqual(composer.frame.height, 46)
+        composer.tap(); composer.typeText("Tap outside to dismiss")
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)).tap()
+
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !keyboard.exists }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
     }
     func testWorkspaceCanvasReachesBothScreenEdges() throws {
         let device = XCUIDevice.shared, previous = device.orientation

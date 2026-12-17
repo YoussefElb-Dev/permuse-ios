@@ -120,9 +120,10 @@ private struct NativeSections: UIViewControllerRepresentable {
             controller.selectedIndex = index
         }
         for (index, tab) in Studio.Tab.destinations.enumerated() {
+            guard let host = controller.viewControllers?[index] as? UIHostingController<AnyView> else { continue }
             if previous.phase != phase || previous.direction != direction || previous.type != type ||
                 (tab == .chat && previous.chatObscured != chatObscured) {
-                (controller.viewControllers?[index] as? UIHostingController<AnyView>)?.rootView = root(tab)
+                host.rootView = root(tab)
             }
         }
     }
@@ -343,8 +344,8 @@ private struct Workspace: View {
                         destination(tab, tab.title, tab.glyph)
                     }
                 }
-                .padding(.horizontal, 5)
-                .padding(.vertical, 3)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
                 .floatingCapsule(prominent: true)
             }
         }
@@ -365,7 +366,7 @@ private struct Workspace: View {
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 46)
+            .frame(minHeight: 43)
             .foregroundStyle(selected ? Ink.paper : Ink.muted)
             .background {
                 if selected {

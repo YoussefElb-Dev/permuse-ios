@@ -66,13 +66,15 @@ struct TemporaryRoom: View {
                 if !studio.draftPhotos.isEmpty {
                     DraftPhotoStrip(photos: $studio.draftPhotos)
                 }
-                ChatPhotoImportButtons()
+                ChatPhotoImportButtons(inline: true)
                 HStack(alignment: .bottom, spacing: 8) {
                     TextField("Temporary message…", text: $studio.draft, axis: .vertical)
-                        .lineLimit(1...5)
+                        .lineLimit(1...3)
                         .textFieldStyle(.plain)
-                        .padding(.vertical, 10)
+                        .padding(.vertical, 6)
                         .padding(.leading, 12)
+                        .frame(minHeight: 38, alignment: .leading)
+                        .accessibilityIdentifier("composer")
                     if studio.working != nil {
                         Button { studio.stop() } label: {
                             Image(systemName: "stop.fill").font(.subheadline.weight(.semibold))
