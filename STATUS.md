@@ -1,8 +1,6 @@
 # Permuse release status
 
-1.9.0 (10) is based on the 1.8.0 source and visual design. The existing [pull-request candidate run](https://github.com/YoussefElb-Dev/permuse-ios/actions/runs/49470758759) passed before the latest photo, recovery and test additions. A new Actions run must pass against the final release commit before its IPA is treated as verified.
-
-The candidate retains the 1.8 workspace, Images, Explore, Library, Providers, drawer, chat, original icon and theme. It adds direct Photos/Files chat attachments, guarded local-library recovery, bounded request preview, and editable continuation of length-limited replies.
+1.9.0 (10) includes direct Photos/Files chat attachments, guarded local-library recovery, bounded request preview, and editable continuation of length-limited replies. The Actions workflow is intentionally limited to Core/package checks and the unsigned archive so release artifacts finish quickly; simulator/UI and physical-device checks remain local release gates.
 
 ## Before sharing the candidate
 

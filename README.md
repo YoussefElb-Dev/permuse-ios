@@ -107,7 +107,7 @@ To send original bytes, enable **Accept original file attachments** for a provid
 
 ## Build and verify (macOS)
 
-Use Xcode 26.2 and the iOS 26.2 simulator runtime. CI also checks the fallback navigation on iOS 18.5. From the root of a Git checkout:
+Use Xcode 26.2 and the iOS 26.2 simulator runtime for local UI testing. The CI workflow keeps only the fast Core/package checks and the unsigned archive job; it does not boot simulators or record motion. From the root of a Git checkout:
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer

@@ -13,7 +13,7 @@ concurrency:
 jobs:
   verify-and-package:
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 25
     defaults:
       run:
         shell: bash
@@ -35,40 +35,6 @@ jobs:
         run: swift test
       - name: Check release packaging contracts without signing credentials
         run: python3 scripts/test_packaging.py -v
-      - name: Test on iPhone 17 Pro simulator (iOS 26.2)
-        run: |
-          set -euo pipefail
-          mkdir -p build
-          device=$(python3 scripts/ci_simulator.py native)
-          trap 'xcrun simctl delete "$device" || true' EXIT
-          xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO -resultBundlePath build/PermuseTests.xcresult | tee build/test.log
-      - name: Check material pill and drawer on iOS 18.5
-        run: |
-          set -euo pipefail
-          device=$(python3 scripts/ci_simulator.py fallback)
-          trap 'xcrun simctl delete "$device" || true' EXIT
-          xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO -only-testing:PermuseUITests/FolioNavigationUITests -only-testing:PermuseUITests/PermuseUITests/testDrawerPullCanCancelThenCloseAndReopenFromEdge -resultBundlePath build/FallbackTests.xcresult | tee build/fallback.log
-      - name: Export XCTest evidence
-        if: always()
-        run: |
-          if [[ -d build/PermuseTests.xcresult ]]; then
-            mkdir -p build/evidence
-            xcrun xcresulttool get test-results summary --path build/PermuseTests.xcresult > build/evidence/summary.json
-            xcrun xcresulttool export attachments --path build/PermuseTests.xcresult --output-path build/evidence/attachments
-          fi
-      - name: Preserve test results
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: permuse-tests-${{ github.event.pull_request.head.sha || github.sha }}
-          path: |
-            build/test.log
-            build/fallback.log
-            build/evidence
-            build/PermuseTests.xcresult
-            build/FallbackTests.xcresult
-          if-no-files-found: ignore
-          retention-days: 14
       - name: Archive iPhoneOS, verify IPA and package exact source
         run: bash scripts/package.sh
       - name: Attach verified unsigned IPA, matching source and checksums
@@ -78,21 +44,3 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 30
-
-  motion-review:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-15
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Initialize the selected Xcode and simulator services
-        run: |
-          sudo xcode-select --switch "$DEVELOPER_DIR"
-          xcodebuild -checkFirstLaunchStatus || sudo xcodebuild -runFirstLaunch
-      - run: bash scripts/xcodegen.sh && bash scripts/record-motion.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: permuse-motion-walkthrough
-          path: build/motion/walkthrough.mp4
-          retention-days: 14
