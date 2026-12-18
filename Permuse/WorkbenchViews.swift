@@ -4,7 +4,7 @@ import LocalAuthentication
 struct WorkbenchLinks: View {
     @EnvironmentObject var studio: Studio
     let close: () -> Void
-    @State private var temporary = false
+    let openTemporary: () -> Void
     var body: some View {
         Section("Workspace") {
             NavigationLink("Projects and files") { DeskList(close:close) }
@@ -13,9 +13,9 @@ struct WorkbenchLinks: View {
             NavigationLink("Prompt templates") { Templates(close:close) }
             NavigationLink("Usage and spending") { Spending() }
             NavigationLink("Privacy and shortcuts") { PrivacyControls() }
-            Button("Start temporary chat") { temporary = true }
+            Button("Start temporary chat", action: openTemporary)
                 .accessibilityIdentifier("tools-temporary-chat")
-        }.fullScreenCover(isPresented:$temporary) { TemporaryRoom(studio:studio.temporary()) }
+        }
         if let t = studio.thread {
             Section("Continue elsewhere") {
                 NavigationLink("Conversation map") { ThreadMap(current:t,close:close) }

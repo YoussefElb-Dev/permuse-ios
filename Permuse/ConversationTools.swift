@@ -35,6 +35,7 @@ struct ConversationTools: View {
     @State private var name = ""
     @State private var instructions = ""
     @State private var editingDraft = false
+    @State private var temporary = false
     @State private var exporting = false
     @State private var document = MarkdownDocument(text:"")
     @State private var failure: String?
@@ -77,7 +78,7 @@ struct ConversationTools: View {
                 }
             } } }
             SharedFileInboxView()
-            WorkbenchLinks(close:{ dismiss() })
+            WorkbenchLinks(close:{ dismiss() }, openTemporary: { temporary = true })
             Section("Compose") {
                 Button("Edit draft full screen", systemImage: "arrow.up.left.and.arrow.down.right") { editingDraft = true }
                     .fullScreenCover(isPresented: $editingDraft) { LongComposer().environmentObject(studio) }
@@ -103,7 +104,8 @@ struct ConversationTools: View {
                 }
             } }
         }.folioForm().navigationTitle("Chat tools").toolbar { Button("Done") { dismiss() } }
-        }.fileExporter(isPresented:$exporting,document:document,contentType:MarkdownDocument.readableContentTypes[0],defaultFilename:"Permuse conversation.md") { if case .failure(let error) = $0 { failure = error.localizedDescription } }
+        }.fullScreenCover(isPresented: $temporary) { TemporaryRoom(studio: studio.temporary()) }
+        .fileExporter(isPresented:$exporting,document:document,contentType:MarkdownDocument.readableContentTypes[0],defaultFilename:"Permuse conversation.md") { if case .failure(let error) = $0 { failure = error.localizedDescription } }
         .alert("Chat tools",isPresented:Binding(get:{ failure != nil },set:{ if !$0 { failure = nil } })) { Button("OK") {} } message: { Text(failure ?? "") }
     }
     private var presets: some View {

@@ -91,7 +91,7 @@ jobs:
             -destination-timeout 60 -parallel-testing-enabled NO \
             -derivedDataPath build/SimulatorTests \
             -resultBundlePath 'test-results/${{ matrix.profile }}.xcresult' \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+            CODE_SIGN_IDENTITY="-" CODE_SIGNING_ALLOWED=YES
       - name: Export screenshots and test attachments for review
         if: ${{ always() && hashFiles(format('test-results/{0}.xcresult/Info.plist', matrix.profile)) != '' }}
         run: |
