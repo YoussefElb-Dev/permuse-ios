@@ -668,8 +668,13 @@ private struct ChatTranscript: View {
             if entry.role == .assistant, entry.state == .failed, entry.id == thread.messages.last?.id,
                thread.messages.dropLast().last?.role == .user, studio.routeProvider != nil, studio.routeModel != nil {
                 Button { retry(entry.id) } label: {
-                    Label("Retry", systemImage: "arrow.clockwise").font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                }.buttonStyle(Press()).foregroundStyle(Ink.accent)
+                    Label("Retry", systemImage: "arrow.clockwise")
+                        .font(.subheadline.weight(.medium))
+                        .frame(minWidth: 100, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundStyle(Ink.accent)
+                    .accessibilityLabel("Retry")
+                    .transaction { $0.disablesAnimations = true; $0.animation = nil }
                     .disabled(studio.locked || studio.working != nil || studio.preparingBrief)
                     .accessibilityHint("Resends the original message and its attachments.")
                     .accessibilityIdentifier("retry-reply")

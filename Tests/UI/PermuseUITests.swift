@@ -15,7 +15,12 @@ final class PermuseUITests: XCTestCase {
         field.tap(); field.typeText(question); app.buttons["send"].tap()
     }
     private func waitForHit(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in element.exists && element.isHittable }, object: nil)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard element.exists else { return false }
+            // The accessibility tree can publish a button before layout assigns its frame.
+            let frame = element.frame
+            return !frame.isNull && !frame.isInfinite && !frame.isEmpty && element.isHittable
+        }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 3), .completed, file: file, line: line)
     }
     func testDrawerPullCanCancelThenCloseAndReopenFromEdge() {
@@ -86,6 +91,10 @@ final class PermuseUITests: XCTestCase {
         XCTAssertFalse(app.buttons["stop"].exists)
         waitForHit(app.buttons["retry-reply"])
         XCTAssertTrue(app.buttons["retry-reply"].isEnabled)
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = "Offline reply and retry control"
+        capture.lifetime = .keepAlways
+        add(capture)
 
         // Reopen the same failure with the online fixture and retry without retyping.
         app.terminate()
