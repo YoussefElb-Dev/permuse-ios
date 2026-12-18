@@ -108,7 +108,7 @@ struct LocalIntelligenceView: View {
         Section {
             if let unavailable {
                 AssistantToolNote(unavailable, icon: "cpu")
-                Button("Check availability again") { unavailable = OnDeviceIntelligence.unavailableReason }
+                Button("Check availability again") { self.unavailable = OnDeviceIntelligence.unavailableReason }
             } else {
                 Label("Apple Intelligence ready · offline", systemImage: "cpu")
             }
