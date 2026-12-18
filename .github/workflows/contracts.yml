@@ -41,7 +41,11 @@ jobs:
       - name: Check release packaging contracts without signing credentials
         run: python3 scripts/test_packaging.py -v
       - name: Archive iPhoneOS, verify IPA and package exact source
-        run: bash scripts/package.sh
+        run: |
+          bash scripts/package.sh 2>&1 | tee "$RUNNER_TEMP/archive.log" || {
+            awk '/: error: / && !seen[$0]++ { print "::error::" $0; if (++count == 20) exit }' "$RUNNER_TEMP/archive.log"
+            exit 1
+          }
       - name: Attach verified unsigned IPA, matching source and checksums
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
