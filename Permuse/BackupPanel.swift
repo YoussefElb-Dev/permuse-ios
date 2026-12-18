@@ -8,10 +8,16 @@ struct BackupPanel: View {
     @EnvironmentObject private var studio: Studio
     @Environment(\.scenePhase) private var phase
     @State private var destination: UUID?
-    @State private var pass = "", confirm = "", message = ""
-    @State private var writing = true, importing = false, exporting = false
-    @State private var exportReview: BackupReview?, restoreReview: RestoreReview?
-    @State private var selectedFile: URL?, document: EncryptedDocument?
+    @State private var pass = ""
+    @State private var confirm = ""
+    @State private var message = ""
+    @State private var writing = true
+    @State private var importing = false
+    @State private var exporting = false
+    @State private var exportReview: BackupReview?
+    @State private var restoreReview: RestoreReview?
+    @State private var selectedFile: URL?
+    @State private var document: EncryptedDocument?
 
     var body: some View {
         Form {
