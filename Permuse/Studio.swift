@@ -210,6 +210,17 @@ import UserNotifications
     func provider(_ id: UUID?) -> Provider? { library.providers.first { $0.id == id } }
     var busyHere: Bool { working != nil && working == library.lastThread }
     var canSend: Bool { !locked && !draftAttachmentsUnavailable && (library.lastThread == nil || thread != nil) && working == nil && !preparingBrief && routeProvider != nil && routeModel != nil && (!draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !draftPhotos.isEmpty || uploadDraft != nil) }
+    // Restore only appends copies. Preserve the current (possibly newer, unsaved) composer,
+    // attachment caches, and selection. Merge imported draft keys into the save caches.
+    func publishRestoredLibrary(_ candidate: Library) {
+        let known = Set(library.threads.map(\.id))
+        for t in candidate.threads where !known.contains(t.id) {
+            let key = t.id.uuidString
+            drafts[key] = candidate.draftText?[key]; photoDraftIDs[key] = candidate.draftPhotos?[key]
+            uploadDraftRefs[key] = candidate.draftUploads?[key]
+        }
+        library = candidate
+    }
     private func loadDraftAttachments() {
         drafts = library.draftText ?? [:]
         photoDraftIDs = library.draftPhotos ?? [:]
@@ -360,15 +371,27 @@ import UserNotifications
         let v = raw.trimmingCharacters(in:.whitespacesAndNewlines)
         guard (allowEmpty || !v.isEmpty), v.count <= 512, !v.contains(where: { $0.isWhitespace || $0.isNewline }) else { throw LocalFailure("Enter the provider’s exact model ID, without spaces (up to 512 characters).") }; return v
     }
-    func useModel(_ raw: String, provider id: UUID, manual: Bool = false) throws {
+    func useModel(_ raw: String, provider id: UUID, manual: Bool = false, updateDraftRoute: Bool = false) throws {
         guard let i = library.providers.firstIndex(where: { $0.id == id }) else { return }
         let value = try validModel(raw)
         if manual { library.providers[i].useManual(value) } else { guard library.providers[i].models.contains(value) else { return }; library.providers[i].selected = value }
-        if let ti = library.threads.firstIndex(where: { $0.id == library.lastThread && $0.isRevision != true && $0.sharedText != nil && $0.messages.isEmpty }),canAccess(library.threads[ti].project) {
+        if updateDraftRoute, let ti = library.threads.firstIndex(where: { $0.id == library.lastThread && $0.isRevision != true && $0.sharedText != nil && $0.messages.isEmpty }),canAccess(library.threads[ti].project) {
             library.threads[ti].route = ChatRoute(providerID:id,providerName:library.providers[i].name,model:value)
         }
         library.chosen = id; persist()
     }
+    /// The caller confirms this exact destination and fixed prompt before calling. Never use a draft or chat here.
+    func checkSetupReply(provider id: UUID, model: String) async throws {
+        guard !locked, let p = provider(id), p.selected == model else { throw ProviderSetupDiagnostic.Failure.selectionChanged }
+        let key: String
+        do { key = try vault.get(id) } catch { throw ProviderSetupDiagnostic.Failure.unavailableCredential }
+        try Task.checkCancellation()
+        let info = try await client.reply(base: Endpoint.base(p.base), key: key, model: model,
+            context: [Turn(role: .user, content: ProviderSetupDiagnostic.testPrompt)], stream: p.stream,
+            effort: nil, requestUsage: p.requestUsage == true) { _ in }
+        if info.interruption != nil { throw ProviderSetupDiagnostic.Failure.interrupted }
+    }
+
     func refresh(_ id: UUID) {
         guard !locked, let p = provider(id) else { return }; jobs[id]?.cancel()
         let gen = UUID(); generations[id] = gen; scanning.insert(id); checkedThisSession.insert(id); discoveryNotes[id] = nil
@@ -379,7 +402,8 @@ import UserNotifications
                 guard generations[id] == gen, let i = library.providers.firstIndex(where: { $0.id == id }) else { return }
                 library.providers[i].updateCatalog(catalog); persist()
             } catch {
-                guard !Task.isCancelled, generations[id] == gen else { return }; discoveryNotes[id] = safe(error)
+                guard !Task.isCancelled, generations[id] == gen else { return }
+                discoveryNotes[id] = error is KeychainVault.VaultError ? ProviderSetupDiagnostic.Failure.unavailableCredential.localizedDescription : ProviderSetupDiagnostic.message(for: error, operation: .catalog)
             }
             if generations[id] == gen { scanning.remove(id); jobs[id] = nil }
         }
@@ -388,6 +412,25 @@ import UserNotifications
         try vault.remove(id); jobs[id]?.cancel(); jobs[id] = nil; generations[id] = nil; scanning.remove(id); discoveryNotes[id] = nil
         if let w = working, library.threads.first(where: { $0.id == w })?.route.providerID == id { stop() }
         library.presets?.removeAll { $0.route.providerID == id }; library.providers.removeAll { $0.id == id }; if library.chosen == id { library.chosen = library.providers.first?.id }; persist()
+    }
+    var composerNotes: [PrivateDraftNote] {
+        guard canAccessCurrentDraft, !ephemeral else { return [] }
+        return (library.privateNotes ?? []).filter { $0.threadID == library.lastThread && $0.projectID == thread?.project && canAccess($0.projectID) }
+    }
+    @discardableResult func saveDraftAsNote(title: String) -> Bool {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canAccessCurrentDraft, !ephemeral, (1...100).contains(name.count), !draft.isEmpty else { return false }
+        return changeDraft {
+            let note = PrivateDraftNote(threadID: library.lastThread, projectID: thread?.project, title: name, text: draft)
+            library.privateNotes = (library.privateNotes ?? []) + [note]
+            draft = ""; rememberSharedText()
+        }
+    }
+    func hasUnsentDraft(in id: UUID) -> Bool {
+        guard !locked, let chat = visibleThreads.first(where: { $0.id == id }) else { return false }
+        if library.lastThread == id { return !draft.isEmpty || !draftPhotos.isEmpty || uploadDraft != nil }
+        let key = id.uuidString
+        return !(drafts[key] ?? chat.sharedText ?? "").isEmpty || !(photoDraftIDs[key] ?? []).isEmpty || uploadDraftRefs[key] != nil
     }
     private var draftKey: String { library.lastThread?.uuidString ?? "new" }
     func photoData(_ id: UUID) throws -> Data {
@@ -861,8 +904,59 @@ import UserNotifications
         let extra = ephemeral ? "" : skills.turnInstructions(threadID:thread?.id,projectID:thread?.project,isTemporary:false,isLocked:!canAccess(thread?.project))
         return [base ?? "",extra].filter { !$0.isEmpty }.joined(separator:"\n\n")
     }
+    struct ReviewedSend: Identifiable {
+        let id = UUID()
+        let provider: Provider, model: String, threadID: UUID?, epoch: Int, temporary: Bool
+        let effort: ReasoningEffort?, history: [Entry], instructions: String, turns: [Turn]
+    }
+    private func prepareTurns(provider p: Provider, question: String) throws -> [Turn] {
+        var context: [Turn] = []
+        let instructions = includeInstructions ? turnInstructions : ""
+        let history = includedHistory
+        guard !ChatInputSize(instructions: instructions, history: history, question: question).tooLarge else {
+            throw LocalFailure("The selected text exceeds 1 MB. Open Send preview and leave out earlier messages, or start a new chat.")
+        }
+        if !instructions.isEmpty { context.append(Turn(role:.system,content:instructions)) }
+        guard uploadDraft == nil && !history.contains(where:{ $0.upload != nil }) || (p.fileParts == true && !ephemeral) else { throw LocalFailure("This conversation includes an original file. Enable file attachments on a compatible provider, or leave the file out in Send preview.") }
+        var fileBytes = uploadDraft?.data.count ?? 0
+        guard fileBytes <= 32_000_000 else { throw LocalFailure("The original file exceeds 32 MB.") }
+        guard draftPhotos.count <= ImagePrompt.maxPhotos else { throw LocalFailure("Attach up to four photos.") }
+        var bytes = 0
+        func countPhoto(_ data: Data) throws {
+            bytes += data.count
+            guard bytes < 12_000_000 else { throw LocalFailure("This chat has too many images to send. Leave out earlier messages in Send preview.") }
+        }
+        // The picker applies its 1 MB limit when importing. Existing photos may be larger.
+        for data in draftPhotos { try countPhoto(data) }
+        for e in history {
+            let images = try e.photoIDs.map { id -> Data in
+                let data = try loadPhoto(id); try countPhoto(data); return data
+            }
+            let file = try e.upload.map { try disk.upload($0) }; fileBytes += file?.data.count ?? 0
+            guard fileBytes <= 32_000_000 else {throw LocalFailure("The files in this conversation exceed 32 MB. Start a new chat or send selected excerpts.")}
+            context.append(Turn(role:e.role,content:e.text,images:images,file:file))
+        }
+        context.append(Turn(role:.user,content:question,images:draftPhotos,file:uploadDraft))
+        return context
+    }
+    func prepareReviewedSend() throws -> ReviewedSend {
+        guard canSend, let p = routeProvider, let model = routeModel else { throw LocalFailure("Choose a destination and enter a message first.") }
+        let question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard question.utf8.count <= 100_000 else { throw LocalFailure("Please shorten this message to 100 KB or less.") }
+        return ReviewedSend(provider: p, model: model, threadID: library.lastThread, epoch: privacyEpoch, temporary: ephemeral,
+            effort: reasoningEffort, history: includedHistory, instructions: includeInstructions ? turnInstructions : "",
+            turns: try prepareTurns(provider: p, question: question))
+    }
+    func send(reviewed: ReviewedSend) {
+        guard canSend, reviewed.provider == routeProvider, reviewed.model == routeModel, reviewed.threadID == library.lastThread,
+              reviewed.epoch == privacyEpoch, reviewed.temporary == ephemeral, reviewed.effort == reasoningEffort,
+              reviewed.history == includedHistory, reviewed.instructions == (includeInstructions ? turnInstructions : ""),
+              reviewed.turns.last == Turn(role: .user, content: draft.trimmingCharacters(in: .whitespacesAndNewlines), images: draftPhotos, file: uploadDraft)
+        else { notice = "This request changed or is no longer available. Open a new preview before sending."; return }
+        send(retrying: nil, reviewed: reviewed)
+    }
     func send() { send(retrying: nil) }
-    private func send(retrying entryID: UUID?) {
+    private func send(retrying entryID: UUID?, reviewed: ReviewedSend? = nil) {
         guard canSend, let p = routeProvider, let model = routeModel else { return }
         let question = draft.trimmingCharacters(in:.whitespacesAndNewlines)
         guard question.utf8.count <= 100_000 else { notice = "Please shorten this message to 100 KB or less."; return }
@@ -879,32 +973,7 @@ import UserNotifications
         var attachIDs: [UUID] = []; var uploadRef: StoredUpload?
         var context = [Turn]()
         do {
-            let instructions = includeInstructions ? turnInstructions : ""
-            let history = includedHistory
-            guard !ChatInputSize(instructions: instructions, history: history, question: question).tooLarge else {
-                throw LocalFailure("The selected text exceeds 1 MB. Open Send preview and leave out earlier messages, or start a new chat.")
-            }
-            if !instructions.isEmpty { context.append(Turn(role:.system,content:instructions)) }
-            guard uploadDraft == nil && !history.contains(where:{ $0.upload != nil }) || (p.fileParts == true && !ephemeral) else { throw LocalFailure("This conversation includes an original file. Enable file attachments on a compatible provider, or leave the file out in Send preview.") }
-            var fileBytes = uploadDraft?.data.count ?? 0
-            guard fileBytes <= 32_000_000 else { throw LocalFailure("The original file exceeds 32 MB.") }
-            guard draftPhotos.count <= ImagePrompt.maxPhotos else { throw LocalFailure("Attach up to four photos.") }
-            var bytes = 0
-            func countPhoto(_ data: Data) throws {
-                bytes += data.count
-                guard bytes < 12_000_000 else { throw LocalFailure("This chat has too many images to send. Leave out earlier messages in Send preview.") }
-            }
-            // The picker applies its 1 MB limit when importing. Existing photos may be larger.
-            for data in draftPhotos { try countPhoto(data) }
-            for e in history {
-                let images = try e.photoIDs.map { id -> Data in
-                    let data = try loadPhoto(id); try countPhoto(data); return data
-                }
-                let file = try e.upload.map { try disk.upload($0) }; fileBytes += file?.data.count ?? 0
-                guard fileBytes <= 32_000_000 else {throw LocalFailure("The files in this conversation exceed 32 MB. Start a new chat or send selected excerpts.")}
-                context.append(Turn(role:e.role,content:e.text,images:images,file:file))
-            }
-            context.append(Turn(role:.user,content:question,images:draftPhotos,file:uploadDraft))
+            context = try reviewed?.turns ?? prepareTurns(provider: p, question: question)
             if let file = uploadDraft { uploadRef = try disk.storeUpload(file) }
             for photo in draftPhotos { attachIDs.append(ephemeral ? UUID() : try disk.storeImage(photo)) }
             chat.sharedText = nil; chat.updated = Date()
@@ -949,7 +1018,7 @@ import UserNotifications
         if entryID == nil { photoDrafts[oldKey] = nil; uploadDrafts[oldKey] = nil }
         responseStart = Date()
         let token = UUID(); ticket = token; working = id
-        let wantsLiveLocation = !ephemeral && autoLocationEnabled && LiveLocationIntent.needsLocation(question)
+        let wantsLiveLocation = reviewed == nil && !ephemeral && autoLocationEnabled && LiveLocationIntent.needsLocation(question)
         let wantsLiveWeather = wantsLiveLocation && LiveLocationIntent.needsWeather(question)
         resolvingLiveContext = wantsLiveLocation
         response = Task { [weak self, client] in
@@ -981,7 +1050,7 @@ import UserNotifications
                 if let reason = info.interruption { self.finish(token, .stopped, reason.note, info) }
                 else { self.finish(token, .complete, nil, info) }
             } catch {
-                guard !Task.isCancelled, self.ticket == token else { return }; self.finish(token,.failed,self.safe(error))
+                guard !Task.isCancelled, self.ticket == token else { return }; self.finish(token,.failed,ProviderSetupDiagnostic.message(for: error, operation: .reply))
             }
         }
     }

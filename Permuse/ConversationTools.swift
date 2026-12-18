@@ -34,6 +34,7 @@ struct ConversationTools: View {
     @State private var search = ""
     @State private var name = ""
     @State private var instructions = ""
+    @State private var editingDraft = false
     @State private var exporting = false
     @State private var document = MarkdownDocument(text:"")
     @State private var failure: String?
@@ -78,6 +79,8 @@ struct ConversationTools: View {
             SharedFileInboxView()
             WorkbenchLinks(close:{ dismiss() })
             Section("Compose") {
+                Button("Edit draft full screen", systemImage: "arrow.up.left.and.arrow.down.right") { editingDraft = true }
+                    .fullScreenCover(isPresented: $editingDraft) { LongComposer().environmentObject(studio) }
                 ChatPhotoImportButtons(finished: { dismiss() })
                 if !studio.draftPhotos.isEmpty { DraftPhotoStrip(photos: $studio.draftPhotos) }
                 Text("Attach up to four photos, prepared as JPEGs up to 1 MB and 2048 pixels each. Choose a vision-capable model. Photos are sent when you tap Send.").font(.caption).foregroundStyle(.secondary)

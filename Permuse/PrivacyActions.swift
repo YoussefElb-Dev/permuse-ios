@@ -11,7 +11,13 @@ struct PrivacyControls: View {
     @State private var notificationMessage = ""
     var body: some View { Form { Section("Protect the entire app") {
         Toggle("Require Face ID or device passcode",isOn:Binding(get:{enabled},set:{value in Task { let la = LAContext(); do { if try await la.evaluatePolicy(.deviceOwnerAuthentication,localizedReason:"Change Permuse privacy settings") { enabled = value } } catch {message=error.localizedDescription} } }));Text(message).font(.footnote)
-    }; Section("Notifications") {
+    }
+    #if DEBUG
+    if ProcessInfo.processInfo.arguments.contains("-PermuseBackupLab") {
+        Section("Internal verification") { NavigationLink("Encrypted backup lab") { BackupPanel() } }
+    }
+    #endif
+    Section("Notifications") {
         Toggle("Notify when a reply finishes", isOn: Binding(get: { notifyOnCompletion }, set: { value in
             guard value else { notifyOnCompletion = false; notificationMessage = ""; return }
             Task {

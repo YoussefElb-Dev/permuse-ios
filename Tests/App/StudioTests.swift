@@ -47,6 +47,42 @@ import UserNotifications
         XCTAssertEqual(studio.thread?.messages.first(where: { $0.role == .user && $0.text.isEmpty })?.photoIDs.count, 1)
     }
 
+    func testReviewedSendUsesFrozenPhotosAndNeverRevivesOmittedTurns() async throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        var p = Provider(name: "Fixture", base: "https://fixture.example/v1"); p.useManual("vision")
+        let image = try disk.storeImage(Data([42]))
+        let omitted = Entry(role: .user, text: "Older PDF excerpt")
+        let chat = ChatThread(route: .init(providerID: p.id, providerName: p.name, model: "vision"), messages: [omitted, Entry(role: .user, text: "Photo", photoIDs: [image])])
+        try disk.save(Library(providers: [p], chosen: p.id, threads: [chat], lastThread: chat.id))
+        let client = EffortRecorder(), studio = Studio(disk: disk, vault: MemoryVault(), client: client)
+        studio.draft = "Compare"; studio.excludedTurnIDs.insert(omitted.id)
+        let approved = try studio.prepareReviewedSend()
+        studio.draft = "Different"; studio.send(reviewed: approved)
+        XCTAssertNil(studio.working); XCTAssertEqual(studio.draft, "Different")
+        studio.draft = "Compare"
+        try FileManager.default.removeItem(at: disk.folder.appendingPathComponent(image.uuidString + ".jpg"))
+        studio.send(reviewed: approved); studio.send(reviewed: approved)
+        let finished = try await eventually { studio.working == nil }; XCTAssertTrue(finished)
+        let requests = await client.requests
+        XCTAssertEqual(requests.count, 1); XCTAssertEqual(requests.first?.context, approved.turns)
+        XCTAssertEqual(approved.turns.map(\.content), ["Photo", "Compare"])
+        XCTAssertEqual(approved.turns.first?.images, [Data([42])])
+    }
+
+    func testSavingPrivateNoteMovesOnlyTextAndNeverAddsModelContext() throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        var p = Provider(name: "Fixture", base: "https://fixture.invalid/v1"); p.useManual("model")
+        try disk.save(Library(providers: [p], chosen: p.id))
+        let studio = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
+        studio.draft = "Private text"; studio.draftPhotos = [Data([1])]
+        XCTAssertTrue(studio.saveDraftAsNote(title: "Personal")); XCTAssertEqual(studio.draft, "")
+        XCTAssertEqual(studio.draftPhotos, [Data([1])]); XCTAssertEqual(try disk.read().privateNotes?.first?.text, "Private text")
+        let request = try studio.prepareReviewedSend(); XCTAssertFalse(request.turns.contains { $0.content.contains("Private text") })
+        XCTAssertFalse(studio.temporary().saveDraftAsNote(title: "No persistence"))
+    }
+
     func testSlashCommandLeavesAttachedDraftMediaInTheComposer() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -204,14 +240,38 @@ import UserNotifications
         XCTAssertEqual(reloaded.thread?.route.providerID, id)
         XCTAssertFalse(try String(contentsOf: disk.file, encoding: .utf8).contains("local-test-placeholder"))
     }
-    func testDiscoveryFailureLeavesExactManualModelUsable() async throws {
+    func testModelSelectionInProvidersDoesNotRerouteOpenSharedDraft() throws {
         let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         defer { try? FileManager.default.removeItem(at: disk.folder) }
+        var p = Provider(name: "Fixture", base: "https://fixture.invalid/v1"); p.useManual("original")
+        let route = ChatRoute(providerID: p.id, providerName: p.name, model: "original")
+        let chat = ChatThread(sharedText: "Not yet sent", route: route)
+        try disk.save(Library(providers: [p], chosen: p.id, threads: [chat], lastThread: chat.id))
         let studio = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
-        let id = try studio.saveProvider(existing: nil, name: "Manual", base: "https://manual.example/v1", key: nil, manual: "lab/manual", stream: true)
+        try studio.useModel("new-default", provider: p.id, manual: true, updateDraftRoute: false)
+        XCTAssertEqual(studio.thread?.route, route)
+        XCTAssertEqual(studio.provider(p.id)?.selected, "new-default")
+    }
+
+    func testFailedCatalogThenManualSelectionAndIsolatedReply() async throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        let client = EffortRecorder(), studio = Studio(disk: disk, vault: MemoryVault(), client: client)
+        let id = try studio.saveProvider(existing: nil, name: "Manual", base: "https://manual.example/v1", key: nil, manual: "", stream: true)
         let checked = try await eventually { !studio.scanning.contains(id) }; XCTAssertTrue(checked)
-        XCTAssertNotNil(studio.discoveryNotes[id]); XCTAssertEqual(studio.provider(id)?.selected, "lab/manual")
-        studio.draft = "Hello"; XCTAssertTrue(studio.canSend)
+        XCTAssertTrue(studio.discoveryNotes[id]?.contains("manual") == true)
+        try studio.useModel("lab/manual", provider: id, manual: true)
+        studio.draft = "My private draft"
+        let before = await client.requests; XCTAssertTrue(before.isEmpty)
+        do { try await studio.checkSetupReply(provider: id, model: "stale/selection"); XCTFail("Stale confirmation") } catch {}
+        try await studio.checkSetupReply(provider: id, model: "lab/manual")
+        let after = await client.requests; XCTAssertEqual(after.count, 1)
+        XCTAssertEqual(after.first?.context, [Turn(role: .user, content: ProviderSetupDiagnostic.testPrompt)])
+        XCTAssertEqual(after.first?.model, "lab/manual")
+        XCTAssertTrue(studio.library.threads.isEmpty); XCTAssertEqual(studio.draft, "My private draft")
+        studio.send()
+        let finished = try await eventually { studio.working == nil }; XCTAssertTrue(finished)
+        XCTAssertEqual(studio.thread?.route.model, "lab/manual"); XCTAssertEqual(studio.thread?.messages.last?.text, "OK")
     }
 
     func testProviderStopsPersistWithoutRetryOrIncludingPartialInFollowUp() async throws {
@@ -823,7 +883,10 @@ private actor EffortRecorder: PortalServing {
     init(firstInterruption: ReplyInterruption? = nil) { self.firstInterruption = firstInterruption }
     struct Request: Sendable { let model: String; let effort: ReasoningEffort?; let context:[Turn] }
     private(set) var requests: [Request] = []
-    func discover(base: URL, key: String) async throws -> [String] { ["gpt-6.2-sol"] }
+    func discover(base: URL, key: String) async throws -> [String] {
+        if base.host == "manual.example" { throw PortalError.status(404) }
+        return ["gpt-6.2-sol"]
+    }
     func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?, requestUsage: Bool, receive: @escaping @Sendable (String) async -> Void) async throws -> ReplyInfo {
         requests.append(Request(model: model, effort: effort,context:context)); await receive("OK")
         return ReplyInfo(interruption: requests.count == 1 ? firstInterruption : nil)

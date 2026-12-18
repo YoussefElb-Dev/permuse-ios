@@ -102,7 +102,12 @@ struct ChatThread: Identifiable, Codable, Equatable {
         guard entry.state == .complete, !entry.text.isEmpty else { return nil }; return Turn(role:entry.role, content:entry.text)
     } }
 }
+struct PrivateDraftNote: Identifiable, Codable, Equatable {
+    var id = UUID(); let threadID: UUID?, projectID: UUID?, title: String, text: String
+}
 struct Library: Codable, Equatable {
+    // Optional for existing libraries. Never read by request construction or transcript export.
+    var privateNotes: [PrivateDraftNote]? = nil
     var version = 1; var providers: [Provider] = []; var chosen: UUID?; var threads: [ChatThread] = []; var lastThread: UUID?
     var presets: [ModelPreset]?; var workbench: Workbench?; var driveGrants: [DriveGrant]?
     var draftText: [String: String]? = nil // Drafts survive a background/termination cycle without storing secrets.

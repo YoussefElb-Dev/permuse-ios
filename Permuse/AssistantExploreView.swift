@@ -136,12 +136,15 @@ private struct AssistantCapabilitiesView: View {
 
 private struct AssistantSendPreview: View {
     @EnvironmentObject private var studio: Studio
+    @State private var reviewed: Studio.ReviewedSend?
+    @State private var issue: String?
+    @State private var reserve = 1024
     var body: some View {
         Form {
             Section {
                 Text(studio.routeProvider?.base ?? "Choose a provider in chat.").font(.callout.monospaced()).textSelection(.enabled)
                 Text(studio.routeModel ?? "No model selected").font(.subheadline).foregroundStyle(Ink.muted)
-            } header: { Text("Destination") } footer: { Text("Review what the provider will receive. Nothing is sent from this screen.") }
+            } header: { Text("Destination") } footer: { Text("Review the selection, then confirm before sending. Preparing the review is local.") }
             let instructions = studio.turnInstructions
             requestSizeSection(instructions: instructions)
             if !instructions.isEmpty { Section("Instructions, skill and memory") {
@@ -178,14 +181,56 @@ private struct AssistantSendPreview: View {
                 if !studio.draftPhotos.isEmpty { DraftPhotoStrip(photos: $studio.draftPhotos) }
                 if let file = studio.uploadDraft { Button("Remove " + file.name,role:.destructive) { studio.uploadDraft = nil } }
             }
+            Section {
+                Button("Review exact request") {
+                    do { reviewed = try studio.prepareReviewedSend(); issue = nil }
+                    catch { issue = error.localizedDescription }
+                }.disabled(!studio.canSend)
+                if let issue { Text(verbatim: issue) }
+            } footer: { Text("Sending from this preview does not add automatic location or weather.") }
         }.folioForm().navigationTitle("Send preview").navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $reviewed) { request in
+            NavigationStack {
+                List {
+                    Section("Destination") { Text(verbatim: request.provider.base); Text(verbatim: request.model) }
+                    ForEach(request.turns.indices, id: \.self) { index in
+                        let turn = request.turns[index]
+                        Section(turn.role.rawValue.capitalized) {
+                            if !turn.content.isEmpty { Text(verbatim: turn.content).textSelection(.enabled) }
+                            ForEach(turn.images.indices, id: \.self) { n in
+                                if let image = UIImage(data: turn.images[n]) {
+                                    Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 140)
+                                        .accessibilityLabel("Photo \(n + 1), \(turn.images[n].count) bytes")
+                                }
+                            }
+                            if let file = turn.file { LabeledContent(file.name, value: file.data.count.formatted() + " bytes") }
+                        }
+                    }
+                    Section {
+                        Button("Send this request") { reviewed = nil; studio.send(reviewed: request) }
+                    } footer: { Text("The provider may charge for this request. No live location or weather lookup will be added.") }
+                }.folioForm().navigationTitle("Confirm request").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Back") { reviewed = nil } } }
+            }
+        }.onChange(of: studio.privacyEpoch) { _, _ in reviewed = nil }
     }
 
     private func requestSizeSection(instructions: String) -> some View {
         let included = studio.includedHistory
         let size = ChatInputSize(instructions: studio.includeInstructions ? instructions : "", history: included,
                                  question: studio.draft.trimmingCharacters(in: .whitespacesAndNewlines))
+        let window = studio.routeModel.flatMap { studio.routeProvider?.contextWindow($0) }
+        let estimate = (size.bytes + 3) / 4
+        let hasMedia = !studio.draftPhotos.isEmpty || studio.uploadDraft != nil || included.contains { !$0.photoIDs.isEmpty || $0.upload != nil }
         return Section {
+            LabeledContent("Reported context window", value: window.map { $0.formatted() + " tokens" } ?? "Unknown")
+            LabeledContent("Estimated text input", value: "About " + estimate.formatted() + " tokens")
+            Stepper("Reply reserve: \(reserve) tokens", value: $reserve, in: 256...8192, step: 256)
+            if hasMedia { Text("Photo and file token costs are unknown; total fit cannot be predicted.") }
+            if let window, estimate + reserve > window {
+                Label("Estimated text and reply reserve exceed the reported window. Omit earlier messages or shorten your draft.", systemImage: "exclamationmark.triangle")
+            }
+            LabeledContent("Earlier messages omitted", value: (studio.completeHistory.count - included.count).formatted())
             LabeledContent("Earlier messages included", value: included.count.formatted())
             LabeledContent("Selected text", value: size.bytes.formatted() + " bytes")
             if size.tooLarge { Label("Above the 1 MB text limit", systemImage: "exclamationmark.circle").foregroundStyle(Ink.accent) }
@@ -193,7 +238,7 @@ private struct AssistantSendPreview: View {
                 Button("Keep only the last 3 exchanges") { studio.keepRecentExchanges(3) }
             }
         } header: { Text("Request size") } footer: {
-            Text("Counts your draft, included messages and instructions. Attachments are separate. Your model may have a smaller limit. You can change the selection below.")
+            Text("Text estimate uses about four UTF-8 bytes per token, not the model’s tokenizer. Provider framing and attachments are not counted. Reply reserve is for planning only, not an output cap. The separate 1 MB text safety limit still applies.")
         }
     }
 }

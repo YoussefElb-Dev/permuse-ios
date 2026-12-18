@@ -109,10 +109,12 @@ private struct ProviderCatalogStatus: View {
             } else if let note {
                 Label("Discovery needs attention", systemImage: "exclamationmark.circle").font(.subheadline.weight(.semibold))
                 Text(verbatim: note).foregroundStyle(Ink.paper)
-                Text("Choose a cached model or enter an exact model ID.").foregroundStyle(Ink.muted)
+                Text(provider.models.isEmpty ? "Choose or enter model lets you save an exact ID without a catalog." : "Keep a cached model or enter an exact model ID.")
+                    .foregroundStyle(Ink.muted)
             } else if let checked = provider.checked {
                 Label("\(provider.discovered.count) discovered", systemImage: "checkmark.circle").font(.subheadline.weight(.semibold))
                 Text("Updated \(checked.formatted(date: .abbreviated, time: .shortened))").foregroundStyle(Ink.muted)
+                if provider.discovered.isEmpty { Text("No model IDs were listed. Enter the provider’s exact chat model ID.") }
             } else {
                 Label("Catalog not checked yet", systemImage: "tray").font(.subheadline.weight(.semibold))
             }
@@ -136,6 +138,8 @@ struct ProviderEditor: View {
     init(existing:Provider?,nim:Bool,openAI:Bool = false) {
         self.existing = existing; _fileParts = State(initialValue:existing?.fileParts ?? false); _usage = State(initialValue:existing?.requestUsage ?? false); _name = State(initialValue:existing?.name ?? (openAI ? "OpenAI" : nim ? "NVIDIA NIM" : "")); _base = State(initialValue:existing?.base ?? (openAI ? "https://api.openai.com/v1" : nim ? Endpoint.nvidia : "")); _stream = State(initialValue:existing?.stream ?? true)
     }
+    private var validEndpoint: Bool { (try? Endpoint.base(base)) != nil }
+
     private func save() {
         do { _ = try studio.saveProvider(existing:existing?.id,name:name,base:base,key:existing == nil || replace ? key : nil,manual:model,stream:stream,requestUsage:usage,fileParts:fileParts); key = ""; dismiss() } catch { self.error = error.localizedDescription }
     }
@@ -146,6 +150,10 @@ struct ProviderEditor: View {
                 if existing == nil {
                     TextField("https://api.example.com/v1", text: $base).keyboardType(.URL)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityLabel("Base URL").accessibilityIdentifier("base")
+                    if !base.isEmpty && !validEndpoint {
+                        Text(ProviderSetupDiagnostic.message(for: PortalError.badBase, operation: .catalog))
+                            .font(.footnote).foregroundStyle(Ink.paper).accessibilityIdentifier("setupEndpointIssue")
+                    }
                 } else {
                     Text(verbatim: base).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
                 }
@@ -165,7 +173,7 @@ struct ProviderEditor: View {
                 TextField("Exact model ID (optional)", text: $model).textInputAutocapitalization(.never)
                     .autocorrectionDisabled().accessibilityIdentifier("manualOnSave")
             } header: { Text("Model discovery") } footer: {
-                Text("Saving starts discovery. If the provider can’t list models, enter its exact chat model ID here.")
+                Text("Save checks the model catalog only. If listing isn’t supported, you can still save an exact model ID. Open the saved provider to see the result or try an optional test reply.")
             }
             Section {
                 Toggle("Accept original file attachments", isOn: $fileParts)
@@ -175,7 +183,7 @@ struct ProviderEditor: View {
                 Text("Enable original files only if this provider supports file parts in chat completions.")
             }
         }.folioForm().navigationTitle(existing == nil ? "New provider" : "Edit provider").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cancel") { key = ""; dismiss() } }; ToolbarItem(placement:.confirmationAction) { Button("Save",action:save).disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || base.isEmpty).accessibilityIdentifier("saveProvider") } }
+            .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cancel") { key = ""; dismiss() } }; ToolbarItem(placement:.confirmationAction) { Button("Save",action:save).disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !validEndpoint).accessibilityIdentifier("saveProvider") } }
             .alert("Check provider settings",isPresented:Binding(get:{error != nil},set:{if !$0 {error = nil}})) { Button("OK") { error = nil } } message:{ Text(error ?? "") }
         }.presentationDragIndicator(.visible)
     }
@@ -195,6 +203,14 @@ struct ProviderDetail: View {
                         .padding(.vertical, 4).listRowBackground(Color.clear)
                 }
                 Section {
+                    ProviderCatalogStatus(provider: p, scanning: studio.scanning.contains(id), note: studio.discoveryNotes[id])
+                        .accessibilityIdentifier("setupCatalogResult")
+                    Button { studio.refresh(id) } label: { Label("Check catalog", systemImage: "arrow.clockwise") }
+                        .disabled(studio.scanning.contains(id)).accessibilityIdentifier("checkSetupCatalog")
+                } header: { Text("1. Check model catalog") } footer: {
+                    Text("Lists model IDs without sending a prompt. A listed model may not support chat.")
+                }
+                Section {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(p.selected.map(ModelName.display) ?? "No model selected").font(.headline).foregroundStyle(Ink.paper)
                         if let model = p.selected {
@@ -204,11 +220,16 @@ struct ProviderDetail: View {
                     Button { withAnimation(motion.selection) { selecting = true } } label: {
                         ActionLabel(title: "Choose or enter model", filled: true)
                     }.buttonStyle(Press()).accessibilityIdentifier("chooseModel").listRowBackground(Ink.surface)
-                } header: { Text("Selected model") }
-                Section("Model catalog") {
-                    ProviderCatalogStatus(provider: p, scanning: studio.scanning.contains(id), note: studio.discoveryNotes[id])
-                    Button { studio.refresh(id) } label: { Label("Refresh catalog", systemImage: "arrow.clockwise") }
-                        .disabled(studio.scanning.contains(id))
+                } header: { Text("2. Choose a chat model") }
+                Section {
+                    if let model = p.selected {
+                        ProviderReplyCheck(provider: p, model: model)
+                            .id(model)
+                    } else {
+                        Text("Choose a model or enter its exact ID to try a test reply.").foregroundStyle(Ink.muted)
+                    }
+                } header: { Text("3. Optional test reply") } footer: {
+                    Text("Review the fixed test prompt before sending. Your provider may charge for the reply.")
                 }
                 Section("Connection settings") {
                     Button { withAnimation(motion.selection) { editing = true } } label: {
@@ -218,7 +239,7 @@ struct ProviderDetail: View {
                 }
             }.folioForm()
             .sheet(isPresented:$editing) { ProviderEditor(existing:p,nim:false).environmentObject(studio) }
-            .sheet(isPresented:$selecting) { NavigationStack { ModelList(fixed:id) { selecting = false }.navigationTitle("Choose model").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement:.cancellationAction) { Button("Close") { selecting = false } } } }.presentationDragIndicator(.visible) }
+            .sheet(isPresented:$selecting) { NavigationStack { ModelList(fixed:id, showManual: studio.discoveryNotes[id] != nil || p.models.isEmpty) { selecting = false }.navigationTitle("Choose model").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement:.cancellationAction) { Button("Close") { selecting = false } } } }.presentationDragIndicator(.visible) }
         } else {
             ContentUnavailableView("Provider removed", systemImage: "server.rack", description: Text("Go back to Providers to choose another connection.")).canvas()
         } }.navigationTitle("Provider").navigationBarTitleDisplayMode(.inline)
@@ -226,6 +247,55 @@ struct ProviderDetail: View {
         .alert("Could not remove provider",isPresented:Binding(get:{error != nil},set:{if !$0 {error = nil}})) { Button("OK") { error = nil } } message:{ Text(error ?? "") }
     }
 }
+/// A confirmed test belongs to the displayed provider and model, never the active chat.
+private struct ProviderReplyCheck: View {
+    @EnvironmentObject private var studio: Studio
+    let provider: Provider
+    let model: String
+    @State private var reviewing = false
+    @State private var task: Task<Void, Never>?
+    @State private var result: String?
+
+    var body: some View {
+        Button { reviewing = true } label: {
+            Label("Review test prompt", systemImage: "bubble.left")
+        }
+        .disabled(task != nil).accessibilityIdentifier("reviewSetupReply")
+        .alert("Send a test prompt?", isPresented: $reviewing) {
+            Button("Cancel", role: .cancel) { }
+            Button("Send test") { sendConfirmedTest() }
+        } message: {
+            Text("Destination: \(provider.base)\nModel: \(model)\n\nPrompt: “\(ProviderSetupDiagnostic.testPrompt)”\n\nYour provider may charge for this request. No chat history, instructions or attachments are included.")
+        }
+        if task != nil {
+            ProgressView("Waiting for test reply…")
+        }
+        if let result {
+            Text(verbatim: result).font(.subheadline).accessibilityIdentifier("setupReplyResult")
+        }
+    }
+
+    private func sendConfirmedTest() {
+        guard task == nil else { return }
+        guard let current = studio.provider(provider.id), current.base == provider.base, current.selected == model else {
+            result = "The connection changed. Review the destination and model again."
+            return
+        }
+        result = nil
+        task = Task { @MainActor in
+            defer { task = nil }
+            do {
+                try await studio.checkSetupReply(provider: provider.id, model: model)
+                guard !Task.isCancelled else { return }
+                result = "Test reply received. This model answered the test prompt."
+            } catch {
+                guard !Task.isCancelled else { return }
+                result = ProviderSetupDiagnostic.message(for: error, operation: .reply)
+            }
+        }
+    }
+}
+
 struct ModelList: View {
     let fixed: UUID?; let done: () -> Void
     @EnvironmentObject var studio:Studio
@@ -235,7 +305,11 @@ struct ModelList: View {
     @State private var error: String?
     @State private var manualOpen = false
     @AppMotion private var motion
-    init(fixed:UUID?,done:@escaping () -> Void) { self.fixed = fixed; self.done = done; _selected = State(initialValue:fixed) }
+    @FocusState private var manualFocused: Bool
+    init(fixed: UUID?, showManual: Bool = false, done: @escaping () -> Void) {
+        self.fixed = fixed; self.done = done
+        _selected = State(initialValue: fixed); _manualOpen = State(initialValue: showManual)
+    }
     var body: some View {
         let current = selected ?? fixed ?? studio.library.chosen ?? studio.library.providers.first?.id
         List {
@@ -262,11 +336,12 @@ struct ModelList: View {
                     }
                     DisclosureGroup(isExpanded: $manualOpen) {
                         TextField("Exact model ID", text: $manual).textInputAutocapitalization(.never)
-                            .autocorrectionDisabled().accessibilityIdentifier("manualID")
+                            .autocorrectionDisabled().focused($manualFocused).submitLabel(.done)
+                            .onSubmit { manualFocused = false }.accessibilityIdentifier("manualID")
                         Button("Use manual ID") { choose(manual, p.id, true) }
                             .disabled(manual.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityIdentifier("useManual")
                     } label: { Label("Enter model ID manually", systemImage: "keyboard") }
-                } header: { Text("Catalog · \(p.name)") } footer: { Text("Only new conversations use this choice.") }
+                } header: { Text("Catalog · \(p.name)") } footer: { Text(fixed == nil ? "Sets the model for a new chat or this unsent shared draft. Existing messages stay on their original route." : "Sets the default for new chats. Saved conversations keep their original provider and model.") }
                 Section {
                     if matches.isEmpty && !(scanning && p.models.isEmpty) {
                         VStack(alignment: .leading, spacing: 5) {
@@ -345,5 +420,5 @@ struct ModelList: View {
         guard let count = provider.contextWindow(model) else { return "Context window unknown" }
         return "\(count.formatted()) context tokens"
     }
-    private func choose(_ value:String,_ id:UUID,_ isManual:Bool) { do { try studio.useModel(value,provider:id,manual:isManual); withAnimation(motion.selection) { done() } } catch { self.error = error.localizedDescription } }
+    private func choose(_ value:String,_ id:UUID,_ isManual:Bool) { do { try studio.useModel(value, provider: id, manual: isManual, updateDraftRoute: fixed == nil); withAnimation(motion.selection) { done() } } catch { self.error = error.localizedDescription } }
 }

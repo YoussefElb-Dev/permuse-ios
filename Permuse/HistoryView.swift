@@ -5,6 +5,7 @@ struct HistoryView: View {
     @EnvironmentObject private var studio: Studio
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppMotion private var motion
+    @AppStorage("library.sortOrder") private var order = LibraryOrder.recent
     @State private var query = ""
     @State private var renameID: UUID?
     @State private var title = ""
@@ -34,10 +35,7 @@ struct HistoryView: View {
             default: dateMatch = true
             }
             return queryMatch && providerMatch && modelMatch && labelMatch && dateMatch
-        }.sorted { lhs, rhs in
-            if lhs.pinned != rhs.pinned { return lhs.pinned == true }
-            return lhs.updated > rhs.updated
-        }
+        }.sorted(by: order.precedes)
     }
 
     private var providers: [ChatRoute] {
@@ -69,6 +67,8 @@ struct HistoryView: View {
             filterBar.listRowBackground(Color.clear).listRowSeparator(.hidden)
             if matches.isEmpty {
                 emptyShelf.listRowBackground(Ink.surface).listRowSeparator(.hidden)
+            } else if order != .recent {
+                ForEach(matches) { thread in conversation(thread) }
             } else {
                 ForEach(Shelf.allCases, id: \.self) { shelf in
                     if let rows = shelves[shelf] {
@@ -113,6 +113,9 @@ struct HistoryView: View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 Menu {
+                    Picker("Sort conversations", selection: $order) {
+                        ForEach(LibraryOrder.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
                     Picker("Date", selection: $selectedDate) {
                         ForEach(dateFilters, id: \.self) { Text($0).tag($0) }
                     }
@@ -191,6 +194,9 @@ struct HistoryView: View {
                     Text(verbatim: "\(thread.route.providerName) · \(ModelName.display(thread.route.model))")
                         .font(.subheadline).foregroundStyle(Ink.muted)
                     Text(thread.updated.formatted(date: .abbreviated, time: .shortened)).font(.footnote).foregroundStyle(Ink.muted)
+                    if studio.hasUnsentDraft(in: thread.id) {
+                        Label("Unsent draft", systemImage: "pencil").font(.caption.weight(.semibold))
+                    }
                     let unread = studio.unreadCount(in: thread.id)
                     if unread > 0 {
                         Text(unread == 1 ? "1 new message" : "\(unread) new messages").font(.caption2.weight(.semibold)).foregroundStyle(Ink.accent)

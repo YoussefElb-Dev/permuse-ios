@@ -18,7 +18,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 }
 struct PortalClient: PortalServing {
     var configuration: () -> URLSessionConfiguration = { .ephemeral }
-    private func withBytes<T>(_ request: URLRequest, _ read: (URLSession.AsyncBytes, HTTPURLResponse) async throws -> T) async throws -> T {
+    private func withBytes<T>(_ request: URLRequest, diagnoseReply: Bool = false, _ read: (URLSession.AsyncBytes, HTTPURLResponse) async throws -> T) async throws -> T {
         let config = configuration(); config.httpShouldSetCookies = false; config.httpCookieStorage = nil
         config.urlCredentialStorage = nil; config.urlCache = nil; config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.timeoutIntervalForResource = 300
@@ -28,7 +28,19 @@ struct PortalClient: PortalServing {
             try Task.checkCancellation()
             let (bytes, response) = try await session.bytes(for:request)
             guard let http = response as? HTTPURLResponse else { throw PortalError.badReply }
-            guard (200..<300).contains(http.statusCode) else { throw PortalError.status(http.statusCode) }
+            guard (200..<300).contains(http.statusCode) else {
+                let status = http.statusCode
+                guard diagnoseReply, [400, 404, 422].contains(status) else { throw PortalError.status(status) }
+                // Parse bounded structured evidence only. Never retain or surface a server’s message.
+                var prefix = Data()
+                do {
+                    for try await byte in bytes {
+                        guard prefix.count < 8192 else { throw PortalError.status(status) }
+                        prefix.append(byte)
+                    }
+                } catch { try Task.checkCancellation(); throw PortalError.status(status) }
+                throw ProviderSetupDiagnostic.replyFailure(status: status, body: prefix)
+            }
             return try await read(bytes,http)
         } onCancel: { session.invalidateAndCancel() }
     }
@@ -52,7 +64,7 @@ struct PortalClient: PortalServing {
     func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?, requestUsage: Bool,
                receive: @escaping @Sendable (String) async -> Void) async throws -> ReplyInfo {
         let request = try Wire.chat(base:base,key:key,model:model,messages:context,stream:stream,effort:effort,requestUsage:requestUsage)
-        return try await withBytes(request) { bytes,http in
+        return try await withBytes(request, diagnoseReply: true) { bytes,http in
             if http.mimeType?.lowercased().contains("json") == true || !stream {
                 let data = try await bounded(bytes), reply = try Wire.fullReply(data)
                 var info = (try? JSONDecoder().decode(ReplyInfo.self, from: data)) ?? ReplyInfo()

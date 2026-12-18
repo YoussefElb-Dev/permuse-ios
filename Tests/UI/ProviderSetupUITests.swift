@@ -1,0 +1,84 @@
+import XCTest
+
+final class ProviderSetupUITests: XCTestCase {
+    private func launch(_ flags: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PermuseUITest"] + flags
+        app.launch()
+        app.buttons["tab-Providers"].tap()
+        return app
+    }
+
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication,
+                        file: StaticString = #filePath, line: UInt = #line) {
+        for _ in 0..<5 where !element.isHittable { app.swipeUp() }
+        XCTAssertTrue(element.isHittable, file: file, line: line)
+    }
+
+    func testFailedCatalogAllowsManualModelAndSeparateConsentedReply() {
+        let app = launch()
+        app.buttons["addCustom"].tap()
+        app.textFields["name"].tap()
+        app.textFields["name"].typeText("Manual fixture")
+        app.textFields["base"].tap()
+        app.textFields["base"].typeText("https://manual.example/v1")
+        app.buttons["saveProvider"].tap()
+        let row = app.buttons["provider-Manual fixture"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5)); row.tap()
+        let catalog = app.descendants(matching: .any).matching(identifier: "setupCatalogResult").firstMatch
+        let failed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Discovery needs attention"), object: catalog)
+        XCTAssertEqual(XCTWaiter.wait(for: [failed], timeout: 5), .completed)
+        let choose = app.buttons["chooseModel"]
+        reveal(choose, in: app); choose.tap()
+        let manual = app.textFields["manualID"]
+        XCTAssertTrue(manual.waitForExistence(timeout: 3)); manual.tap()
+        manual.typeText("fixture/exact\n")
+        let use = app.buttons["useManual"]
+        reveal(use, in: app); use.tap()
+        let review = app.buttons["reviewSetupReply"]
+        reveal(review, in: app); review.tap()
+        let consent = app.alerts["Send a test prompt?"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 3))
+        let detail = consent.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
+        XCTAssertTrue(detail.contains("https://manual.example/v1"))
+        XCTAssertTrue(detail.contains("fixture/exact")); XCTAssertTrue(detail.contains("charge"))
+        XCTAssertTrue(detail.contains("Reply with the word OK."))
+        consent.buttons["Cancel"].tap()
+        let result = app.staticTexts["setupReplyResult"]
+        XCTAssertFalse(result.exists)
+        review.tap(); consent.buttons["Send test"].tap()
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        XCTAssertTrue(result.label.contains("Test reply received"))
+        app.buttons["tab-Chat"].tap()
+        XCTAssertFalse(app.buttons["Copy reply"].exists, "Setup must not create a conversation")
+    }
+
+    func testCatalogSuccessDoesNotMaskReplyFailure() {
+        let app = launch(["-MotionFixture", "-OfflineReplyFixture"])
+        app.buttons["provider-Studio"].tap()
+        app.buttons["checkSetupCatalog"].tap()
+        let catalog = app.descendants(matching: .any).matching(identifier: "setupCatalogResult").firstMatch
+        let listed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "3 discovered"), object: catalog)
+        XCTAssertEqual(XCTWaiter.wait(for: [listed], timeout: 5), .completed)
+        let review = app.buttons["reviewSetupReply"]
+        reveal(review, in: app); review.tap()
+        app.alerts["Send a test prompt?"].buttons["Send test"].tap()
+        let result = app.staticTexts["setupReplyResult"]
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertTrue(result.label.contains("offline"))
+        XCTAssertTrue(review.isEnabled)
+    }
+
+    func testInvalidEndpointBlocksSaveAndExplainsHowToFixIt() {
+        let app = launch()
+        app.buttons["addCustom"].tap()
+        app.textFields["name"].tap()
+        app.textFields["name"].typeText("Offline fixture")
+        app.textFields["base"].tap()
+        app.textFields["base"].typeText("http://manual.example/v1")
+        XCTAssertFalse(app.buttons["saveProvider"].isEnabled)
+        let issue = app.staticTexts["setupEndpointIssue"]
+        XCTAssertTrue(issue.waitForExistence(timeout: 3))
+        XCTAssertTrue(issue.label.contains("HTTPS"))
+    }
+}
