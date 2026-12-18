@@ -15,6 +15,24 @@ final class ProviderSetupUITests: XCTestCase {
         XCTAssertTrue(element.isHittable, file: file, line: line)
     }
 
+    // Wait for the confirmation sheet to finish presenting before tapping. A
+    // matching button exists before iOS finishes moving it to its final frame.
+    private func confirmTestPrompt(in app: XCUIApplication) {
+        let alert = app.alerts["Send a test prompt?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        let send = alert.buttons["Send test"]
+        var lastFrame = CGRect.zero
+        let stable = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard send.exists else { return false }
+            let frame = send.frame
+            defer { lastFrame = frame }
+            return !frame.isEmpty && frame == lastFrame && send.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [stable], timeout: 6), .completed)
+        send.tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+    }
+
     func testFailedCatalogAllowsManualModelAndSeparateConsentedReply() {
         let app = launch()
         app.buttons["addCustom"].tap()
@@ -46,7 +64,7 @@ final class ProviderSetupUITests: XCTestCase {
         consent.buttons["Cancel"].tap()
         let result = app.staticTexts["setupReplyResult"]
         XCTAssertFalse(result.exists)
-        review.tap(); consent.buttons["Send test"].tap()
+        review.tap(); confirmTestPrompt(in: app)
         XCTAssertTrue(result.waitForExistence(timeout: 8))
         XCTAssertTrue(result.label.contains("Test reply received"))
         app.buttons["tab-Chat"].tap()
@@ -62,7 +80,7 @@ final class ProviderSetupUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [listed], timeout: 5), .completed)
         let review = app.buttons["reviewSetupReply"]
         reveal(review, in: app); review.tap()
-        app.alerts["Send a test prompt?"].buttons["Send test"].tap()
+        confirmTestPrompt(in: app)
         let result = app.staticTexts["setupReplyResult"]
         XCTAssertTrue(result.waitForExistence(timeout: 5))
         XCTAssertTrue(result.label.contains("offline"))
