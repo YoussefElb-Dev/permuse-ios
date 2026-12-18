@@ -708,7 +708,7 @@ import UserNotifications
         guard !ephemeral, !locked,
               let data = try? Data(contentsOf:ShortcutDraft.url),
               let item = try? JSONDecoder().decode(ShortcutDraft.self,from:data) else { return }
-        if let pendingShortcutData, pendingShortcutData != data {
+        if let previousData = pendingShortcutData, previousData != data {
             draftSwitchAction = nil
             pendingShortcutData = nil
             showDraftSwitchConfirmation = false
