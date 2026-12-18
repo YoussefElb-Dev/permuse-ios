@@ -1,7 +1,7 @@
 name: Build Permuse for iPhone
 on:
   push:
-    branches: [main, 'build/permuse-*']
+    branches: [main, 'build/permuse-*', 'qa/iphone17-chat-layout']
     paths-ignore: ['**/*.md']
   pull_request:
   workflow_dispatch:
@@ -54,7 +54,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   simulator-tests:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.simulator_tests }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.simulator_tests) || (github.event_name == 'push' && github.ref == 'refs/heads/qa/iphone17-chat-layout') }}
     runs-on: macos-15
     timeout-minutes: 60
     strategy:
@@ -92,6 +92,10 @@ jobs:
             -derivedDataPath build/SimulatorTests \
             -resultBundlePath 'test-results/${{ matrix.profile }}.xcresult' \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+      - name: Export screenshots and test attachments for review
+        if: ${{ always() && hashFiles(format('test-results/{0}.xcresult/Info.plist', matrix.profile)) != '' }}
+        run: |
+          xcrun xcresulttool export attachments --path 'test-results/${{ matrix.profile }}.xcresult' --output-path test-results/attachments
       - name: Attach simulator test results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

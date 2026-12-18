@@ -141,44 +141,42 @@ struct ChatView: View {
 
     private func conversationBar(_ thread: ChatThread) -> some View {
         let status = activityStatus(in: thread)
-        return Menu {
-            Button("Rename conversation", systemImage: "pencil") {
-                composing = false
-                renameDraft = thread.title
-                renameThreadID = thread.id
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: thread.title)
+                    .font(.system(.subheadline, design: .serif).weight(.semibold))
+                    .foregroundStyle(Ink.paper)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                if let status { status }
             }
-            Picker("Long-press action", selection: $longPressActionRaw) {
-                ForEach(ChatLongPressAction.allCases) { action in
-                    Label(action.title, systemImage: action.symbol).tag(action.rawValue)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            Menu {
+                Button("Rename conversation", systemImage: "pencil") {
+                    composing = false
+                    renameDraft = thread.title
+                    renameThreadID = thread.id
                 }
-            }
-            .pickerStyle(.menu)
-        } label: {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: thread.title)
-                        .font(.system(.subheadline, design: .serif).weight(.semibold))
-                        .foregroundStyle(Ink.paper)
-                        .lineLimit(1)
-                        .accessibilityAddTraits(.isHeader)
-                    if let status { status }
-                }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                Picker("Long-press action", selection: $longPressActionRaw) {
+                    ForEach(ChatLongPressAction.allCases) { action in
+                        Label(action.title, systemImage: action.symbol).tag(action.rawValue)
+                    }
+                }.pickerStyle(.menu)
+            } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Ink.muted)
+                    .foregroundStyle(Ink.paper)
                     .frame(width: 44, height: 44)
-                    .floatingCircle()
+                    .contentShape(Rectangle())
             }
-            .frame(maxWidth: 640, alignment: .leading)
-            .padding(.horizontal, 16)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityLabel("Conversation options, \(thread.title)")
+            .accessibilityValue(status?.title ?? "")
+            .accessibilityHint("Rename the conversation or choose the message long-press action.")
+            .accessibilityIdentifier("conversation-options")
         }
-        .buttonStyle(Press())
-        .accessibilityLabel("Conversation options, \(thread.title)")
-        .accessibilityValue(status?.title ?? "")
-        .accessibilityHint("Rename the conversation or choose the message long-press action.")
-        .accessibilityIdentifier("conversation-options")
+        .frame(maxWidth: 640, alignment: .leading)
+        .padding(.horizontal, 16)
     }
 
     private func activityStatus(in thread: ChatThread) -> ChatActivityStatusView? {
@@ -306,6 +304,11 @@ struct ChatView: View {
         .accessibilityIdentifier(empty ? "connectProvider" : "route")
     }
 
+    private var usesNativeDock: Bool {
+        if #available(iOS 26, *) { return !type.isAccessibilitySize }
+        return false
+    }
+
     private var composer: some View {
         VStack(alignment: .leading, spacing: 2) {
             if reader.active != nil {
@@ -387,8 +390,7 @@ struct ChatView: View {
             .floating(28, prominent: true)
         }
         .buttonStyle(Press())
-        .frame(maxWidth: 640)
-        .padding(.horizontal, 14)
+        .bottomPillWidth(nativeDock: usesNativeDock)
         .padding(.top, 2)
         .padding(.bottom, 4)
     }

@@ -40,6 +40,44 @@ final class FolioNavigationUITests: XCTestCase {
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 6), .completed)
     }
+    func testSentChatPillsAlignAndOptionsStayBesideTitle() throws {
+        let device = XCUIDevice.shared, previous = device.orientation
+        device.orientation = .portrait
+        defer { device.orientation = previous }
+        let app = launch()
+        let field = app.descendants(matching: .any).matching(identifier: "composer").firstMatch
+        ready(field); field.tap(); field.typeText("Check chat layout"); app.buttons["send"].tap()
+        ready(app.buttons["Copy reply"])
+        let options = app.buttons["conversation-options"]
+        ready(options)
+        XCTAssertGreaterThan(options.frame.minX, app.windows.firstMatch.frame.midX)
+        XCTAssertGreaterThanOrEqual(options.frame.width, 44)
+
+        // Compare the painted pills, not UITabBar's full-width hosting view.
+        let screenshot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = "Completed reply - title, composer and navigator"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let shot = screenshot.image
+        let image = try XCTUnwrap(shot.cgImage)
+        let scale = CGFloat(image.width) / shot.size.width
+        func edges(at y: CGFloat) throws -> (Int, Int) {
+            let row = try XCTUnwrap(image.cropping(to: CGRect(x: 0, y: floor(y * scale), width: CGFloat(image.width), height: 1)))
+            var bytes = [UInt8](repeating: 0, count: row.width * 4)
+            try bytes.withUnsafeMutableBytes { raw in
+                let ctx = try XCTUnwrap(CGContext(data: raw.baseAddress, width: row.width, height: 1, bitsPerComponent: 8,
+                    bytesPerRow: row.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                ctx.draw(row, in: CGRect(x: 0, y: 0, width: CGFloat(row.width), height: 1))
+            }
+            let lit = (0..<row.width).filter { bytes[$0 * 4] > 33 }
+            return (try XCTUnwrap(lit.first), try XCTUnwrap(lit.last))
+        }
+        let composer = try edges(at: app.buttons["send"].frame.midY)
+        let navigator = try edges(at: app.buttons["tab-Chat"].frame.midY)
+        XCTAssertLessThanOrEqual(CGFloat(abs(composer.0 - navigator.0)), 2 * scale)
+        XCTAssertLessThanOrEqual(CGFloat(abs(composer.1 - navigator.1)), 2 * scale)
+    }
     func testComposerHasInlinePhotoPickerAndTappingOutsideDismissesKeyboard() {
         let app = launch()
         let photoMenu = app.buttons["chat-photo-menu"]

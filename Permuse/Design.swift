@@ -125,6 +125,11 @@ extension View {
         modifier(InsetPanel(fill: fill, radius: radius))
     }
 
+    /// Match the bottom dock’s visible surface rather than the full-width tab-bar host.
+    func bottomPillWidth(nativeDock: Bool = false) -> some View {
+        frame(maxWidth: 620).padding(.horizontal, nativeDock ? 20 : 14)
+    }
+
     func canvas() -> some View {
         frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Ink.canvas)

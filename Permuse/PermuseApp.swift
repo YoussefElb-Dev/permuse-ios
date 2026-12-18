@@ -360,8 +360,7 @@ private struct Workspace: View {
                 .floatingCapsule(prominent: true)
             }
         }
-        .frame(maxWidth: 620)
-        .padding(.horizontal, 14)
+        .bottomPillWidth()
         .padding(.top, 4)
     }
 

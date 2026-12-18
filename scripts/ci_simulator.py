@@ -6,7 +6,7 @@ import sys
 from uuid import UUID
 
 
-PROFILES = {'native': ('26.2', 'iPhone-17-Pro'), 'fallback': ('18.5', 'iPhone-16-Pro')}
+PROFILES = {'native': ('26.2', 'iPhone-17'), 'fallback': ('18.5', 'iPhone-16-Pro')}
 
 
 def run(*args, capture=False, timeout=None):
