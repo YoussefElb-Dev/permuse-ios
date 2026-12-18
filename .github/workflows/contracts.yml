@@ -37,7 +37,12 @@ jobs:
       - name: Generate project with pinned XcodeGen 2.44.1
         run: xcodebuild -version && bash scripts/xcodegen.sh
       - name: Core contracts
-        run: swift test
+        run: |
+          python3 scripts/test_send_safety.py
+          swift test 2>&1 | tee "$RUNNER_TEMP/core.log" || {
+            awk '/: error: / && !seen[$0]++ { print "::error::" $0; if (++count == 15) exit }' "$RUNNER_TEMP/core.log"
+            exit 1
+          }
       - name: Check release packaging contracts without signing credentials
         run: python3 scripts/test_packaging.py -v
       - name: Archive iPhoneOS, verify IPA and package exact source

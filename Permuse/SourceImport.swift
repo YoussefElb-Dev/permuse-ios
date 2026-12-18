@@ -46,6 +46,7 @@ enum SourceImport {
     }
     static func article(_ raw:String) async throws -> [String] {
         guard let url=URL(string:raw),url.scheme?.lowercased()=="https",url.host != nil,url.user==nil,url.password==nil else{throw LocalFailure("Enter an HTTPS article URL.")}
+        try RequestPolicy.checkNetwork()
         let session=URLSession(configuration:.ephemeral,delegate:NoRedirect(),delegateQueue:nil);defer{session.invalidateAndCancel()};var req=URLRequest(url:url);req.timeoutInterval=25
         let (stream,resp)=try await session.bytes(for:req);guard let http=resp as? HTTPURLResponse,(200..<300).contains(http.statusCode),["text/html","application/xhtml+xml","text/plain"].contains(http.mimeType ?? "") else{throw LocalFailure("Open the final article link or share selected text from Safari.")};var d=Data();for try await byte in stream{guard d.count<2_000_000 else{throw LocalFailure("Article exceeds 2 MB.")};d.append(byte)};return Array(plainHTML(String(decoding:d,as:UTF8.self)).components(separatedBy:.newlines).map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}.prefix(300))
     }

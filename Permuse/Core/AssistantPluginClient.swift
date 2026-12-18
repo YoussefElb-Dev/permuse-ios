@@ -13,6 +13,7 @@ struct AssistantPluginHTTP: AssistantPluginTransport {
     var configuration: @Sendable () -> URLSessionConfiguration = { .ephemeral }
 
     func send(_ request: URLRequest, id: String?) async throws -> AssistantPluginReply {
+        try RequestPolicy.checkNetwork()
         let config = configuration()
         config.httpShouldSetCookies = false
         config.httpCookieStorage = nil

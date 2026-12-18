@@ -19,6 +19,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 struct PortalClient: PortalServing {
     var configuration: () -> URLSessionConfiguration = { .ephemeral }
     private func withBytes<T>(_ request: URLRequest, diagnoseReply: Bool = false, _ read: (URLSession.AsyncBytes, HTTPURLResponse) async throws -> T) async throws -> T {
+        try RequestPolicy.checkNetwork()
         let config = configuration(); config.httpShouldSetCookies = false; config.httpCookieStorage = nil
         config.urlCredentialStorage = nil; config.urlCache = nil; config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.timeoutIntervalForResource = 300

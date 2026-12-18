@@ -73,6 +73,7 @@ import UIKit
               let recognizer, let id = ticket else { return }
         permissionsReady = false
         onDevice = recognizer.supportsOnDeviceRecognition
+        guard onDevice || !RequestPolicy.localOnly else { reset(); message = "Offline recognition is unavailable for this language."; return }
         guard onDevice || serverAllowed else { reset(); phase = .serverConsent; return }
         do {
             guard recognizer.isAvailable else { throw LocalFailure("Speech recognition is currently unavailable. Try again later.") }

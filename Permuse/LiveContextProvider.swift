@@ -370,6 +370,7 @@ enum LiveContextResult: Equatable, Sendable {
     }
 
     private func reverseGeocode(_ location: CLLocation) async -> String? {
+        guard !RequestPolicy.localOnly else { return nil }
         let geocoder = CLGeocoder()
         let placemark: CLPlacemark?
         do {
@@ -396,6 +397,7 @@ enum LiveContextResult: Equatable, Sendable {
         var req = URLRequest(url: url)
         req.timeoutInterval = 8
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        try RequestPolicy.checkNetwork()
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.urlCache = nil

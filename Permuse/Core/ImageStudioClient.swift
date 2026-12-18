@@ -33,6 +33,7 @@ struct ImageStudioHTTP: ImageStudioTransport {
     var configuration: @Sendable () -> URLSessionConfiguration = { .ephemeral }
 
     func load(_ request: URLRequest, limit: Int) async throws -> Data {
+        try RequestPolicy.checkNetwork()
         let pending = PendingRequest()
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
