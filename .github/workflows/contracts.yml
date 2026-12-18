@@ -1,7 +1,7 @@
 name: Build Permuse for iPhone
 on:
   push:
-    branches: [main]
+    branches: [main, build/permuse-2.0.0-13]
     paths-ignore: ['**/*.md']
   pull_request:
   workflow_dispatch:
