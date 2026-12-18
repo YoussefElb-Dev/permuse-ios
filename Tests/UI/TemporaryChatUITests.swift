@@ -18,13 +18,15 @@ final class TemporaryChatUITests: XCTestCase {
         app.launchArguments = ["-PermuseUITest", "-MotionFixture", "-ChatPhotosFixture"]
         app.launch()
         openTemporaryFromTools(app)
+        let room = app.descendants(matching: .any)["temporary-room-content"]
+        XCTAssertTrue(room.waitForExistence(timeout: 5))
 
-        XCTAssertTrue(app.buttons["draft-photo-0"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["open-voice"].exists == false)
-        XCTAssertTrue(app.buttons["chat-photo-menu"].exists)
-        XCTAssertTrue(app.buttons["send"].isEnabled)
-        app.buttons["send"].tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "message-photo-")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(room.buttons["draft-photo-0"].waitForExistence(timeout: 3))
+        XCTAssertTrue(room.buttons["open-voice"].exists == false)
+        XCTAssertTrue(room.buttons["chat-photo-menu"].exists)
+        XCTAssertTrue(room.buttons["send"].isEnabled)
+        room.buttons["send"].tap()
+        XCTAssertTrue(room.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "message-photo-")).firstMatch.waitForExistence(timeout: 5))
     }
 
     func testImportButtonsAreDisabledOnceFourDraftPhotosArePresent() {
@@ -32,10 +34,12 @@ final class TemporaryChatUITests: XCTestCase {
         app.launchArguments = ["-PermuseUITest", "-MotionFixture", "-ChatPhotosFixture"]
         app.launch()
         openTemporaryFromTools(app)
+        let room = app.descendants(matching: .any)["temporary-room-content"]
+        XCTAssertTrue(room.waitForExistence(timeout: 5))
 
-        XCTAssertTrue(app.buttons["draft-photo-3"].waitForExistence(timeout: 3))
-        XCTAssertFalse(app.buttons["chat-photo-menu"].isEnabled)
-        XCTAssertTrue(app.buttons["send"].isEnabled)
+        XCTAssertTrue(room.buttons["draft-photo-3"].waitForExistence(timeout: 3))
+        XCTAssertFalse(room.buttons["chat-photo-menu"].isEnabled)
+        XCTAssertTrue(room.buttons["send"].isEnabled)
     }
 
     func testClosingTemporaryRoomPreservesCurrentConversationAndDraft() {

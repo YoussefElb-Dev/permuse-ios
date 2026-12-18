@@ -105,6 +105,8 @@ struct TemporaryRoom: View {
             }
             .padding()
             .canvas()
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("temporary-room-content")
             .navigationTitle("Temporary chat")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Close") { studio.stop(); dismiss() } }
