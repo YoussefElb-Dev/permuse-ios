@@ -8,8 +8,14 @@ private struct ChatPhotoPreview: Identifiable {
 }
 
 struct DraftPhotoStrip: View {
+    @EnvironmentObject private var studio: Studio
+    @Environment(\.scenePhase) private var phase
     @Binding var photos: [Data]
     @State private var preview: ChatPhotoPreview?
+    @State private var editing: Int?
+    @State private var showingCaption = false
+    @State private var caption = ""
+    @State private var failure: String?
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -21,11 +27,14 @@ struct DraftPhotoStrip: View {
                         }
                         .accessibilityLabel("Preview photo \(index + 1)")
                         .accessibilityIdentifier("draft-photo-\(index)")
-                        Button { if photos.indices.contains(index) { photos.remove(at: index) } } label: {
-                            Image(systemName: "xmark.circle").font(.body).frame(width: 44, height: 44).contentShape(Rectangle())
+                        HStack(spacing: 4) {
+                            controls(index)
+                            Button { update { $0.remove(index) } } label: {
+                                Image(systemName: "xmark.circle").font(.body).frame(width: 44, height: 44).contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Remove photo \(index + 1)")
+                            .accessibilityIdentifier("remove-draft-photo-\(index)")
                         }
-                        .accessibilityLabel("Remove photo \(index + 1)")
-                        .accessibilityIdentifier("remove-draft-photo-\(index)")
                     }
                 }
             }.padding(.horizontal, 8)
@@ -34,7 +43,47 @@ struct DraftPhotoStrip: View {
         .frame(height: 124)
         .buttonStyle(Press())
         .sheet(item: $preview) { ChatPhotoDetail(data: $0.data) }
-        .onChange(of: photos) { _, _ in preview = nil }
+        .alert("Photo caption", isPresented: $showingCaption) {
+            TextField("Caption", text: $caption)
+            Button("Save") {
+                if let editing, photos.indices.contains(editing) { update { $0.items[editing].caption = caption } }
+                reset()
+            }
+            Button("Cancel", role: .cancel) { reset() }
+        } message: { Text("Captions appear at the end of your message. Leave blank to remove.") }
+        .alert("Photo changes", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK") { failure = nil }
+        } message: { Text(failure ?? "") }
+        .onChange(of: photos) { _, _ in reset() }
+        .onChange(of: studio.library.lastThread) { _, _ in reset() }
+        .onChange(of: studio.privacyEpoch) { _, _ in reset() }
+        .onChange(of: phase) { _, next in if next == .background { reset() } }
+    }
+
+    private func controls(_ index: Int) -> some View {
+        Menu {
+            Button("Photo caption", systemImage: "text.bubble") {
+                guard photos.indices.contains(index) else { return }
+                caption = DraftPhotoLayout(photos, text: studio.draft).items[index].caption
+                editing = index; showingCaption = true
+            }
+            Button("Move earlier", systemImage: "arrow.left") { update { $0.move(index, by: -1) } }
+                .disabled(index == 0)
+            Button("Move later", systemImage: "arrow.right") { update { $0.move(index, by: 1) } }
+                .disabled(index >= photos.count - 1)
+        } label: {
+            Image(systemName: "ellipsis.circle").frame(width: 44, height: 44).contentShape(Rectangle())
+        }.accessibilityLabel("Edit photo \(index + 1)").accessibilityIdentifier("edit-draft-photo-\(index)")
+    }
+
+    private func reset() { showingCaption = false; editing = nil; caption = ""; preview = nil }
+
+    private func update(_ change: (inout DraftPhotoLayout) -> Void) {
+        guard !studio.locked, studio.library.lastThread == studio.thread?.id, phase == .active else { return }
+        var draft = DraftPhotoLayout(photos, text: studio.draft)
+        change(&draft)
+        do { studio.draft = try draft.rendered(); photos = draft.photos }
+        catch { failure = error.localizedDescription }
     }
 }
 
@@ -88,7 +137,7 @@ private struct MessagePhoto: View {
     }
 }
 
-private struct ChatPhotoThumbnail: View {
+struct ChatPhotoThumbnail: View {
     let data: Data
     @State private var image: CGImage?
 
@@ -110,7 +159,7 @@ private struct ChatPhotoThumbnail: View {
     }
 }
 
-private struct ChatPhotoDetail: View {
+struct ChatPhotoDetail: View {
     let data: Data
     @Environment(\.dismiss) private var dismiss
     @State private var image: CGImage?

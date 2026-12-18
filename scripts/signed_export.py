@@ -32,8 +32,11 @@ def check_identity(team, bundle_id, signed, profile):
             'profile/signature application identifier mismatch')
     require(team in profile['TeamIdentifier'] and
             signed.get('com.apple.developer.team-identifier') == team, 'wrong signing team')
-    require(signed.get(GROUP_KEY) == [GROUP] and GROUP in allowed.get(GROUP_KEY, []),
-            'missing or incorrect App Group')
+    if bundle_id == APP_ID + '.widgets':
+        require(not signed.get(GROUP_KEY), 'widgets must not access the inbox')
+    else:
+        require(signed.get(GROUP_KEY) == [GROUP] and GROUP in allowed.get(GROUP_KEY, []),
+                'missing or incorrect App Group')
     require(not signed.get('get-task-allow') and not allowed.get('get-task-allow') and
             'ProvisionedDevices' not in profile and not profile.get('ProvisionsAllDevices'),
             'expected App Store distribution provisioning')
@@ -42,7 +45,8 @@ def check_identity(team, bundle_id, signed, profile):
 
 def verify(team, app):
     versions = release_version()
-    for bundle, identifier in [(app / 'PlugIns/PermuseShare.appex', APP_ID + '.share'), (app, APP_ID)]:
+    for bundle, identifier in [(app / 'PlugIns/PermuseShare.appex', APP_ID + '.share'),
+                               (app / 'PlugIns/PermuseWidgets.appex', APP_ID + '.widgets'), (app, APP_ID)]:
         info = plistlib.loads((bundle / 'Info.plist').read_bytes())
         require(info['CFBundleIdentifier'] == identifier and
                 (info['CFBundleShortVersionString'], info['CFBundleVersion']) == versions,
@@ -52,7 +56,7 @@ def verify(team, app):
         profile = plistlib.loads(subprocess.check_output(['security', 'cms', '-D', '-i',
                                                           str(bundle / 'embedded.mobileprovision')]))
         check_identity(team, identifier, signed, profile)
-        print(f'{identifier} {versions[0]} ({versions[1]}): signature, profile and {GROUP} checked')
+        print(f'{identifier} {versions[0]} ({versions[1]}): signature, profile and entitlements checked')
 
 
 if __name__ == '__main__':

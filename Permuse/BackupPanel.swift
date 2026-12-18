@@ -1,9 +1,7 @@
-#if DEBUG
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Internal acceptance surface only. Do not expose in release builds before the device gates.
 struct BackupPanel: View {
     @EnvironmentObject private var studio: Studio
     @Environment(\.scenePhase) private var phase
@@ -21,6 +19,9 @@ struct BackupPanel: View {
 
     var body: some View {
         Form {
+            Section {
+                NavigationLink("Automatic backups and shared folder sync") { BackupFolderPanel() }
+            }
             Picker("Operation", selection: $writing) { Text("Back up").tag(true); Text("Restore copies").tag(false) }
                 .pickerStyle(.segmented)
             Picker(writing ? "Include workspace" : "Restore destination", selection: $destination) {
@@ -55,7 +56,7 @@ struct BackupPanel: View {
             }
             if !message.isEmpty { Text(message) }
         }
-        .navigationTitle("Encrypted backup lab")
+        .navigationTitle("Encrypted backups")
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
             invalidate(); selectedFile = try? result.get()
         }
@@ -97,4 +98,3 @@ private struct EncryptedDocument: FileDocument {
     init(configuration: ReadConfiguration) throws { throw BackupFailure.unavailable }
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
-#endif

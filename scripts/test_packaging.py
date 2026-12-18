@@ -49,9 +49,55 @@ class Packaging(unittest.TestCase):
         self.assertEqual(spec.count('CODE_SIGN_ENTITLEMENTS: Shared/Permuse.entitlements'), 2)
         self.assertEqual(plistlib.loads((ROOT / 'Shared/Permuse.entitlements').read_bytes())[GROUP_KEY], [GROUP])
         self.assertIn('"' + GROUP + '"', (ROOT / 'Shared/SharedInbox.swift').read_text(encoding='utf-8'))
-        self.assertEqual(spec.count('CFBundleVersion: $(CURRENT_PROJECT_VERSION)'), 2)
-        self.assertEqual(spec.count('CFBundleShortVersionString: $(MARKETING_VERSION)'), 2)
+        self.assertEqual(spec.count('CFBundleVersion: $(CURRENT_PROJECT_VERSION)'), 3)
+        self.assertEqual(spec.count('CFBundleShortVersionString: $(MARKETING_VERSION)'), 3)
         self.assertEqual(len(release_version()), 2)
+
+    def test_widget_binary_and_metadata(self):
+        from verify_ipa import inspect
+        import struct
+        import zipfile
+        version, build = release_version()
+        self.assertEqual((version, build), ('2.2.0', '15'))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'test.ipa'
+            prefix = 'Payload/Permuse.app/'
+            binary = struct.pack('<8I', 0xFEEDFACF, 0x0100000C, 0, 2, 1, 24, 0, 0) + struct.pack('<6I', 0x32, 24, 2, 0, 0, 0)
+            def fixture(widget, executable=True):
+                with zipfile.ZipFile(path, 'w') as archive:
+                    for name, suffix, point in [('Permuse', '', None), ('PermuseShare', '.share', 'com.apple.share-services'),
+                                                ('PermuseWidgets', '.widgets', 'com.apple.widgetkit-extension')]:
+                        base = prefix + (f'PlugIns/{name}.appex/' if point else '')
+                        info = dict(CFBundleIdentifier=APP_ID + suffix, CFBundleExecutable=name,
+                                    CFBundleShortVersionString=version, CFBundleVersion=build,
+                                    CFBundleSupportedPlatforms=['iPhoneOS'], MinimumOSVersion='17.0', UIDeviceFamily=[1],
+                                    CFBundlePackageType='XPC!' if point else 'APPL')
+                        if point:
+                            info.update(NSExtension=dict(NSExtensionPointIdentifier=point))
+                        else:
+                            info.update(DTSDKName='iphoneos26.2', NSSupportsLiveActivities=True,
+                                        CFBundleURLTypes=[dict(CFBundleURLSchemes=['permuse'])])
+                            for usage in ('LocationWhenInUse', 'Camera', 'Microphone', 'SpeechRecognition',
+                                          'CalendarsFullAccess', 'RemindersFullAccess'):
+                                info[f'NS{usage}UsageDescription'] = 'Purpose'
+                            for item in ('Assets.car', 'PrivacyInfo.xcprivacy'):
+                                archive.writestr(prefix + item, b'')
+                        if suffix == '.widgets':
+                            info.update(widget)
+                        archive.writestr(base + 'Info.plist', plistlib.dumps(info))
+                        entry = zipfile.ZipInfo(base + name)
+                        entry.external_attr = (0o644 if suffix == '.widgets' and not executable else 0o755) << 16
+                        archive.writestr(entry, binary)
+            fixture({})
+            self.assertEqual(inspect(path)['CFBundleIdentifier'], APP_ID)
+            for bad in [dict(CFBundleVersion='0'), dict(CFBundleIdentifier=APP_ID),
+                        dict(NSExtension=dict(NSExtensionPointIdentifier='com.apple.share-services'))]:
+                fixture(bad)
+                with self.assertRaises(AssertionError):
+                    inspect(path)
+            fixture({}, executable=False)
+            with self.assertRaises(AssertionError):
+                inspect(path)
 
     def test_unsigned_and_signed_refuse_dirty_tree_before_build(self):
         bash = shutil.which('bash')

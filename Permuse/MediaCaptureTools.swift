@@ -157,7 +157,8 @@ import VisionKit
             return
         }
         // Camera review replaces the first photo while keeping any remaining attachments.
-        studio.draftPhotos = [photo] + Array(studio.draftPhotos.dropFirst())
+        do { try DraftPhotoLayout.replaceFirst(with: photo, in: studio) }
+        catch { draftError = error.localizedDescription; return }
         discard(); close()
     }
 

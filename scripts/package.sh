@@ -15,9 +15,11 @@ mkdir -p "$work/Payload"
 app="$work/Payload/Permuse.app"
 # Copy the executable and resources, preserving modes. Remove any linker ad-hoc signature.
 ditto --norsrc --noextattr "$archive/Products/Applications/Permuse.app" "$app"
-ext="$app/PlugIns/PermuseShare.appex"
-test -f "$ext/PermuseShare"
-if codesign -d "$ext/PermuseShare" 2>/dev/null; then codesign --remove-signature "$ext/PermuseShare"; fi
+for name in PermuseShare PermuseWidgets; do
+  binary="$app/PlugIns/$name.appex/$name"
+  test -x "$binary"
+  if codesign -d "$binary" 2>/dev/null; then codesign --remove-signature "$binary"; fi
+done
 if codesign -d "$app/Permuse" 2>/dev/null; then codesign --remove-signature "$app/Permuse"; fi
 if [[ -e "$app/_CodeSignature" || -e "$app/embedded.mobileprovision" ]]; then printf 'Unexpected signing material\n' >&2; exit 1; fi
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")

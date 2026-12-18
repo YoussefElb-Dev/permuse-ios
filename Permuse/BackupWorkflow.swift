@@ -31,12 +31,21 @@ extension Studio {
         return BackupReview(scope: try .capture(library, project: project, privacy: projectPrivacy, unlocked: unlockedProjects, disk: disk),
                             project: project, state: state)
     }
+    func authorizeBackup(_ review: BackupReview, project: UUID?, protected: Bool) throws {
+        guard review.project == project, (review.scope.project?.protected ?? false) == protected,
+              try backupState() == review.state, canAccess(project), try disk.read() == library else {
+            throw BackupFailure.staleReview
+        }
+    }
     func sealBackup(_ review: BackupReview, passphrase: String) throws -> Data {
-        guard try backupState() == review.state, canAccess(review.project) else { throw BackupFailure.staleReview }
+        try authorizeBackup(review, project: review.project, protected: review.scope.project?.protected ?? false)
         return try BackupEnvelope.seal(JSONEncoder().encode(review.scope), passphrase: passphrase)
     }
     func reviewRestore(_ file: Data, passphrase: String, destination: UUID?) throws -> RestoreReview {
-        let state = try backupState(), scope = try BackupScope.open(file, passphrase: passphrase)
+        try reviewRestore(BackupScope.open(file, passphrase: passphrase), destination: destination)
+    }
+    func reviewRestore(_ scope: BackupScope, destination: UUID?) throws -> RestoreReview {
+        let state = try backupState()
         return RestoreReview(scope: scope, project: destination, state: state,
                              plan: try scope.plan(into: library, project: destination, privacy: projectPrivacy, unlocked: unlockedProjects))
     }

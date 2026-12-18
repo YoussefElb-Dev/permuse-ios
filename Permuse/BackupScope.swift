@@ -57,7 +57,7 @@ struct BackupScope: Codable {
         var left = 20 * 1024 * 1024, blobs = [Blob]()
         let refs = references(records)
         guard refs.count <= 2048 else { throw BackupFailure.tooLarge }
-        for ref in refs {
+        for ref in refs.sorted(by: { $0.filename < $1.filename }) {
             let bytes = try boundedFile(disk.folder.appendingPathComponent(ref.filename), maximum: min(left, 12 * 1024 * 1024))
             left -= bytes.count; blobs.append(Blob(ref: ref, bytes: bytes))
         }

@@ -90,6 +90,8 @@ struct Entry: Identifiable, Codable, Equatable {
     }
 }
 struct ChatThread: Identifiable, Codable, Equatable {
+    var expiresAt: Date? = nil
+    var suspendedBranch: SuspendedBranch? = nil
     var pinned: Bool? = nil // Older libraries omit this key.
     var labels: [String]? = nil // Older libraries do not contain conversation labels.
     var scrollAnchor: UUID? = nil
@@ -106,6 +108,8 @@ struct PrivateDraftNote: Identifiable, Codable, Equatable {
     var id = UUID(); let threadID: UUID?, projectID: UUID?, title: String, text: String
 }
 struct Library: Codable, Equatable {
+    // Separate from every active collection, but committed atomically in the protected manifest.
+    var shelved: [ShelvedConversation]? = nil
     // Optional for existing libraries. Never read by request construction or transcript export.
     var privateNotes: [PrivateDraftNote]? = nil
     var version = 1; var providers: [Provider] = []; var chosen: UUID?; var threads: [ChatThread] = []; var lastThread: UUID?

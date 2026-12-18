@@ -15,5 +15,13 @@ class SafetyTests(unittest.TestCase):
                     missing.append(file.name)
         self.assertEqual(missing, [])
 
+    def test_main_send_gate_and_outbox(self):
+        studio = (ROOT / 'Studio.swift').read_text(encoding='utf-8')
+        send = studio.split('private func send(retrying', 1)[1].split('private func accept', 1)[0]
+        for marker in ['try RequestPolicy.checkNetwork()', 'try checkChatLimit(', 'try validateShield(', 'checkOutbox(']:
+            self.assertIn(marker, send)
+            self.assertLess(send.index(marker), send.index('try disk.storeUpload'))
+        self.assertIn('NWPathMonitor()', (ROOT / 'OutgoingReview.swift').read_text(encoding='utf-8'))
+
 if __name__ == '__main__':
     unittest.main()

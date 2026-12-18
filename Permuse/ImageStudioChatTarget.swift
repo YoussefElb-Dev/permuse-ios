@@ -34,6 +34,7 @@ import Foundation
             throw LocalFailure("The destination or its attachments changed. Choose Attach to chat again.")
         }
         guard !needsConfirmation || confirmed else { throw LocalFailure("Confirm the attachment change first.") }
-        studio.draftPhotos = [jpeg] + Array(priorPhotos.dropFirst()); studio.tab = .chat
+        try DraftPhotoLayout.replaceFirst(with: jpeg, in: studio)
+        studio.tab = .chat
     }
 }

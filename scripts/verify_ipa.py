@@ -21,6 +21,23 @@ def release_version():
     return tuple(values)
 
 
+def check_binary(archive, binary_path):
+    mode = archive.getinfo(binary_path).external_attr >> 16
+    assert mode & stat.S_IXUSR, 'executable bit not preserved'
+    binary = archive.read(binary_path)
+    magic, cpu, _, kind, ncmds, szcmd, _, _ = struct.unpack_from('<8I', binary)
+    assert (magic, cpu, kind) == (0xFEEDFACF, 0x0100000C, 2), 'expected thin arm64 executable'
+    end = 32 + szcmd; pos = 32; platforms = []
+    assert end <= len(binary)
+    for _ in range(ncmds):
+        cmd, length = struct.unpack_from('<II', binary, pos)
+        assert length >= 8 and pos + length <= end
+        assert cmd != 0x1d, 'unexpected LC_CODE_SIGNATURE'
+        if cmd == 0x32: platforms.append(struct.unpack_from('<I', binary, pos + 8)[0])
+        pos += length
+    assert pos == end and platforms == [2], 'not a device iOS Mach-O (expected LC_BUILD_VERSION platform 2)'
+
+
 def inspect(path):
     with zipfile.ZipFile(path) as archive:
         members = archive.namelist()
@@ -42,27 +59,18 @@ def inspect(path):
                       'NSSpeechRecognitionUsageDescription', 'NSCalendarsFullAccessUsageDescription', 'NSRemindersFullAccessUsageDescription'):
             assert isinstance(plist.get(usage), str) and plist[usage].strip(), 'missing purpose string: ' + usage
         assert 'location' not in plist.get('UIBackgroundModes', []) and 'NSLocationAlwaysAndWhenInUseUsageDescription' not in plist
-        ext = prefix + 'PlugIns/PermuseShare.appex/'
-        extension = plistlib.loads(archive.read(ext + 'Info.plist'))
-        assert extension['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.share-services'
-        assert extension['CFBundleIdentifier'] == 'app.permuse.iphone.share'
-        assert (extension['CFBundleShortVersionString'], extension['CFBundleVersion']) == (version, build)
-        assert ext + extension['CFBundleExecutable'] in members
-        binary_path = prefix + plist['CFBundleExecutable']
-        mode = archive.getinfo(binary_path).external_attr >> 16
-        assert mode & stat.S_IXUSR, 'executable bit not preserved'
-        binary = archive.read(binary_path)
-        magic, cpu, _, kind, ncmds, szcmd, _, _ = struct.unpack_from('<8I', binary)
-        assert (magic, cpu, kind) == (0xFEEDFACF, 0x0100000C, 2), 'expected thin arm64 executable'
-        end = 32 + szcmd; pos = 32; platforms = []
-        assert end <= len(binary)
-        for _ in range(ncmds):
-            cmd, length = struct.unpack_from('<II', binary, pos)
-            assert length >= 8 and pos + length <= end
-            assert cmd != 0x1d, 'unexpected LC_CODE_SIGNATURE'
-            if cmd == 0x32: platforms.append(struct.unpack_from('<I', binary, pos + 8)[0])
-            pos += length
-        assert pos == end and platforms == [2], 'not a device iOS Mach-O (expected LC_BUILD_VERSION platform 2)'
+        assert plist.get('NSSupportsLiveActivities') is True
+        assert any('permuse' in item.get('CFBundleURLSchemes', []) for item in plist.get('CFBundleURLTypes', []))
+        for name, suffix, point in [('PermuseShare', 'share', 'com.apple.share-services'),
+                                    ('PermuseWidgets', 'widgets', 'com.apple.widgetkit-extension')]:
+            ext = prefix + 'PlugIns/' + name + '.appex/'
+            extension = plistlib.loads(archive.read(ext + 'Info.plist'))
+            assert extension['NSExtension']['NSExtensionPointIdentifier'] == point
+            assert extension['CFBundleIdentifier'] == 'app.permuse.iphone.' + suffix
+            assert extension['CFBundleExecutable'] == name
+            assert (extension['CFBundleShortVersionString'], extension['CFBundleVersion']) == (version, build)
+            check_binary(archive, ext + name)
+        check_binary(archive, prefix + plist['CFBundleExecutable'])
         assert prefix + 'Assets.car' in members and prefix + 'PrivacyInfo.xcprivacy' in members
         return plist
 

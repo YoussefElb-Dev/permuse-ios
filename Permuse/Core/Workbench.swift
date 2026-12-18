@@ -11,7 +11,11 @@ struct PromptForm: Codable, Equatable, Identifiable {
     var fields: [String] { var seen = Set<String>(); return body.matches(of:#/\[([^\[\]\n]{1,60})\]/#).map { String($0.1) }.filter { seen.insert($0).inserted } }
     func fill(_ values: [String:String]) -> String { body.replacing(#/\[([^\[\]\n]{1,60})\]/#) { values[String($0.1)] ?? String($0.0) } }
 }
-struct MeterEvent: Codable, Equatable, Identifiable { var id: UUID; let date: Date; let route: ChatRoute; let tokens: TokenUsage? }
+struct MeterEvent: Codable, Equatable, Identifiable { var id: UUID; let date: Date; let route: ChatRoute; let tokens: TokenUsage?; var disclosure: SendDisclosure? = nil }
+struct SendDisclosure: Codable, Equatable {
+    let host: String, messages: Int, photos: Int, files: Int
+    let instructions: Bool, location: Bool
+}
 struct Rate: Codable, Equatable { var input: Double; var output: Double }
 struct Workbench: Codable, Equatable {
     var desks: [Desk] = []; var files: [SourceFile] = []; var clips: [Clip] = []; var forms: [PromptForm] = []

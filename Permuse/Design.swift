@@ -2,15 +2,16 @@ import SwiftUI
 import UIKit
 
 enum Ink {
-    static let canvas = Color(.sRGB, white: 21 / 255, opacity: 1)
-    static let drawer = Color(.sRGB, white: 17 / 255, opacity: 1)
-    static let surface = Color(.sRGB, white: 30 / 255, opacity: 1)
-    static let raised = Color(.sRGB, white: 46 / 255, opacity: 1)
-    static let line = Color.white.opacity(0.14)
-    static let paper = Color(red: 0.969, green: 0.965, blue: 0.945)
-    static let muted = Color(red: 0.700, green: 0.718, blue: 0.702)
-    static let accent = Color(red: 0.722, green: 0.808, blue: 0.722)
-    static let ember = Color(red: 0.84, green: 0.47, blue: 0.35)
+    private static var palette: WorkspacePalette { WorkspaceAppearance.shared.palette }
+    static var canvas: Color { WorkspaceAppearance.color(palette.canvas) }
+    static var drawer: Color { WorkspaceAppearance.color(palette.drawer) }
+    static var surface: Color { WorkspaceAppearance.color(palette.surface) }
+    static var raised: Color { WorkspaceAppearance.color(palette.raised) }
+    static var paper: Color { WorkspaceAppearance.color(palette.paper) }
+    static var line: Color { paper.opacity(0.14) }
+    static var muted: Color { WorkspaceAppearance.color(palette.muted) }
+    static var accent: Color { WorkspaceAppearance.shared.accent }
+    static var ember: Color { WorkspaceAppearance.color(palette.ember) }
 }
 
 /// Translucent Apple Liquid Glass surface for floating pills, controls, menus, and sheets.
@@ -21,7 +22,8 @@ private struct FloatingSurface<S: InsettableShape>: ViewModifier {
     var prominent: Bool = false
 
     @ViewBuilder func body(content: Content) -> some View {
-        if opaque || contrast == .increased {
+        let strength = WorkspaceAppearance.shared.glassStrength
+        if opaque || contrast == .increased || strength == 0 {
             content
                 .background(Ink.raised, in: shape)
                 .overlay {
@@ -31,7 +33,7 @@ private struct FloatingSurface<S: InsettableShape>: ViewModifier {
         } else {
             #if compiler(>=6.2)
             if #available(iOS 26, *) {
-                content.glassEffect(.regular, in: shape)
+                content.glassEffect(.regular.tint(Ink.raised.opacity(1 - strength)), in: shape)
             } else { fallback(content) }
             #else
             fallback(content)
@@ -43,6 +45,7 @@ private struct FloatingSurface<S: InsettableShape>: ViewModifier {
         content
             .background {
                 shape.fill(.ultraThinMaterial)
+                    .overlay { shape.fill(Ink.raised.opacity(1 - WorkspaceAppearance.shared.glassStrength)) }
                     .overlay {
                         shape.fill(
                             LinearGradient(
@@ -80,7 +83,8 @@ struct InsetPanel: ViewModifier {
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
 
     func body(content: Content) -> some View {
-        if opaque || contrast == .increased {
+        let strength = WorkspaceAppearance.shared.glassStrength
+        if opaque || contrast == .increased || strength == 0 {
             content
                 .background(fill, in: shape)
                 .overlay {
@@ -91,7 +95,7 @@ struct InsetPanel: ViewModifier {
             content
                 .background {
                     shape.fill(.ultraThinMaterial)
-                        .overlay { shape.fill(fill.opacity(0.68)) }
+                        .overlay { shape.fill(fill.opacity(1 - 0.32 * strength)) }
                 }
                 .overlay {
                     shape.strokeBorder(
@@ -136,7 +140,7 @@ extension View {
             .foregroundStyle(Ink.paper)
     }
 
-    /// Style scrolling lists and forms with the dark graphite canvas and translucent glass navigation chrome.
+    /// Style scrolling lists and forms with the chosen canvas and translucent glass navigation chrome.
     func folioForm() -> some View {
         scrollContentBackground(.hidden)
             .background(Ink.canvas)

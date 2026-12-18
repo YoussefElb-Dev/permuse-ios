@@ -10,6 +10,11 @@ import UserNotifications
     @Published var tab: Tab = .chat
     @Published var focusLibrarySearch = false
     @Published var assistantSheet: AssistantDestination?
+    @Published var shieldApproval: ReviewedSend?
+    private var inFlightDisclosure: SendDisclosure?
+    @Published var queuedChats = Set((UserDefaults.standard.stringArray(forKey: "chat.outboxIDs") ?? []).compactMap { UUID(uuidString: $0) }) {
+        didSet { if !ephemeral { UserDefaults.standard.set(queuedChats.map { $0.uuidString }, forKey: "chat.outboxIDs") } }
+    }
     @Published var excludedTurnIDs = Set<UUID>()
     @Published var includeInstructions = true
     @Published var autoLocationEnabled: Bool {
@@ -88,7 +93,7 @@ import UserNotifications
             photoDrafts[t.id.uuidString] = nil; uploadDrafts[t.id.uuidString] = nil
         }
         let wasProtected = thread.map { projectPrivacy.protectedProjects.contains($0.project ?? UUID()) } == true
-        unlockedProjects.removeAll(); privacyEpoch += 1
+        shieldApproval = nil; unlockedProjects.removeAll(); privacyEpoch += 1
         if wasProtected {
             library.lastThread = nil; focusEntry = nil
             if ephemeral { draftPhotos = photoDrafts["new"] ?? []; uploadDraft = uploadDrafts["new"] }
@@ -189,7 +194,7 @@ import UserNotifications
             pendingInstructions = nil; pendingEffort = nil; focusEntry = nil
             excludedTurnIDs.removeAll(); includeInstructions = true
             assistantSheet = nil; pendingToolFromChat = nil; imagePromptSeed = nil; assistantInput = nil
-            unlockedProjects.removeAll(); privacyEpoch += 1
+            shieldApproval = nil; unlockedProjects.removeAll(); privacyEpoch += 1
             notice = "The damaged library was copied to a recovery file. Permuse is ready with an empty library."
         } catch {
             notice = "Could not preserve and replace the damaged library. The original file is unchanged. Check device storage and try again."
@@ -220,6 +225,18 @@ import UserNotifications
             uploadDraftRefs[key] = candidate.draftUploads?[key]
         }
         library = candidate
+    }
+    func publishLifecycle(_ candidate: Library) {
+        let switched = library.lastThread != candidate.lastThread
+        library = candidate
+        shieldApproval = nil
+        loadDraftAttachments()
+        if switched {
+            excludedTurnIDs.removeAll(); includeInstructions = true; focusEntry = nil
+            assistantInput = nil; pendingInstructions = nil; pendingEffort = nil
+            draft = canAccessCurrentDraft ? drafts[draftKey] ?? thread?.sharedText ?? "" : ""
+        }
+        queuedChats.formIntersection(Set(candidate.threads.map { $0.id }))
     }
     private func loadDraftAttachments() {
         drafts = library.draftText ?? [:]
@@ -351,6 +368,7 @@ import UserNotifications
     }
     func refreshStale() {
         guard !locked else { return }
+        guard !RequestPolicy.localOnly else { return }
         for p in library.providers where !checkedThisSession.contains(p.id) && (p.checked ?? .distantPast).timeIntervalSinceNow < -86400 { refresh(p.id) }
     }
     func saveProvider(existing: UUID?, name raw: String, base: String, key: String?, manual: String, stream: Bool, requestUsage: Bool = false, fileParts: Bool = false) throws -> UUID {
@@ -494,7 +512,7 @@ import UserNotifications
             configure()
         }
         guard saved else { return false }
-        if oldID != id { excludedTurnIDs.removeAll(); includeInstructions = true; assistantInput = nil; imagePromptSeed = nil }
+        if oldID != id { shieldApproval = nil; excludedTurnIDs.removeAll(); includeInstructions = true; assistantInput = nil; imagePromptSeed = nil }
         tab = .chat
         return true
     }
@@ -955,11 +973,46 @@ import UserNotifications
         else { notice = "This request changed or is no longer available. Open a new preview before sending."; return }
         send(retrying: nil, reviewed: reviewed)
     }
+    @discardableResult func queueForReview() -> Bool {
+        guard !ephemeral, canSend, let provider = routeProvider, let model = routeModel else { return false }
+        guard excludedTurnIDs.isEmpty, includeInstructions else {
+            notice = "Outbox stores drafts, not one-time exclusions. Keep this draft here and use Send preview when online."
+            return false
+        }
+        if thread == nil {
+            let target = ChatThread(reasoningEffort: reasoningEffort, instructions: pendingInstructions,
+                route: ChatRoute(providerID: provider.id, providerName: provider.name, model: model), title: "Outbox draft")
+            let key = target.id.uuidString
+            guard changeDraft({
+                try stageCurrentDraft()
+                library.threads.insert(target, at: 0)
+                library.lastThread = target.id
+                drafts[key] = drafts.removeValue(forKey: "new")
+                photoDraftIDs[key] = photoDraftIDs.removeValue(forKey: "new")
+                uploadDraftRefs[key] = uploadDraftRefs.removeValue(forKey: "new")
+                photoDrafts[key] = photoDrafts.removeValue(forKey: "new")
+                uploadDrafts[key] = uploadDrafts.removeValue(forKey: "new")
+            }) else { return false }
+            pendingInstructions = nil; pendingEffort = nil
+        } else if !persist() { return false }
+        guard let id = thread?.id else { return false }
+        queuedChats.insert(id)
+        return true
+    }
+    private func checkOutbox(retrying: UUID?) -> Bool {
+        guard !ephemeral, client is PortalClient, ConnectionState.shared.offline else { return true }
+        if retrying == nil, queueForReview() {
+            notice = "Offline. Your draft is in Chat tools → Outbox. Review it before sending when you reconnect."
+        } else if notice == nil { notice = "Offline. Reconnect before retrying." }
+        return false
+    }
     func send() { send(retrying: nil) }
     private func send(retrying entryID: UUID?, reviewed: ReviewedSend? = nil) {
         guard canSend, let p = routeProvider, let model = routeModel else { return }
         let question = draft.trimmingCharacters(in:.whitespacesAndNewlines)
         guard question.utf8.count <= 100_000 else { notice = "Please shorten this message to 100 KB or less."; return }
+        do { try RequestPolicy.checkNetwork() } catch { notice = error.localizedDescription; return }
+        guard checkOutbox(retrying: entryID) else { return }
         let key: String, base: URL
         do { key = try vault.get(p.id); base = try Endpoint.base(p.base) } catch { notice = safe(error); return }
         let effort = reasoningEffort // Snapshot this turn before changing the active draft or starting async work.
@@ -974,6 +1027,8 @@ import UserNotifications
         var context = [Turn]()
         do {
             context = try reviewed?.turns ?? prepareTurns(provider: p, question: question)
+            try checkChatLimit(p, model: model, turns: context)
+            try validateShield(context, provider: p, model: model)
             if let file = uploadDraft { uploadRef = try disk.storeUpload(file) }
             for photo in draftPhotos { attachIDs.append(ephemeral ? UUID() : try disk.storeImage(photo)) }
             chat.sharedText = nil; chat.updated = Date()
@@ -1013,6 +1068,9 @@ import UserNotifications
             }
             pendingEffort = nil; pendingInstructions = nil
         }
+        shieldApproval = nil
+        if !ephemeral && entryID == nil { queuedChats.remove(id) }
+        inFlightDisclosure = nil
         excludedTurnIDs.removeAll(); includeInstructions = true
         draft = ""; draftPhotos = []; uploadDraft = nil
         if entryID == nil { photoDrafts[oldKey] = nil; uploadDrafts[oldKey] = nil }
@@ -1045,6 +1103,12 @@ import UserNotifications
                         }
                     }
                 }
+                try RequestPolicy.checkNetwork()
+                if !self.ephemeral {
+                    self.inFlightDisclosure = SendDisclosure(host: p.host, messages: requestContext.count,
+                        photos: requestContext.reduce(0) { $0 + $1.images.count }, files: requestContext.filter { $0.file != nil }.count,
+                        instructions: requestContext.contains { $0.role == .system }, location: wantsLiveLocation)
+                }
                 let info = try await client.reply(base:base,key:key,model:model,context:requestContext,stream:p.stream,effort:effort,requestUsage:p.requestUsage == true) { [weak self] text in await self?.accept(text,token:token) }
                 guard !Task.isCancelled else { return }
                 if let reason = info.interruption { self.finish(token, .stopped, reason.note, info) }
@@ -1073,11 +1137,12 @@ import UserNotifications
         if state == .complete, !ephemeral, recordRequest, UIApplication.shared.applicationState != .active {
             scheduleCompletionNotification(thread: library.threads[i], reply: library.threads[i].messages[m])
         }
+        defer { inFlightDisclosure = nil }
         if !ephemeral && recordRequest {
             let row = library.threads[i].messages[m]; var route = library.threads[i].route
             route = ChatRoute(providerID:route.providerID,providerName:route.providerName,model:row.model ?? route.model)
             var b = library.workbench ?? Workbench(); let prior = b.month.compactMap(b.estimate).reduce(0,+)
-            b.events.append(.init(id:row.id,date:Date(),route:route,tokens:row.usage)); library.workbench = b
+            b.events.append(.init(id:row.id,date:Date(),route:route,tokens:row.usage,disclosure:state == .complete || info != nil ? inFlightDisclosure : nil)); library.workbench = b
             if b.budget > 0 && prior < b.budget && b.month.compactMap(b.estimate).reduce(0,+) >= b.budget { notice = "Estimated spending reached your monthly budget." }
         }
         library.threads[i].updated = Date(); ticket = nil; working = nil; response = nil; persist()

@@ -13,8 +13,8 @@ settings:
     SWIFT_VERSION: "5.0"
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "2.1.0"
-    CURRENT_PROJECT_VERSION: "14"
+    MARKETING_VERSION: "2.2.0"
+    CURRENT_PROJECT_VERSION: "15"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     GENERATE_INFOPLIST_FILE: YES
     SUPPORTS_MACCATALYST: NO
@@ -24,9 +24,11 @@ targets:
   Permuse:
     type: application
     platform: iOS
-    sources: [Permuse, Shared/SharedInbox.swift]
+    sources: [Permuse, Shared/SharedInbox.swift, Shared/WidgetContract.swift]
     dependencies:
       - package: ZIPFoundation
+      - target: PermuseWidgets
+        embed: true
       - target: PermuseShare
         embed: true
     info:
@@ -49,7 +51,10 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UILaunchScreen:
           UIColorName: LaunchCanvas
-        UIUserInterfaceStyle: Dark
+        NSSupportsLiveActivities: true
+        CFBundleURLTypes:
+          - CFBundleURLName: app.permuse.iphone.shortcuts
+            CFBundleURLSchemes: [permuse]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
     settings:
       base:
@@ -82,6 +87,23 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.permuse.iphone.share
         CODE_SIGN_ENTITLEMENTS: Shared/Permuse.entitlements
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+  PermuseWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [WidgetExtension/PermuseWidgets.swift, Shared/WidgetContract.swift]
+    info:
+      path: WidgetExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Permuse
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.permuse.iphone.widgets
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
   PermuseTests:

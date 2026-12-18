@@ -8,6 +8,8 @@ struct ImageStudioItem: Identifiable, Codable, Equatable, Sendable {
     let providerName: String
     let recipe: ImageStudioRecipe
     let wasEdit: Bool
+    var parentID: UUID? = nil
+    var actionName: String { wasEdit ? "Edit" : (parentID == nil ? "Generation" : "Variation") }
 }
 
 @globalActor actor ImageStudioIO { static let shared = ImageStudioIO() }
@@ -43,7 +45,7 @@ struct ImageStudioGallery: Sendable {
     }
 
     @ImageStudioIO func save(_ input: Data, recipe: ImageStudioRecipe, providerID: UUID,
-                             providerName: String, wasEdit: Bool) throws -> ImageStudioItem {
+                             providerName: String, wasEdit: Bool, parentID: UUID? = nil) throws -> ImageStudioItem {
         try recipe.validate()
         guard input.count <= ImageStudioWire.maxImageBytes else { throw ImageStudioError.tooLarge }
         let existing = try items()
@@ -56,7 +58,7 @@ struct ImageStudioGallery: Sendable {
             guard let size, size >= 0, size <= remaining else { throw ImageStudioError.galleryFull }
             remaining -= size
         }
-        let item = ImageStudioItem(id: UUID(), date: Date(), providerID: providerID, providerName: providerName, recipe: recipe, wasEdit: wasEdit)
+        let item = ImageStudioItem(id: UUID(), date: Date(), providerID: providerID, providerName: providerName, recipe: recipe, wasEdit: wasEdit, parentID: parentID)
         let fm = FileManager.default
         let attributes: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.complete]
         var root = directory

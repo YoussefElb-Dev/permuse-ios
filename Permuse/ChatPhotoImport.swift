@@ -70,6 +70,30 @@ enum ImagePrompt {
 
 enum ChatPhotoImport {
     // These async functions run decoding and file reads outside the main actor.
+    static func pasted(_ providers: [NSItemProvider]) async throws -> [Data] {
+        try validateCount(providers.count)
+        var prepared: [Data] = []
+        for provider in providers {
+            try Task.checkCancellation()
+            let identifier = provider.registeredTypeIdentifiers.first {
+                UTType($0)?.conforms(to: .image) == true
+            } ?? UTType.image.identifier
+            let data: Data = try await withCheckedThrowingContinuation { continuation in
+                provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, _ in
+                    // File access ends when this callback returns.
+                    guard let url else {
+                        continuation.resume(throwing: LocalFailure("Copy a screenshot or still image first.")); return
+                    }
+                    continuation.resume(with: Result {
+                        try ImageStudioMedia.read(url, limit: ImageStudioMedia.photoLimit)
+                    })
+                }
+            }
+            prepared.append(try ImagePrompt.prepare(data))
+        }
+        return prepared
+    }
+
     static func photos(_ items: [PhotosPickerItem]) async throws -> [Data] {
         try validateCount(items.count)
         var result: [Data] = []
@@ -198,6 +222,7 @@ struct ChatPhotoImportButtons: View {
                     Button { choose(files: true) } label: {
                         Label("Files", systemImage: "folder")
                     }
+                    pasteButton
                 } label: {
                     Image(systemName: "photo.badge.plus")
                         .font(.system(size: 17, weight: .medium))
@@ -216,6 +241,7 @@ struct ChatPhotoImportButtons: View {
                 Button { choose(files: true) } label: {
                     Label("Attach photos from Files", systemImage: "folder")
                 }.accessibilityIdentifier("attach-photo-files")
+                pasteButton
             }
         }
         .buttonStyle(.borderless)
@@ -242,6 +268,23 @@ struct ChatPhotoImportButtons: View {
         .alert("Photo import", isPresented: Binding(get: { importer.failure != nil }, set: { if !$0 { importer.clearFailure() } })) {
             Button("OK") { importer.clearFailure() }
         } message: { Text(importer.failure ?? "") }
+    }
+
+    private var pasteButton: some View {
+        Button {
+            do {
+                guard phase == .active else { return }
+                let destination = try ChatPhotoImportTarget(studio: studio)
+                // Never inspect the pasteboard until the user explicitly chooses Paste.
+                let images = UIPasteboard.general.itemProviders.filter {
+                    $0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+                }
+                guard !images.isEmpty else { throw LocalFailure("Copy a screenshot or still image first.") }
+                importer.start(target: destination, count: images.count, studio: studio,
+                               load: { try await ChatPhotoImport.pasted(images) }, finished: finished)
+            } catch { importer.showFailure(error.localizedDescription) }
+        } label: { Label("Paste screenshot", systemImage: "doc.on.clipboard") }
+        .accessibilityIdentifier("paste-screenshot")
     }
 
     private func choose(files: Bool) {

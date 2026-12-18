@@ -64,6 +64,11 @@ struct HistoryView: View {
         List {
             masthead(count: matches.count)
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            DisclosureGroup("Manage conversations") {
+                NavigationLink("Archive") { ConversationShelfView(shelf: .archive) }
+                NavigationLink("Recently Deleted") { ConversationShelfView(shelf: .trash) }
+                NavigationLink("Storage") { ConversationStorageView() }
+            }.listRowBackground(Ink.surface)
             filterBar.listRowBackground(Color.clear).listRowSeparator(.hidden)
             if matches.isEmpty {
                 emptyShelf.listRowBackground(Ink.surface).listRowSeparator(.hidden)
@@ -104,9 +109,9 @@ struct HistoryView: View {
             Button("Cancel", role: .cancel) {}
         } message: { Text("Separate labels with commas. Labels stay on this iPhone.") }
         .confirmationDialog("Delete this conversation?", isPresented: Binding(get: { deleteID != nil }, set: { if !$0 { deleteID = nil } }), titleVisibility: .visible) {
-            Button("Delete conversation", role: .destructive) { if let id = deleteID { studio.deleteThread(id) } }
+            Button("Delete conversation", role: .destructive) { if let id = deleteID { studio.moveToRecentlyDeleted(id) } }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("This removes the transcript from this iPhone. It cannot be undone.") }
+        } message: { Text("Move to Recently Deleted. It stays on this phone until you restore or permanently delete it.") }
     }
 
     private var filterBar: some View {
@@ -218,6 +223,19 @@ struct HistoryView: View {
         }
         .contextMenu {
             Button("Rename") { beginRename(thread) }
+            Button("Archive") { studio.archiveConversation(thread.id) }
+            if !studio.isProtectedConversation(thread) {
+                Menu("Move to Recently Deleted after…") {
+                    ForEach([1, 7, 30, 90], id: \.self) { days in
+                        Button("\(days) days") {
+                            studio.setConversationExpiry(thread.id, deadline: Calendar.current.date(byAdding: .day, value: days, to: Date()))
+                        }
+                    }
+                    if let date = thread.expiresAt {
+                        Button("Cancel expiry on " + date.formatted()) { studio.setConversationExpiry(thread.id, deadline: nil) }
+                    }
+                }
+            }
             Button("Edit labels") { labels = (thread.labels ?? []).joined(separator: ", "); labelID = thread.id }
             Button("Delete", role: .destructive) { deleteID = thread.id }
         }

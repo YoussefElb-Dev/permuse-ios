@@ -3,6 +3,99 @@ import XCTest
 @testable import Permuse
 
 @MainActor final class PortableBackupTests: XCTestCase {
+    func testConsentedFolderSettingsAreDeviceBoundEncryptedAndRevocable() throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        let vault = MemoryVault(), pass = "fixture passphrase"
+        let store = BackupSettingsStore(disk: disk, vault: vault)
+        XCTAssertNil(try store.load())
+        let grant = DriveGrant(id: UUID(), label: "SECRET-LABEL", bookmark: Data("SECRET-BOOKMARK".utf8), project: nil)
+        XCTAssertThrowsError(try BackupSettings(grant: grant, passphrase: "short", sync: true, protected: false))
+        let settings = try BackupSettings(grant: grant, passphrase: pass, sync: true, protected: false)
+        try store.save(settings)
+        XCTAssertEqual(try store.load()?.grant, grant)
+        let encrypted = try Data(contentsOf: store.file)
+        for marker in [pass, grant.label, grant.bookmark.base64EncodedString()] {
+            XCTAssertNil(encrypted.range(of: Data(marker.utf8)))
+        }
+        XCTAssertThrowsError(try BackupSettingsStore(disk: disk, vault: MemoryVault()).load())
+        var tampered = encrypted; tampered[0] ^= 1
+        try tampered.write(to: store.file, options: .completeFileProtection)
+        XCTAssertThrowsError(try store.load())
+        try store.disable()
+        XCTAssertTrue(vault.values.isEmpty); XCTAssertNil(try store.load())
+    }
+
+    func testImmutableFolderSnapshotsRejectOverwriteCancelTraversalAndTampering() throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        let desk = Desk(name: "Hidden title", instructions: "Never in filenames")
+        let library = Library(workbench: Workbench(desks: [desk]))
+        try disk.save(library)
+        let scope = try BackupScope.capture(library, project: desk.id, privacy: ProjectPrivacy(), unlocked: [], disk: disk)
+        let pass = "fixture passphrase", root = disk.folder
+        let file = try BackupFolder.prepare(scope, passphrase: pass, previous: nil, sync: true)
+        let snapshot = try XCTUnwrap(file)
+        XCTAssertNil(try BackupFolder.prepare(scope, passphrase: pass, previous: snapshot.digest, sync: true))
+        let target = root.appendingPathComponent(snapshot.name)
+        XCTAssertThrowsError(try BackupFolder.write(snapshot, root: root) { throw CancellationError() })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+        try BackupFolder.write(snapshot, root: root) { }
+        XCTAssertFalse(snapshot.name.contains(desk.name))
+        XCTAssertThrowsError(try BackupFolder.write(snapshot, root: root) { })
+        let bytes = try Data(contentsOf: target)
+        XCTAssertEqual(bytes, snapshot.bytes); XCTAssertNil(bytes.range(of: Data(desk.name.utf8)))
+        XCTAssertEqual(try BackupFolder.pending(root: root, handled: []), [snapshot.name])
+        XCTAssertTrue(try BackupFolder.pending(root: root, handled: [snapshot.name]).isEmpty)
+        XCTAssertThrowsError(try BackupFolder.open("../" + snapshot.name, root: root, passphrase: pass))
+        XCTAssertThrowsError(try BackupFolder.open(snapshot.name, root: root, passphrase: "wrong passphrase"))
+        XCTAssertEqual(try BackupFolder.open(snapshot.name, root: root, passphrase: pass).project?.name, desk.name)
+        var bad = bytes; bad[bytes.count - 1] ^= 1
+        try bad.write(to: target)
+        XCTAssertThrowsError(try BackupFolder.open(snapshot.name, root: root, passphrase: pass))
+        XCTAssertEqual(try disk.read(), library)
+    }
+
+    func testAutomaticAuthorizationRejectsScopeOrPrivacyChangesAndUnsavedState() throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        let desk = Desk(name: "Selected", instructions: "")
+        let library = Library(workbench: Workbench(desks: [desk]))
+        try disk.save(library)
+        let studio = Studio(disk: disk, privacy: ProjectPrivacy())
+        let review = try studio.reviewBackup(project: desk.id)
+        try studio.authorizeBackup(review, project: desk.id, protected: false)
+        XCTAssertThrowsError(try studio.authorizeBackup(review, project: nil, protected: false))
+        XCTAssertThrowsError(try studio.authorizeBackup(review, project: desk.id, protected: true))
+        studio.draft = "Unsaved"
+        XCTAssertThrowsError(try studio.authorizeBackup(review, project: desk.id, protected: false))
+        let current = try studio.reviewBackup(project: desk.id)
+        try disk.save(Library())
+        XCTAssertThrowsError(try studio.authorizeBackup(current, project: desk.id, protected: false))
+    }
+
+    func testIncomingSnapshotRequiresLiveReviewAndKeepsBothVersions() throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        let route = ChatRoute(providerID: UUID(), providerName: "fixture", model: "m")
+        var thread = ChatThread(route: route, title: "Local")
+        let original = Library(threads: [thread]); try disk.save(original)
+        let studio = Studio(disk: disk, privacy: ProjectPrivacy())
+        thread.title = "Other device"
+        let scope = try BackupScope.capture(Library(threads: [thread]), project: nil, privacy: ProjectPrivacy(), unlocked: [], disk: disk)
+        let snapshot = try XCTUnwrap(BackupFolder.prepare(scope, passphrase: "fixture passphrase", previous: nil, sync: true))
+        try BackupFolder.write(snapshot, root: disk.folder) { }
+        let opened = try BackupFolder.open(snapshot.name, root: disk.folder, passphrase: "fixture passphrase")
+        let review = try studio.reviewRestore(opened, destination: nil)
+        XCTAssertEqual(review.conflictingThreads, 1)
+        XCTAssertEqual(try disk.read(), original)
+        XCTAssertThrowsError(try studio.restoreCopies(review, active: { false }))
+        XCTAssertEqual(try disk.read(), original)
+        try studio.restoreCopies(review, active: { true })
+        XCTAssertEqual(try disk.read().threads.map(\.title), ["Local", "Other device"])
+        XCTAssertThrowsError(try studio.restoreCopies(review, active: { true }))
+    }
+
     func testProtectedScopeRoundTripAsCopies() throws {
         let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         defer { try? FileManager.default.removeItem(at: disk.folder) }

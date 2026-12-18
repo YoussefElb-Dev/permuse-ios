@@ -68,6 +68,9 @@ struct TemporaryRoom: View {
                     DraftPhotoStrip(photos: $studio.draftPhotos)
                 }
                 ChatPhotoImportButtons(inline: true)
+                if UserDefaults.standard.bool(forKey: "privacy.shield") {
+                    NavigationLink("Privacy Shield") { OutgoingReview() }
+                }
                 HStack(alignment: .bottom, spacing: 8) {
                     TextField("Temporary message…", text: $studio.draft, axis: .vertical)
                         .focusedValue(\.permuseSendMessage, studio.canSend ? { studio.send() } : nil)

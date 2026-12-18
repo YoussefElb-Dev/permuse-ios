@@ -41,7 +41,7 @@ enum DriveAccess {
         let checked=dest.standardizedFileURL.resolvingSymlinksInPath()
         guard checked.path==base.path || checked.path.hasPrefix(base.path.hasSuffix("/") ? base.path : base.path+"/") else {throw LocalFailure("This file is outside the connected folder.")};return checked
     }
-    private static func coordinated<T>(_ url:URL,_ work:(URL)throws->T)throws->T {
+    static func coordinated<T>(_ url:URL,_ work:(URL)throws->T)throws->T {
         var err:NSError?, result:Result<T,Error>?
         NSFileCoordinator().coordinate(readingItemAt:url,options:.withoutChanges,error:&err){resolved in result=Result{try work(resolved)}}
         if let result {return try result.get()};if let err {throw err};throw LocalFailure("The file provider could not open this item.")

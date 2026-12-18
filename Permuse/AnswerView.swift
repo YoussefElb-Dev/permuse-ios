@@ -5,13 +5,15 @@ struct AnswerView: View {
     let text: String
     var entry: Entry?
     var readingSize: ChatReadingSize = .standard
+    let style: ReadingStyle
     @EnvironmentObject private var studio: Studio
     @State private var opened: Citation?
 
-    init(text: String, entry: Entry? = nil, readingSize: ChatReadingSize = .standard) {
+    init(text: String, entry: Entry? = nil, readingSize: ChatReadingSize = .standard, style: ReadingStyle = ReadingStyle()) {
         self.text = text
         self.entry = entry
         self.readingSize = readingSize
+        self.style = style
     }
 
     private struct Citation: Identifiable {
@@ -36,8 +38,8 @@ struct AnswerView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            AnswerContent(text: text, entryID: entry?.id, readingSize: readingSize) { code in
+        VStack(alignment: .leading, spacing: style.blockSpacing) {
+            AnswerContent(text: text, entryID: entry?.id, readingSize: readingSize, style: style) { code in
                 if let entry { studio.bookmark(entry, text: code) }
             }.equatable()
             let hits = citations
@@ -64,12 +66,14 @@ struct AnswerView: View {
 }
 
 /// Keep finalized Markdown out of updates to the draft or a different, still-streaming answer.
-private struct AnswerContent: View, Equatable {
+struct AnswerContent: View, Equatable {
     let text: String
     let entryID: UUID?
     let readingSize: ChatReadingSize
+    let style: ReadingStyle
+    var imageMode = false
     let bookmark: (String) -> Void
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.text == rhs.text && lhs.entryID == rhs.entryID && lhs.readingSize == rhs.readingSize }
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.text == rhs.text && lhs.entryID == rhs.entryID && lhs.readingSize == rhs.readingSize && lhs.style == rhs.style && lhs.imageMode == rhs.imageMode }
 
     private enum Block {
         case prose(String), heading(String, Int), code(String, String)
@@ -115,16 +119,26 @@ private struct AnswerContent: View, Equatable {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: style.blockSpacing) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .prose(let paragraph):
-                    Text(inline(paragraph)).font(readingSize.bodyFont).lineSpacing(readingSize.lineSpacing).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    Text(inline(paragraph)).font(readingSize.bodyFont).fontDesign(style.fontDesign).lineSpacing(style.lineSpacing(readingSize)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 case .heading(let title, let level):
                     Text(inline(title)).font(.system(level < 3 ? .title3 : .headline, design: .serif, weight: .semibold))
                         .textSelection(.enabled).accessibilityAddTraits(.isHeader).fixedSize(horizontal: false, vertical: true)
                 case .code(let language, let code):
-                    AnswerCode(language: language, code: code, canBookmark: entryID != nil, bookmark: { bookmark(code) })
+                    if imageMode {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if !language.isEmpty { Text(verbatim: language).font(.caption.bold()).foregroundStyle(Ink.accent) }
+                            Text(verbatim: code).font(.system(.callout, design: .monospaced))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Ink.raised, in: RoundedRectangle(cornerRadius: 12))
+                    } else {
+                        AnswerCode(language: language, code: code, canBookmark: entryID != nil, bookmark: { bookmark(code) })
+                    }
                 }
             }
         }
@@ -137,13 +151,19 @@ private struct AnswerCode: View {
     let canBookmark: Bool
     let bookmark: () -> Void
     @Environment(\.dynamicTypeSize) private var type
+    @State private var collapsed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 8))
             layout {
-                Text(verbatim: language.isEmpty ? "Code" : language).font(.footnote.weight(.semibold)).foregroundStyle(Ink.muted)
-                    .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                Button { collapsed.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: collapsed ? "chevron.right" : "chevron.down")
+                        Text(verbatim: language.isEmpty ? "Code" : language).lineLimit(2)
+                    }.font(.footnote.weight(.semibold)).foregroundStyle(Ink.muted)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }.accessibilityLabel(collapsed ? "Expand code" : "Collapse code").accessibilityValue(language)
                 HStack(spacing: 4) {
                     if canBookmark {
                         Button(action: bookmark) { Image(systemName: "bookmark").frame(minWidth: 44, minHeight: 44) }
@@ -152,11 +172,13 @@ private struct AnswerCode: View {
                     CopyControl(text: code, label: "Copy code")
                 }
             }.padding(.horizontal, 12).padding(.top, type.isAccessibilitySize ? 8 : 0)
-            Divider()
-            ScrollView(.horizontal) {
-                Text(verbatim: code).font(.system(.callout, design: .monospaced)).lineSpacing(3)
-                    .fixedSize(horizontal: true, vertical: false).textSelection(.enabled).padding(12)
-            }.scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            if !collapsed {
+                Divider()
+                ScrollView(.horizontal) {
+                    Text(verbatim: code).font(.system(.callout, design: .monospaced)).lineSpacing(3)
+                        .fixedSize(horizontal: true, vertical: false).textSelection(.enabled).padding(12)
+                }.scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            }
         }.panel(Ink.surface, radius: 12)
     }
 }

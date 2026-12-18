@@ -14,3 +14,4 @@ Permuse/Info.plist
 __pycache__/
 
 ShareExtension/Info.plist
+WidgetExtension/Info.plist

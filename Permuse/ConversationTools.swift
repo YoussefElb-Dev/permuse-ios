@@ -45,6 +45,15 @@ struct ConversationTools: View {
     var body: some View {
         NavigationStack { List {
             DeviceToolLinks(close: { dismiss() })
+            Section("Workspace tools") {
+                NavigationLink("Reading options") { ReadingOptions() }
+                NavigationLink { MediaLab() } label: { Label("Media lab", systemImage: "photo.stack") }.accessibilityIdentifier("media-lab")
+                if !studio.ephemeral { NavigationLink("Documents & knowledge") { DocumentLab() } }
+            }
+            Section("Send controls") {
+                NavigationLink("Privacy Shield & limits") { OutgoingReview() }
+                if !studio.ephemeral { NavigationLink("Outbox") { OutboxView(close: { dismiss() }) } }
+            }
             Section("Reading") {
                 Picker("Chat reading size", selection: $readingSizeRaw) {
                     ForEach(ChatReadingSize.allCases) { size in Text(size.title).tag(size.rawValue) }

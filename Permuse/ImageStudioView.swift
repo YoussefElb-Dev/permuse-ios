@@ -27,7 +27,17 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
     @State private var prompt = ""
     @State private var aspect: ImageStudioAspect = .automatic
     @State private var quality: ImageStudioQuality = .automatic
+    @State private var showingTree = false
+    @State private var variationID: UUID?
     @State private var editing = false
+
+    private var parentID: UUID? {
+        if editing {
+            if case .gallery(let id)? = source { return id }
+            return nil
+        }
+        return variationID
+    }
     @State private var source: ImageStudioInput?
     @State private var editPNG: Data?
     @State private var editPreview: CGImage?
@@ -81,8 +91,13 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
         }
         .task { if provider == nil { providerID = "" }; await session.reload(gallery) }
         .task(id: source) { await prepareSource() }
-        .onChange(of: editing) { _, on in if !on { choose(nil) } }
+        .onChange(of: editing) { _, on in if !on { choose(nil) } else { variationID = nil } }
+        .onChange(of: session.items.map(\.id)) { _, ids in
+            if let variationID, !ids.contains(variationID) { self.variationID = nil }
+            if case .gallery(let id)? = source, !ids.contains(id) { choose(nil) }
+        }
         .onChange(of: studio.library.providers.map(\.id)) { _, _ in if provider == nil { providerID = ""; session.cancel() } }
+        .liveStatus(.image, active: session.busy, in: studio)
         .onDisappear { session.suspend() }
     }
 
@@ -106,6 +121,15 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
     private var composer: some View {
         VStack(alignment: .leading, spacing: 14) {
             if editing { editInput }
+            else if let variationID, let parent = session.items.first(where: { $0.id == variationID }) {
+                HStack {
+                    ImageStudioPicture(item: parent, gallery: gallery, thumbnail: true, crops: true)
+                        .frame(width: 48, height: 48).clipped()
+                    Text("Variation · prompt and settings only").font(.caption)
+                    Spacer()
+                    Button("Unlink") { self.variationID = nil }.disabled(session.busy)
+                }
+            }
 
             TextField(editing ? "Describe what to change…" : "Describe the image you want…", text: $prompt, axis: .vertical)
                 .font(.body)
@@ -222,7 +246,7 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
                 Button {
                     guard let provider, valid else { return }
                     focused = nil
-                    session.start(studio: studio, providerID: provider.id, recipe: recipe, editPNG: editing ? editPNG : nil, gallery: gallery)
+                    session.start(studio: studio, providerID: provider.id, recipe: recipe, editPNG: editing ? editPNG : nil, gallery: gallery, parentID: parentID)
                 } label: {
                     ImageStudioActionFace(title: editing ? "Edit image" : "Generate image", symbol: editing ? "photo" : "sparkles", primary: true)
                 }
@@ -267,12 +291,11 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
             }
 
             if !session.items.isEmpty {
-                let columns = type >= .xxxLarge
-                    ? [GridItem(.flexible())]
-                    : [GridItem(.adaptive(minimum: 155), spacing: 12)]
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-                    ForEach(session.items) { item in galleryCard(item) }
-                }
+                Picker("Gallery layout", selection: $showingTree) {
+                    Text("Grid").tag(false)
+                    Text("Version tree").tag(true)
+                }.pickerStyle(.segmented)
+                if showingTree { versionTree } else { galleryGrid }
             } else if session.ready {
                 HStack(spacing: 12) {
                     Image(systemName: "photo.on.rectangle")
@@ -291,6 +314,37 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
                 ImageStudioMessage(symbol: "lock", text: "Gallery unavailable.")
             } else {
                 HStack(spacing: 8) { ImageStudioWorkingMark(); Text("Loading gallery…").font(.subheadline).foregroundStyle(Ink.muted) }
+            }
+        }
+    }
+
+    private var galleryGrid: some View {
+        let columns = type >= .xxxLarge
+            ? [GridItem(.flexible())]
+            : [GridItem(.adaptive(minimum: 155), spacing: 12)]
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+            ForEach(session.items) { item in galleryCard(item) }
+        }
+    }
+
+    private var versionTree: some View {
+        LazyVStack(alignment: .leading, spacing: 10) {
+            ForEach(ImageStudioTree.rows(session.items)) { row in
+                Button { selectedPrint = row.item } label: {
+                    HStack(spacing: 10) {
+                        if row.depth > 0 {
+                            Image(systemName: "arrow.turn.down.right").foregroundStyle(Ink.accent)
+                        }
+                        ImageStudioPicture(item: row.item, gallery: gallery, thumbnail: true, crops: true)
+                            .frame(width: 60, height: 60).clipShape(RoundedRectangle(cornerRadius: 10))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(row.path) · \(row.item.actionName)").font(.caption.weight(.semibold))
+                                .foregroundStyle(Ink.accent).lineLimit(1).truncationMode(.middle)
+                            Text(verbatim: row.item.recipe.prompt).font(.subheadline).lineLimit(2)
+                        }
+                        Spacer(minLength: 0)
+                    }.padding(8).background(Ink.raised, in: RoundedRectangle(cornerRadius: 12))
+                }.buttonStyle(Press()).padding(.leading, CGFloat(min(5, row.depth)) * 12)
             }
         }
     }
@@ -383,6 +437,7 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
     private func reuse(_ item: ImageStudioItem, forEdit: Bool) {
         providerID = studio.provider(item.providerID) == nil ? "" : item.providerID.uuidString
         model = item.recipe.model; aspect = item.recipe.aspect; quality = item.recipe.quality
+        variationID = forEdit ? nil : item.id
         prompt = forEdit ? "" : item.recipe.prompt; editing = forEdit; choose(forEdit ? .gallery(item.id) : nil)
         returnToPrompt = true
     }
@@ -492,11 +547,11 @@ private struct ImageStudioPicture: View {
             VStack(alignment: .leading, spacing: 2) {
                 ImageStudioFact(title: "Provider", value: item.providerName)
                 ImageStudioFact(title: "Model", value: item.recipe.model)
-                ImageStudioFact(title: "Action", value: item.wasEdit ? "Edit" : "Generation")
+                ImageStudioFact(title: "Action", value: item.actionName)
                 ImageStudioFact(title: "Aspect", value: item.recipe.aspect.rawValue)
                 ImageStudioFact(title: "Quality", value: item.recipe.quality == .automatic ? "Provider default" : item.recipe.quality.rawValue)
                 Divider().overlay(Ink.line).padding(.vertical, 6)
-                reuseButton("Reuse prompt and settings", "arrow.counterclockwise", edit: false)
+                reuseButton("Variation · reuse prompt and settings", "arrow.counterclockwise", edit: false)
                 reuseButton("Edit this image", "photo", edit: true)
             }.padding(14).panel(Ink.surface, radius: 16)
         }

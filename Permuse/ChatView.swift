@@ -16,9 +16,12 @@ struct ChatView: View {
     @State private var renameThreadID: UUID?
     @State private var renameDraft = ""
     @State private var jumpTo: UUID?
+    @State private var readingSheet: ReadingSheet?
+    @StateObject private var markStore = ReadingMarkStore()
     @State private var routeSheet = false
     @State private var sentReply: UUID?
     @State private var stops = 0
+    @ReadingPreferences private var readingStyle
     @AppStorage("chat.readingSize") private var readingSizeRaw = ChatReadingSize.standard.rawValue
     @AppStorage("chat.longPressAction") private var longPressActionRaw = ChatLongPressAction.menu.rawValue
     @StateObject private var reader = ReplyReader()
@@ -30,7 +33,7 @@ struct ChatView: View {
     private var longPressAction: ChatLongPressAction { ChatLongPressAction(rawValue: longPressActionRaw) ?? .menu }
     private var transcriptVisible: Bool {
         scenePhase == .active && studio.tab == .chat && !drawerObscuresChat && !studio.locked &&
-        !toolsSheet && !temporaryChat && !routeSheet && branching == nil && renameThreadID == nil &&
+        readingSheet == nil && !toolsSheet && !temporaryChat && !routeSheet && branching == nil && renameThreadID == nil &&
         studio.assistantSheet == nil && !studio.showDraftSwitchConfirmation && studio.notice == nil
     }
 
@@ -45,6 +48,7 @@ struct ChatView: View {
             if let thread = studio.thread {
                 conversationBar(thread)
                 ChatTranscript(thread: thread, isVisible: transcriptVisible, searchTarget: $jumpTo, sentReply: sentReply,
+                               readingSheet: $readingSheet, markStore: markStore, style: readingStyle,
                                read: { reader.read($0) }, branch: { branching = $0 }, quote: { entry in
                                    if studio.quote(entry.id, in: thread.id) { composing = true }
                                }, reply: {
@@ -72,7 +76,19 @@ struct ChatView: View {
             if !photoFixtureInstalled { photoFixtureInstalled = true; ChatPhotoUITestFixture.install(in: studio) }
         }
         #endif
-        .accessibilityHidden(toolsSheet || temporaryChat)
+        .accessibilityHidden(toolsSheet || temporaryChat || readingSheet != nil)
+        .sheet(item: $readingSheet) { destination in
+            if let thread = studio.thread, !studio.locked {
+                readingDestination(destination, in: thread)
+                    .environmentObject(studio)
+                    .privacySensitive()
+            }
+        }
+        .onChange(of: readingSheet) { _, sheet in
+            if sheet != nil { composing = false; reader.stop() }
+        }
+        .onChange(of: studio.locked) { _, locked in if locked { readingSheet = nil } }
+        .onChange(of: studio.privacyEpoch) { _, _ in readingSheet = nil }
         .sheet(isPresented: $toolsSheet, onDismiss: {
             if let item = studio.pendingToolFromChat { studio.pendingToolFromChat = nil; studio.showAssistant(item) }
             studio.runDeferredSheetAction()
@@ -91,11 +107,28 @@ struct ChatView: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: sentReply)
         .sensoryFeedback(.selection, trigger: stops)
-        .onChange(of: studio.library.lastThread) { _, _ in reader.stop(); renameThreadID = nil }
+        .onChange(of: studio.library.lastThread) { _, _ in reader.stop(); renameThreadID = nil; readingSheet = nil }
         .onChange(of: studio.assistantSheet) { _, sheet in if sheet == .voice { reader.stop() } }
         .onChange(of: drawerObscuresChat) { _, open in if open { composing = false } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { reader.stop() } }
         .onDisappear { reader.stop() }
+    }
+
+    @ViewBuilder private func readingDestination(_ destination: ReadingSheet, in thread: ChatThread) -> some View {
+        switch destination {
+        case .timeline:
+            ReadingTimeline(thread: thread, milestones: markStore.marks.milestones[thread.id] ?? []) { jumpTo = $0 }
+        case .ratings:
+            ModelRatings(store: markStore)
+        case .image(let id):
+            if let entry = thread.messages.first(where: { $0.id == id && $0.role == .assistant && $0.state != .writing }) {
+                ReadingImagePreview(text: entry.text)
+            }
+        case .aside(let id):
+            if let entry = thread.messages.first(where: { $0.id == id }) {
+                ReadingAside(sourceID: thread.id, text: entry.text)
+            }
+        }
     }
 
     private var header: some View {
@@ -158,6 +191,11 @@ struct ChatView: View {
                     renameDraft = thread.title
                     renameThreadID = thread.id
                 }
+                Button("Conversation timeline", systemImage: "list.number") { readingSheet = .timeline }
+                    .disabled(thread.messages.isEmpty)
+                if !studio.ephemeral {
+                    Button("Model ratings", systemImage: "chart.bar") { readingSheet = .ratings }
+                }
                 Picker("Long-press action", selection: $longPressActionRaw) {
                     ForEach(ChatLongPressAction.allCases) { action in
                         Label(action.title, systemImage: action.symbol).tag(action.rawValue)
@@ -173,7 +211,7 @@ struct ChatView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Conversation options, \(thread.title)")
             .accessibilityValue(status?.title ?? "")
-            .accessibilityHint("Rename the conversation or choose the message long-press action.")
+            .accessibilityHint("Rename, jump through the timeline, review ratings or choose the long-press action.")
             .accessibilityIdentifier("conversation-options")
         }
         .frame(maxWidth: 640, alignment: .leading)
@@ -456,11 +494,20 @@ struct ChatView: View {
     }
 }
 
+private enum ReadingSheet: Hashable, Identifiable {
+    case aside(UUID), image(UUID), timeline, ratings
+    var id: Self { self }
+}
+
 private struct ChatTranscript: View {
     let thread: ChatThread
     let isVisible: Bool
     @Binding var searchTarget: UUID?
     let sentReply: UUID?
+    @Binding var readingSheet: ReadingSheet?
+    @ObservedObject var markStore: ReadingMarkStore
+    let style: ReadingStyle
+    @State private var collapsed = Set<UUID>()
     let read: (Entry) -> Void
     let branch: (Entry) -> Void
     let quote: (Entry) -> Void
@@ -502,6 +549,7 @@ private struct ChatTranscript: View {
                         }
                     }
                 }
+                .background(ReadingBackground(style: style))
                 .coordinateSpace(name: thread.id)
                 .scrollPosition(id: $visibleEntry, anchor: .center)
                 .accessibilityIdentifier("chat-transcript")
@@ -573,7 +621,7 @@ private struct ChatTranscript: View {
 
     private var pages: some View {
         VStack(spacing: 0) {
-            LazyVStack(alignment: .leading, spacing: 24) {
+            LazyVStack(alignment: .leading, spacing: style.messageSpacing) {
                 ForEach(thread.messages) { entry in row(entry).id(entry.id) }
             }.scrollTargetLayout().padding(.horizontal, 20).padding(.vertical, 16).frame(maxWidth: 640, alignment: .leading)
             Color.clear.frame(height: 1).id(Anchor.end).accessibilityHidden(true)
@@ -597,10 +645,26 @@ private struct ChatTranscript: View {
     private func row(_ entry: Entry) -> some View {
         let quickAction: (() -> Void)? = longPressAction.isAvailable(for: entry) ? { perform(longPressAction, on: entry) } : nil
         return VStack(alignment: .leading, spacing: 0) {
-            MessageRow(entry: entry, model: ModelName.display(entry.model ?? thread.route.model), readingSize: environmentReadingSize,
-                       quote: { quote(entry) }).equatable()
-                .accessibilityActions { messageMenu(entry) }
-                .modifier(ChatMessageLongPressModifier(quickAction: quickAction, menuItems: { messageMenu(entry) }))
+            if collapsed.contains(entry.id) {
+                Button {
+                    collapsed.remove(entry.id)
+                } label: {
+                    Label(entry.role == .user ? "You" : ModelName.display(entry.model ?? thread.route.model), systemImage: "chevron.right")
+                        .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                .accessibilityLabel(entry.role == .user ? "Expand message from you" : "Expand message from assistant")
+            } else {
+                MessageRow(entry: entry, model: ModelName.display(entry.model ?? thread.route.model),
+                           readingSize: environmentReadingSize, style: style, quote: { quote(entry) },
+                           askAside: { readingSheet = .aside(entry.id) }, canAsk: studio.routeProvider != nil)
+                    .equatable()
+                    .accessibilityActions { messageMenu(entry) }
+                    .modifier(ChatMessageLongPressModifier(quickAction: quickAction, menuItems: { messageMenu(entry) }))
+                if style.suggestions, entry.role == .assistant, entry.state == .complete,
+                   entry.id == thread.messages.last?.id, studio.routeProvider != nil, !studio.excludedTurnIDs.contains(entry.id) {
+                    ReadingFollowUpChips(entry: entry, threadID: thread.id, focus: reply)
+                }
+            }
             if entry.role == .assistant, entry.state == .failed, entry.id == thread.messages.last?.id,
                thread.messages.dropLast().last?.role == .user, studio.routeProvider != nil, studio.routeModel != nil {
                 Button { retry(entry.id) } label: {
@@ -628,9 +692,26 @@ private struct ChatTranscript: View {
                 Button { perform(action, on: entry) } label: { Label(action.title, systemImage: action.symbol) }
             }
         }
-        if entry.role == .assistant && entry.state != .writing && !entry.text.isEmpty { Button("Read aloud") { read(entry) } }
+        if entry.role == .assistant && entry.state != .writing && !entry.text.isEmpty {
+            Button("Read aloud") { read(entry) }
+            Button("Share reply as image", systemImage: "photo") { readingSheet = .image(entry.id) }
+            Button("Ask Aside", systemImage: "text.magnifyingglass") { readingSheet = .aside(entry.id) }
+                .disabled(studio.routeProvider == nil)
+        }
+        if entry.state != .writing {
+            Button("Collapse message", systemImage: "chevron.up") { collapsed.insert(entry.id) }
+        }
         if entry.role == .user { Button("Edit and resend") { studio.editPrompt(entry) } }
-        Button("Bookmark message") { studio.bookmark(entry, text: entry.text) }
+        if !studio.ephemeral {
+            Button("Bookmark message") { studio.bookmark(entry, text: entry.text) }
+            let marked = markStore.marks.milestones[thread.id]?.contains(entry.id) == true
+            Button(marked ? "Remove milestone" : "Mark milestone", systemImage: marked ? "flag.fill" : "flag") {
+                markStore.update(studio, threadID: thread.id) { $0.toggle(thread: thread.id, entry: entry.id) }
+            }
+            if entry.role == .assistant, entry.state == .complete, !entry.text.isEmpty {
+                ReadingRatingMenu(threadID: thread.id, entryID: entry.id, store: markStore)
+            }
+        }
         Button { branch(entry) } label: { Label("Branch from here", systemImage: "arrow.triangle.branch") }.disabled(entry.state == .writing)
     }
 
@@ -651,6 +732,7 @@ private struct ChatTranscript: View {
         if studio.focusEntry == id { studio.focusEntry = nil }
         if searchTarget == id { searchTarget = nil }
         guard thread.messages.contains(where: { $0.id == id }) else { return false }
+        collapsed.remove(id)
         pauseFollowing(); highlighted = id
         proxy.scrollTo(id, anchor: .center)
         return true
@@ -704,30 +786,55 @@ struct MessageRow: View, Equatable {
     let entry: Entry
     let model: String
     let readingSize: ChatReadingSize
+    let style: ReadingStyle
     let quote: () -> Void
+    let askAside: () -> Void
+    let canAsk: Bool
+    @AppMotion private var motion
     @Environment(\.dynamicTypeSize) private var type
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.entry == rhs.entry && lhs.model == rhs.model && lhs.readingSize == rhs.readingSize }
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.entry == rhs.entry && lhs.model == rhs.model && lhs.readingSize == rhs.readingSize &&
+        lhs.style == rhs.style && lhs.canAsk == rhs.canAsk
+    }
 
     var body: some View {
         if entry.role == .user {
+            let minimal = style.layout == .minimal
             VStack(alignment: .leading, spacing: 6) {
+                if minimal || (style.avatars && style.layout == .bubble) {
+                    HStack {
+                        if style.avatars { Image(systemName: "person.crop.circle").accessibilityHidden(true) }
+                        Text("You")
+                    }.font(.caption.bold()).foregroundStyle(Ink.muted)
+                }
                 if let file = entry.upload { Label(file.name, systemImage: "doc").font(.caption).foregroundStyle(Ink.muted) }
                 if !entry.photoIDs.isEmpty { MessagePhotoStrip(ids: entry.photoIDs) }
-                Text(verbatim: entry.text).font(readingSize.bodyFont).lineSpacing(readingSize.lineSpacing).textSelection(.enabled)
+                plainText
             }
-            .padding(.horizontal, 15).padding(.vertical, 12)
-            .panel(Ink.raised, radius: 19)
-            .padding(.leading, type.isAccessibilitySize ? 0 : 28).frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal, minimal ? 0 : 15).padding(.vertical, minimal ? 0 : style.blockSpacing)
+            .background(minimal ? Color.clear : Ink.raised, in: RoundedRectangle(cornerRadius: 19))
+            .padding(.leading, type.isAccessibilitySize || minimal ? 0 : 28)
+            .frame(maxWidth: .infinity, alignment: minimal ? .leading : .trailing)
         } else {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: style.blockSpacing) {
                 HStack(spacing: 8) {
-                    Seal(size: 20, tint: Ink.accent)
+                    if style.avatars { Seal(size: 20, tint: Ink.accent) }
                     Text(verbatim: model).font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
                 }.accessibilityElement(children: .combine).accessibilityLabel("Assistant, \(model)")
                 if entry.state == .writing {
-                    if entry.text.isEmpty { Waiting() }
-                    else { Text(verbatim: entry.text).font(readingSize.bodyFont).lineSpacing(readingSize.lineSpacing).textSelection(.enabled) }
-                } else if !entry.text.isEmpty { AnswerView(text: entry.text, entry: entry, readingSize: readingSize) }
+                    if entry.text.isEmpty {
+                        if style.streamingEffects && !motion.reduced { Waiting() }
+                        else { Text("Waiting for reply…").font(.subheadline).foregroundStyle(Ink.muted) }
+                    } else {
+                        plainText
+                        if style.streamingEffects && !motion.reduced {
+                            Image(systemName: "ellipsis").symbolEffect(.pulse, options: .repeating)
+                                .foregroundStyle(Ink.accent).accessibilityHidden(true)
+                        }
+                    }
+                } else if !entry.text.isEmpty {
+                    AnswerView(text: entry.text, entry: entry, readingSize: readingSize, style: style)
+                }
                 if let note = entry.note {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Image(systemName: entry.state == .stopped ? "stop.circle" : "exclamationmark.circle").accessibilityHidden(true)
@@ -735,19 +842,34 @@ struct MessageRow: View, Equatable {
                     }.font(.footnote).foregroundStyle(Ink.accent)
                 }
                 if entry.state != .writing { footer }
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(style.layout == .bubble ? 12 : 0)
+            .background(style.layout == .bubble ? Ink.surface : Color.clear, in: RoundedRectangle(cornerRadius: 19))
         }
     }
 
+    private var plainText: some View {
+        Text(verbatim: entry.text).font(readingSize.bodyFont).fontDesign(style.fontDesign)
+            .lineSpacing(style.lineSpacing(readingSize)).textSelection(.enabled)
+    }
+
     private var footer: some View {
-        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 16))
-        return layout {
-            if !entry.text.isEmpty {
-                CopyControl(text: entry.text, label: "Copy reply")
-                Button(action: quote) {
-                    Label("Quote", systemImage: "quote.bubble")
-                        .font(.caption.weight(.medium)).foregroundStyle(Ink.muted).frame(minHeight: 44)
-                }.buttonStyle(Press()).accessibilityLabel("Quote reply")
+        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 10))
+        return VStack(alignment: .leading, spacing: 0) {
+            layout {
+                if !entry.text.isEmpty {
+                    CopyControl(text: entry.text, label: "Copy reply")
+                    Button(action: quote) {
+                        Label("Quote", systemImage: "quote.bubble")
+                            .font(.caption.weight(.medium)).foregroundStyle(Ink.muted).frame(minHeight: 44)
+                    }.buttonStyle(Press()).accessibilityLabel("Quote reply")
+                    if canAsk {
+                        Button(action: askAside) {
+                            Image(systemName: "text.magnifyingglass").frame(minWidth: 44, minHeight: 44)
+                        }.buttonStyle(Press()).accessibilityLabel("Ask Aside").accessibilityIdentifier("ask-aside")
+                    }
+                }
             }
             if let elapsed = entry.elapsed {
                 let duration = String(format: "%.1f s", elapsed)

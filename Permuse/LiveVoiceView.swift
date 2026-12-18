@@ -32,6 +32,7 @@ import UIKit
                 ZStack { Ink.canvas.ignoresSafeArea(); Label("Conversation hidden", systemImage: "lock") }
             }
         }
+        .liveStatus(.voice, active: !session.turns.canStart, in: studio)
         .onAppear { session.appear(in: studio, phase: scenePhase) }
         .onDisappear { session.leave() }
         .onChange(of: scenePhase) { _, phase in session.changeScene(phase) }

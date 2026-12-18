@@ -30,11 +30,12 @@ import SwiftUI
         }
     }
 
-    @discardableResult func start(studio: Studio, providerID: UUID, recipe: ImageStudioRecipe, editPNG: Data?, gallery: ImageStudioGallery) -> Task<Void, Never>? {
+    @discardableResult func start(studio: Studio, providerID: UUID, recipe: ImageStudioRecipe, editPNG: Data?, gallery: ImageStudioGallery, parentID: UUID? = nil) -> Task<Void, Never>? {
         guard ready, !busy, !studio.locked, !studio.ephemeral, let provider = studio.provider(providerID) else { return nil }
         let key: String
         do { try recipe.validate(); key = try studio.vault.get(providerID) }
         catch { report(error is ImageStudioError ? error : ImageStudioError.credentials); return nil }
+        let epoch = studio.privacyEpoch
         let token = UUID(); generation = token; busy = true; error = nil
         status = editPNG == nil ? "Generating image…" : "Editing image…"
         job = Task {
@@ -43,12 +44,12 @@ import SwiftUI
                 try await gallery.checkCapacity()
                 let bytes = try await client.render(base: provider.base, key: key, recipe: recipe, editPNG: editPNG)
                 try Task.checkCancellation()
-                guard generation == token, !studio.locked, studio.provider(providerID)?.base == provider.base else {
+                guard generation == token, !studio.locked, studio.privacyEpoch == epoch, studio.provider(providerID)?.base == provider.base else {
                     throw ImageStudioError.unavailable
                 }
                 status = "Saving to gallery…"
-                let item = try await gallery.save(bytes, recipe: recipe, providerID: providerID, providerName: provider.name, wasEdit: editPNG != nil)
-                guard !Task.isCancelled, generation == token else {
+                let item = try await gallery.save(bytes, recipe: recipe, providerID: providerID, providerName: provider.name, wasEdit: editPNG != nil, parentID: parentID)
+                guard !Task.isCancelled, generation == token, !studio.locked, studio.privacyEpoch == epoch else {
                     // Cancel can win on the UI actor just as the atomic save finishes.
                     try? await gallery.remove(item.id); return
                 }

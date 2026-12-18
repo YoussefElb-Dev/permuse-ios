@@ -59,19 +59,32 @@ struct AssistantExploreView: View {
                         Text("Explore").font(.system(.largeTitle, design: .serif)).foregroundStyle(Ink.paper).accessibilityAddTraits(.isHeader)
                         Text("Pick a tool here, or type its /command in chat.").font(.subheadline).foregroundStyle(Ink.muted)
                     }.padding(.vertical, 4).listRowBackground(Color.clear).listRowSeparator(.hidden)
-                    Section("Create & research") { rows([.canvas, .images, .web, .voice]) }
+                    Section("Create & research") {
+                        localTools
+                        rows([.canvas, .images, .web, .voice])
+                    }
                     Section("Customize") { rows([.skills, .plugins]) }
                     Section("Review") { rows([.preview, .capabilities]) }
                 } else {
                     let matches = AssistantDestination.allCases.filter { ($0.title + " " + $0.detail + " " + $0.command).localizedCaseInsensitiveContains(query) }
-                    if matches.isEmpty {
+                    let showsLocal = "On-device AI offline Apple Intelligence AI Workflows research summarize translate document".localizedCaseInsensitiveContains(query)
+                    if showsLocal { localTools }
+                    if matches.isEmpty && !showsLocal {
                         ContentUnavailableView.search(text: query).listRowBackground(Color.clear)
                         Button("Clear search") { query = "" }
-                    } else { Section("Search results") { rows(matches) } }
+                    } else if !matches.isEmpty { Section("Search results") { rows(matches) } }
                 }
             }.folioForm().navigationTitle("Explore").navigationBarTitleDisplayMode(.inline)
                 .searchable(text:$query,prompt:"Search tools and commands")
         }
+    }
+
+    private var localTools: some View {
+        NavigationLink {
+            LocalIntelligenceView()
+        } label: {
+            AssistantToolEntry(title: "On-device AI & Workflows", detail: "Ask offline or build a workflow, review each step and export.", icon: "cpu")
+        }.accessibilityIdentifier("explore-local-ai")
     }
 
     private func rows(_ items: [AssistantDestination]) -> some View {
@@ -138,7 +151,7 @@ private struct AssistantSendPreview: View {
     @EnvironmentObject private var studio: Studio
     @State private var reviewed: Studio.ReviewedSend?
     @State private var issue: String?
-    @State private var reserve = 1024
+    @AppStorage("chat.replyReserve") private var reserve = 1024
     var body: some View {
         Form {
             Section {
@@ -220,12 +233,18 @@ private struct AssistantSendPreview: View {
         let size = ChatInputSize(instructions: studio.includeInstructions ? instructions : "", history: included,
                                  question: studio.draft.trimmingCharacters(in: .whitespacesAndNewlines))
         let window = studio.routeModel.flatMap { studio.routeProvider?.contextWindow($0) }
-        let estimate = (size.bytes + 3) / 4
+        let plan = ContextPlan(history: included, instructions: studio.includeInstructions ? instructions : "", draft: studio.draft, window: window, reserve: reserve)
+        let estimate = plan.estimated
         let hasMedia = !studio.draftPhotos.isEmpty || studio.uploadDraft != nil || included.contains { !$0.photoIDs.isEmpty || $0.upload != nil }
         return Section {
             LabeledContent("Reported context window", value: window.map { $0.formatted() + " tokens" } ?? "Unknown")
             LabeledContent("Estimated text input", value: "About " + estimate.formatted() + " tokens")
             Stepper("Reply reserve: \(reserve) tokens", value: $reserve, in: 256...8192, step: 256)
+            if let remaining = plan.remaining, let window, window > 0 {
+                ProgressView(value: min(1, Double(estimate + reserve) / Double(window)))
+                LabeledContent("Estimated space left after reserve", value: max(0, remaining).formatted() + " tokens")
+            }
+            if !plan.older.isEmpty { CompressionReview(plan: plan).id(plan.older.map(\.id)) }
             if hasMedia { Text("Photo and file token costs are unknown; total fit cannot be predicted.") }
             if let window, estimate + reserve > window {
                 Label("Estimated text and reply reserve exceed the reported window. Omit earlier messages or shorten your draft.", systemImage: "exclamationmark.triangle")

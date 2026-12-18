@@ -2,6 +2,7 @@ import SwiftUI
 
 @main struct PermuseApp: App {
     @StateObject private var studio: Studio
+    @StateObject private var shortcuts = ShortcutInbox()
     @Environment(\.scenePhase) var phase
     @MainActor init() {
         #if DEBUG
@@ -11,7 +12,12 @@ import SwiftUI
     }
     var body: some Scene {
         WindowGroup {
-            PrivacyGate().environmentObject(studio).preferredColorScheme(.dark).tint(Ink.accent)
+            PrivacyGate().modifier(LiveStatusObserver())
+                .environmentObject(studio).environmentObject(shortcuts)
+                .preferredColorScheme(WorkspaceAppearance.shared.theme.scheme).tint(Ink.accent)
+                .onOpenURL { url in
+                    if let action = WidgetRoute(url: url) { shortcuts.pending = action }
+                }
                 #if DEBUG
                 .modifier(FolioTestTraits())
                 #endif
@@ -32,7 +38,7 @@ struct RootView: View {
         ZStack {
             if studio.recoveryNeeded { recoveryView.transition(motion.screen) }
             else if studio.locked { lockedView.transition(motion.screen) }
-            else { Workspace().transition(motion.screen) }
+            else { Workspace().modifier(BackupAutomationTrigger()).modifier(OutboxObserver()).transition(motion.screen) }
         }
         .animation(studio.locked ? nil : motion.selection, value: studio.locked)
         .sheet(item: $studio.assistantSheet, onDismiss: { studio.assistantInput = nil }) { item in
@@ -90,6 +96,9 @@ private struct NativeSections: UIViewControllerRepresentable {
     @Binding var selection: Studio.Tab
     let content: (Studio.Tab) -> AnyView
     let chatObscured: Bool
+    let tabs: [Studio.Tab]
+    let theme: WorkspaceTheme
+    let accent: Color
     @EnvironmentObject private var studio: Studio
     @Environment(\.layoutDirection) private var direction
     @Environment(\.scenePhase) private var phase
@@ -100,38 +109,49 @@ private struct NativeSections: UIViewControllerRepresentable {
         init(_ parent: NativeSections) { self.parent = parent }
         func tabBarController(_ controller: UITabBarController, didSelect viewController: UIViewController) {
             guard let i = controller.viewControllers?.firstIndex(of: viewController) else { return }
-            parent.selection = Studio.Tab.destinations[i]
+            guard parent.tabs.indices.contains(i) else { return }
+            parent.selection = parent.tabs[i]
         }
     }
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     private func root(_ tab: Studio.Tab) -> AnyView {
         AnyView(content(tab).environment(\.layoutDirection, direction).environment(\.scenePhase, phase)
-            .environment(\.dynamicTypeSize, type).preferredColorScheme(.dark).tint(Ink.accent)
+            .environment(\.dynamicTypeSize, type).preferredColorScheme(theme.scheme).tint(accent)
             .focusedSceneObject(studio))
     }
     func makeUIViewController(context: Context) -> UITabBarController {
         let controller = UITabBarController()
         controller.delegate = context.coordinator
         controller.view.backgroundColor = UIColor(Ink.canvas)
-        controller.tabBar.tintColor = UIColor(Ink.paper)
-        controller.viewControllers = Studio.Tab.destinations.map { tab in
+        controller.tabBar.tintColor = UIColor(accent)
+        installTabs(controller, previous: [])
+        return controller
+    }
+    private func installTabs(_ controller: UITabBarController, previous: [Studio.Tab]) {
+        let existing = Dictionary(uniqueKeysWithValues: zip(previous, controller.viewControllers ?? []))
+        controller.viewControllers = tabs.map { tab -> UIViewController in
+            if let host = existing[tab] { return host }
             let host = UIHostingController(rootView: root(tab))
             host.view.backgroundColor = UIColor(Ink.canvas)
             host.tabBarItem = UITabBarItem(title: tab.title, image: UIImage(systemName: tab.glyph), tag: 0)
             host.tabBarItem.accessibilityIdentifier = "tab-" + tab.title
             return host
         }
-        return controller
     }
     func updateUIViewController(_ controller: UITabBarController, context: Context) {
         let previous = context.coordinator.parent
         context.coordinator.parent = self
-        if let index = Studio.Tab.destinations.firstIndex(of: selection), controller.selectedIndex != index {
+        if previous.tabs != tabs { installTabs(controller, previous: previous.tabs) }
+        controller.view.backgroundColor = UIColor(Ink.canvas)
+        controller.tabBar.tintColor = UIColor(accent)
+        controller.overrideUserInterfaceStyle = theme.scheme == .dark ? .dark : .light
+        if let index = tabs.firstIndex(of: selection), controller.selectedIndex != index {
             controller.selectedIndex = index
         }
-        for (index, tab) in Studio.Tab.destinations.enumerated() {
+        for (index, tab) in tabs.enumerated() {
             guard let host = controller.viewControllers?[index] as? UIHostingController<AnyView> else { continue }
-            if previous.phase != phase || previous.direction != direction || previous.type != type ||
+            host.view.backgroundColor = UIColor(Ink.canvas)
+            if previous.theme != theme || previous.accent != accent || previous.phase != phase || previous.direction != direction || previous.type != type ||
                 (tab == .chat && previous.chatObscured != chatObscured) {
                 host.rootView = root(tab)
             }
@@ -151,6 +171,8 @@ private struct Workspace: View {
     @State private var drawer: DrawerPhase = .closed
     @State private var drawerProgress: CGFloat = 0
     @GestureState private var touching = false
+
+    private var tabs: [Studio.Tab] { WorkspaceAppearance.shared.layout.visible(selecting: studio.tab) }
 
     private var nativeTabBar: Bool {
         if #available(iOS 26, *) { return !type.isAccessibilitySize }
@@ -248,6 +270,7 @@ private struct Workspace: View {
                 .accessibilityHidden(true)
             }
         }
+        .modifier(WorkspaceSurfaces(closeDrawer: { setDrawer(false) }))
         .sensoryFeedback(.selection, trigger: studio.tab)
         .focusedSceneObject(studio)
     }
@@ -304,7 +327,8 @@ private struct Workspace: View {
         if #available(iOS 26, *), nativeTabBar {
             NativeSections(selection: $studio.tab, content: { tab in
                 AnyView(page(for: tab).environmentObject(studio))
-            }, chatObscured: drawer != .closed)
+            }, chatObscured: drawer != .closed, tabs: tabs,
+               theme: WorkspaceAppearance.shared.theme, accent: Ink.accent)
         } else {
             page(for: studio.tab).id(studio.tab).transition(motion.screen)
                 .safeAreaInset(edge: .bottom, spacing: 0) { dock }
@@ -331,7 +355,7 @@ private struct Workspace: View {
         Group {
             if type.isAccessibilitySize {
                 Menu {
-                    ForEach(Studio.Tab.destinations, id: \.self) { tab in
+                    ForEach(tabs, id: \.self) { tab in
                         Button { go(tab) } label: {
                             Label(tab.title, systemImage: tab == studio.tab ? "checkmark" : tab.glyph)
                         }
@@ -351,7 +375,7 @@ private struct Workspace: View {
                 .accessibilityIdentifier("section-switcher")
             } else {
                 HStack(spacing: 2) {
-                    ForEach(Studio.Tab.destinations, id: \.self) { tab in
+                    ForEach(tabs, id: \.self) { tab in
                         destination(tab, tab.title, tab.glyph)
                     }
                 }
@@ -381,10 +405,10 @@ private struct Workspace: View {
             .background {
                 if selected {
                     if motion.reduced {
-                        Capsule().fill(Color.white.opacity(0.14))
+                        Capsule().fill(Ink.paper.opacity(0.14))
                     } else {
                         Capsule()
-                            .fill(Color.white.opacity(0.14))
+                            .fill(Ink.paper.opacity(0.14))
                             .overlay {
                                 Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.7)
                             }

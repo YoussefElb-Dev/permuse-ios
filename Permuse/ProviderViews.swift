@@ -37,6 +37,12 @@ struct ProvidersView: View {
             }
             .folioForm().navigationTitle("Providers").navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink { AppearancePanel() } label: { Label("Appearance", systemImage: "paintpalette") }
+                        .accessibilityIdentifier("open-appearance")
+                }
+            }
+            .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         do { exportDocument = try ProviderExportDocument(providers: studio.library.providers) }
