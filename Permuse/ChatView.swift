@@ -72,6 +72,7 @@ struct ChatView: View {
             if !photoFixtureInstalled { photoFixtureInstalled = true; ChatPhotoUITestFixture.install(in: studio) }
         }
         #endif
+        .accessibilityHidden(toolsSheet || temporaryChat)
         .sheet(isPresented: $toolsSheet, onDismiss: {
             if let item = studio.pendingToolFromChat { studio.pendingToolFromChat = nil; studio.showAssistant(item) }
             studio.runDeferredSheetAction()

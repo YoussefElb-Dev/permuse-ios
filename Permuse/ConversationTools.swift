@@ -104,7 +104,8 @@ struct ConversationTools: View {
                 }
             } }
         }.folioForm().navigationTitle("Chat tools").toolbar { Button("Done") { dismiss() } }
-        }.fullScreenCover(isPresented: $temporary) { TemporaryRoom(studio: studio.temporary()) }
+        }.accessibilityHidden(temporary)
+        .fullScreenCover(isPresented: $temporary) { TemporaryRoom(studio: studio.temporary()) }
         .fileExporter(isPresented:$exporting,document:document,contentType:MarkdownDocument.readableContentTypes[0],defaultFilename:"Permuse conversation.md") { if case .failure(let error) = $0 { failure = error.localizedDescription } }
         .alert("Chat tools",isPresented:Binding(get:{ failure != nil },set:{ if !$0 { failure = nil } })) { Button("OK") {} } message: { Text(failure ?? "") }
     }

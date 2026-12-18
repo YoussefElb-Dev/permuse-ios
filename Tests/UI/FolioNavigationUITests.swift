@@ -24,7 +24,9 @@ final class FolioNavigationUITests: XCTestCase {
         // a second home inset left ~50 pt visible below the pill in the 1.8 recording.
         if #available(iOS 26, *) { XCTAssertLessThanOrEqual(gap, 40) }
         else { XCTAssertLessThanOrEqual(gap, 39) } // home inset + material capsule stroke/padding
-        XCTAssertLessThanOrEqual(tab.frame.height, 50) // Compact native control on iOS 26 and the legacy glass pill elsewhere.
+        // UIKit owns this control on iOS 26: the iPhone 17 reports a 54-point tab.
+        if #available(iOS 26, *) { XCTAssertLessThanOrEqual(tab.frame.height, 54) }
+        else { XCTAssertLessThanOrEqual(tab.frame.height, 50) }
         XCTAssertGreaterThanOrEqual(gap, 0)
         XCTAssertLessThanOrEqual(tools.frame.maxY, tab.frame.minY + 1)
         app.buttons["tab-Library"].tap(); ready(app.staticTexts["Conversations"])
