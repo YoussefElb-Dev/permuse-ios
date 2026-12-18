@@ -123,7 +123,13 @@ struct AnswerContent: View, Equatable {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .prose(let paragraph):
-                    Text(inline(paragraph)).font(readingSize.bodyFont).fontDesign(style.fontDesign).lineSpacing(style.lineSpacing(readingSize)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    let content = inline(paragraph)
+                    Text(content).font(readingSize.bodyFont).fontDesign(style.fontDesign)
+                        .lineSpacing(style.lineSpacing(readingSize)).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(verbatim: String(content.characters)))
+                        .accessibilityAddTraits(.isStaticText)
                 case .heading(let title, let level):
                     Text(inline(title)).font(.system(level < 3 ? .title3 : .headline, design: .serif, weight: .semibold))
                         .textSelection(.enabled).accessibilityAddTraits(.isHeader).fixedSize(horizontal: false, vertical: true)

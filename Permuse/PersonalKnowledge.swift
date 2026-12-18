@@ -30,7 +30,7 @@ enum PersonalKnowledge {
             items.append(Passage(source: "Note · " + note.title, text: note.text))
         }
         for chat in threads where selected.contains(chat.id) {
-            for (index, entry) in chat.messages.enumerated() where entry.role != .system && entry.state != .writing && !entry.text.isEmpty {
+            for (index, entry) in chat.messages.enumerated() where entry.role != .system && entry.state == .complete && !entry.text.isEmpty {
                 items.append(Passage(source: "\(chat.title) · message \(index + 1)", text: entry.text))
             }
         }

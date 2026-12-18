@@ -30,7 +30,7 @@ struct ConversationExport: Sendable {
     init(_ thread: ChatThread) {
         title = thread.title
         messages = thread.messages.compactMap { entry in
-            guard entry.role != .system, entry.state != .writing, !entry.text.isEmpty else { return nil }
+            guard entry.role != .system, entry.state == .complete, !entry.text.isEmpty else { return nil }
             return Message(speaker: entry.role == .user ? "You" : "Assistant", text: entry.text)
         }
     }
