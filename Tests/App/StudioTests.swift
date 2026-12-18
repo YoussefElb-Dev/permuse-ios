@@ -47,6 +47,29 @@ import UserNotifications
         XCTAssertEqual(studio.thread?.messages.first(where: { $0.role == .user && $0.text.isEmpty })?.photoIDs.count, 1)
     }
 
+    func testSlashCommandLeavesAttachedDraftMediaInTheComposer() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var provider = Provider(name: "Fixture", base: "https://fixture.example/v1")
+        provider.useManual("fixture/vision")
+        let disk = ShelfDisk(folder: folder)
+        try disk.save(Library(providers: [provider], chosen: provider.id))
+        let studio = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
+        studio.draft = "/help"
+        studio.draftPhotos = [Data([1, 2, 3])]
+        studio.uploadDraft = UploadContent(name: "notes.txt", mime: "text/plain", data: Data([4, 5]))
+
+        studio.runCommand(.init(destination: .capabilities, input: ""))
+
+        XCTAssertEqual(studio.draft, "")
+        XCTAssertEqual(studio.draftPhotos, [Data([1, 2, 3])])
+        XCTAssertEqual(studio.uploadDraft?.data, Data([4, 5]))
+        XCTAssertEqual(studio.assistantSheet, .capabilities)
+        let saved = try disk.read()
+        XCTAssertEqual(saved.draftPhotos?["new"]?.count, 1)
+        XCTAssertEqual(saved.draftUploads?["new"]?.name, "notes.txt")
+    }
+
     func testFailedLibrarySaveRollsBackPhotoSidecarsAndKeepsDraft() async throws {
         let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         defer { try? FileManager.default.removeItem(at: disk.folder) }
@@ -372,6 +395,11 @@ import UserNotifications
         studio.requestOpen(other.id)
         XCTAssertTrue(studio.showDraftSwitchConfirmation)
         XCTAssertEqual(studio.library.lastThread, current.id)
+        studio.cancelDraftSwitch()
+        XCTAssertFalse(studio.showDraftSwitchConfirmation)
+        XCTAssertEqual(studio.library.lastThread, current.id)
+        XCTAssertEqual(studio.draft, "Unsent work")
+        studio.requestOpen(other.id)
         studio.resolveDraftSwitch(keepDraft: true)
         XCTAssertEqual(studio.library.lastThread, other.id)
         studio.open(current.id)
@@ -393,6 +421,179 @@ import UserNotifications
         reopened.open(first.id)
         XCTAssertEqual(reopened.draftPhotos, [Data([1])])
         XCTAssertEqual(reopened.uploadDraft?.data, Data([2]))
+    }
+
+    func testDiscardingDraftOnSwitchInvokesContinuationOnlyAfterSuccess() throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        let current = ChatThread(route: .init(providerID: UUID(), providerName: "Fixture", model: "chat"))
+        let other = ChatThread(route: current.route)
+        try disk.save(Library(threads: [current, other], lastThread: current.id))
+        let studio = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
+        studio.draft = "Keep me until decision"
+        var didNavigate = false
+
+        studio.requestOpen(other.id) { didNavigate = true }
+        XCTAssertFalse(didNavigate)
+        XCTAssertTrue(studio.showDraftSwitchConfirmation)
+        studio.cancelDraftSwitch()
+        XCTAssertFalse(didNavigate)
+        XCTAssertEqual(studio.library.lastThread, current.id)
+        XCTAssertEqual(studio.draft, "Keep me until decision")
+
+        studio.requestOpen(other.id) { didNavigate = true }
+        studio.resolveDraftSwitch(keepDraft: false)
+        XCTAssertTrue(didNavigate)
+        XCTAssertEqual(studio.library.lastThread, other.id)
+        XCTAssertEqual(studio.draft, "")
+    }
+
+    func testNewChatConfirmationRunsActionOnlyAfterSuccessfulSwitch() throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        let current = ChatThread(route: .init(providerID: UUID(), providerName: "Fixture", model: "chat"))
+        try disk.save(Library(threads: [current], lastThread: current.id))
+        let studio = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
+        studio.draft = "Stay or discard"
+        var actionRan = false
+
+        studio.requestNewChat { actionRan = true }
+        XCTAssertFalse(actionRan)
+        studio.cancelDraftSwitch()
+        XCTAssertFalse(actionRan)
+        XCTAssertEqual(studio.library.lastThread, current.id)
+
+        studio.requestNewChat { actionRan = true }
+        studio.resolveDraftSwitch(keepDraft: true)
+        XCTAssertTrue(actionRan)
+        XCTAssertNil(studio.library.lastThread)
+        XCTAssertEqual(studio.draft, "")
+    }
+
+    func testRetryFailedFileReusesOriginalMetadataAndBytes() async throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        var provider = Provider(name: "Fixture", base: "https://fixture.example/v1")
+        provider.useManual("chat"); provider.fileParts = true
+        let upload = try disk.storeUpload(.init(name: "original.txt", mime: "text/plain", data: Data([2, 4, 6])))
+        let source = Entry(role: .user, text: "Read the original", upload: upload)
+        let failed = Entry(role: .assistant, text: "", state: .failed)
+        let thread = ChatThread(route: .init(providerID: provider.id, providerName: provider.name, model: "chat"), messages: [source, failed])
+        try disk.save(Library(providers: [provider], threads: [thread], lastThread: thread.id))
+        let client = EffortRecorder(), studio = Studio(disk: disk, vault: MemoryVault(), client: client)
+
+        XCTAssertTrue(studio.retry(failed.id))
+        let finished = try await eventually { studio.working == nil }
+        XCTAssertTrue(finished)
+        let requests = await client.requests
+        XCTAssertEqual(requests.count, 1)
+        let retried = try XCTUnwrap(requests.first?.context.last?.file)
+        XCTAssertEqual(retried.name, "original.txt")
+        XCTAssertEqual(retried.mime, "text/plain")
+        XCTAssertEqual(retried.data, Data([2, 4, 6]))
+        XCTAssertEqual(studio.thread?.messages.filter { $0.role == .user }.count, 1)
+    }
+
+    func testDiscardChangesOnlyTheSourceAndKeepsSharedSidecars() throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        let source = ChatThread(sharedText: "source", route: .init(providerID: UUID(), providerName: "Fixture", model: "chat"))
+        let target = ChatThread(route: source.route)
+        let photo = try disk.storeDraftImage(Data([1]))
+        let upload = try disk.storeDraftUpload(.init(name: "note", mime: "text/plain", data: Data([2])))
+        let a = source.id.uuidString, b = target.id.uuidString
+        try disk.save(Library(threads: [source, target], lastThread: source.id,
+                              draftText: [a: "source", b: "target", "new": "unrelated"],
+                              draftPhotos: [a: [photo], b: [photo]], draftUploads: [a: upload, b: upload]))
+        let studio = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
+        var callbacks = 0
+        studio.requestOpen(target.id) {
+            callbacks += 1
+            XCTAssertEqual(studio.draft, "target")
+            XCTAssertNil(studio.library.draftText?[a])
+        }
+        studio.resolveDraftSwitch(keepDraft: false)
+        XCTAssertEqual(callbacks, 1)
+        let saved = try disk.read()
+        XCTAssertNil(saved.draftPhotos?[a]); XCTAssertNil(saved.draftUploads?[a])
+        XCTAssertEqual(saved.draftText?["new"], "unrelated")
+        XCTAssertEqual(saved.draftText?[b], "target")
+        XCTAssertEqual(saved.draftPhotos?[b], [photo]); XCTAssertEqual(saved.draftUploads?[b], upload)
+        XCTAssertEqual(try disk.draftImage(photo), Data([1])); XCTAssertEqual(try disk.draftUpload(upload).data, Data([2]))
+        XCTAssertTrue(studio.open(source.id)); XCTAssertEqual(studio.draft, "")
+    }
+
+    func testRequestNewChatKeepsTypedDraftButOpensBlankWithOccupiedNewSlot() throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        let source = ChatThread(route: .init(providerID: UUID(), providerName: "Fixture", model: "chat"))
+        try disk.save(Library(threads: [source], lastThread: source.id, draftText: ["new": "older draft"]))
+        let studio = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
+        studio.draft = "new edits"
+        studio.requestNewChat()
+        studio.resolveDraftSwitch(keepDraft: true)
+        XCTAssertEqual(studio.draft, ""); XCTAssertTrue(studio.draftPhotos.isEmpty); XCTAssertNil(studio.uploadDraft)
+        let saved = try disk.read()
+        XCTAssertEqual(saved.draftText?[source.id.uuidString], "new edits")
+        XCTAssertTrue(saved.draftText?.values.contains("older draft") == true)
+        XCTAssertTrue(studio.open(source.id)); XCTAssertEqual(studio.draft, "new edits")
+    }
+
+    func testStartingFreshFromNewComposerConfirmsOnceAndKeepsItsAttachments() throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        var provider = Provider(name: "Fixture", base: "https://fixture.example/v1")
+        provider.useManual("chat")
+        try disk.save(Library(providers: [provider], chosen: provider.id))
+        let studio = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
+        studio.draft = "not sent"; studio.draftPhotos = [Data([3])]
+        XCTAssertTrue(studio.newChat()) // Low-level navigation restores the current draft without prompting.
+        XCTAssertEqual(studio.draft, "not sent"); XCTAssertFalse(studio.showDraftSwitchConfirmation)
+        var opened = 0
+        studio.requestNewChat { opened += 1 }
+        XCTAssertEqual(opened, 0); XCTAssertTrue(studio.showDraftSwitchConfirmation)
+        studio.resolveDraftSwitch(keepDraft: true)
+        studio.resolveDraftSwitch(keepDraft: true)
+        XCTAssertEqual(opened, 1); XCTAssertNil(studio.library.lastThread)
+        XCTAssertEqual(studio.draft, ""); XCTAssertTrue(studio.draftPhotos.isEmpty)
+        let reopened = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
+        let saved = try XCTUnwrap(reopened.visibleThreads.first)
+        XCTAssertTrue(reopened.open(saved.id)); XCTAssertEqual(reopened.draft, "not sent")
+        XCTAssertEqual(reopened.draftPhotos, [Data([3])])
+    }
+
+    func testFailedDiscardSwitchAndDeleteLeaveSourceAndSidecarsIntact() throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        let source = ChatThread(route: .init(providerID: UUID(), providerName: "Fixture", model: "chat"))
+        let target = ChatThread(route: source.route)
+        let photo = try disk.storeDraftImage(Data([3]))
+        let upload = try disk.storeDraftUpload(.init(name: "note", mime: "text/plain", data: Data([4])))
+        let a = source.id.uuidString
+        try disk.save(Library(threads: [source, target], lastThread: source.id, draftText: [a: "saved"],
+                              draftPhotos: [a: [photo]], draftUploads: [a: upload]))
+        let studio = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
+        studio.draft = "not saved yet"
+        try FileManager.default.removeItem(at: disk.file)
+        try FileManager.default.createDirectory(at: disk.file, withIntermediateDirectories: true)
+        studio.requestOpen(target.id) { XCTFail("A failed switch must not navigate") }
+        studio.resolveDraftSwitch(keepDraft: false)
+        studio.deleteThread(source.id)
+        XCTAssertEqual(studio.library.lastThread, source.id); XCTAssertEqual(studio.draft, "not saved yet")
+        XCTAssertEqual(studio.draftPhotos, [Data([3])]); XCTAssertEqual(studio.uploadDraft?.data, Data([4]))
+        XCTAssertEqual(try disk.draftImage(photo), Data([3])); XCTAssertEqual(try disk.draftUpload(upload).data, Data([4]))
+    }
+
+    func testDeletingUnrelatedThreadDoesNotReplaceLiveNewChatText() throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        let other = ChatThread(route: .init(providerID: UUID(), providerName: "Fixture", model: "chat"))
+        try disk.save(Library(threads: [other], draftText: ["new": "older text"]))
+        let studio = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
+        studio.draft = "live edit"
+        studio.deleteThread(other.id)
+        XCTAssertEqual(studio.draft, "live edit")
+        XCTAssertEqual(try disk.read().draftText?["new"], "live edit")
     }
 
     func testFailedDraftSaveKeepsPreviouslySavedAttachments() throws {
@@ -476,15 +677,24 @@ import UserNotifications
         let privateThread = ChatThread(project: project, route: route)
         let newPhoto = try disk.storeDraftImage(Data([5]))
         let newUpload = try disk.storeDraftUpload(.init(name: "new.txt", mime: "text/plain", data: Data([6])))
+        let removedKey = publicThread.id.uuidString
+        let removedPhoto = try disk.storeDraftImage(Data([7]))
+        let removedUpload = try disk.storeDraftUpload(.init(name: "removed.txt", mime: "text/plain", data: Data([8])))
         try disk.save(Library(threads: [publicThread, privateThread], lastThread: publicThread.id,
-                              draftText: ["new": "Unsent new draft"],
-                              draftPhotos: ["new": [newPhoto]],
-                              draftUploads: ["new": newUpload]))
+                              draftText: ["new": "Unsent new draft", removedKey: "Delete me"],
+                              draftPhotos: ["new": [newPhoto], removedKey: [removedPhoto]],
+                              draftUploads: ["new": newUpload, removedKey: removedUpload]))
         let studio = Studio(disk: disk, vault: MemoryVault(), client: FixtureService(), privacy: .init(protectedProjects: [project]))
         studio.deleteThread(publicThread.id)
         XCTAssertEqual(studio.draft, "Unsent new draft")
         XCTAssertEqual(studio.draftPhotos, [Data([5])])
         XCTAssertEqual(studio.uploadDraft?.data, Data([6]))
+        let afterDelete = try disk.read()
+        XCTAssertNil(afterDelete.draftText?[removedKey])
+        XCTAssertNil(afterDelete.draftPhotos?[removedKey])
+        XCTAssertNil(afterDelete.draftUploads?[removedKey])
+        XCTAssertFalse(disk.hasDraftImage(removedPhoto))
+        XCTAssertFalse(disk.hasDraftUpload(removedUpload))
 
         let unlocked = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
         unlocked.open(privateThread.id)
@@ -572,7 +782,11 @@ import UserNotifications
         let studio = Studio(disk: disk, vault: MemoryVault(), client: client)
         studio.draft = "Unsent next question"
         studio.draftPhotos = [Data([2])]
+        XCTAssertTrue(studio.persist())
+        let savedPhoto = try XCTUnwrap(disk.read().draftPhotos?[chat.id.uuidString]?.first)
         XCTAssertTrue(studio.retry(failed.id))
+        XCTAssertEqual(try disk.read().draftPhotos?[chat.id.uuidString], [savedPhoto])
+        XCTAssertEqual(try disk.draftImage(savedPhoto), Data([2]))
         XCTAssertEqual(studio.draft, "Unsent next question")
         XCTAssertEqual(studio.draftPhotos, [Data([2])])
         let done = try await eventually { studio.working == nil }

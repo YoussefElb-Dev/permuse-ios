@@ -17,7 +17,10 @@ struct BranchPicker: View {
         NavigationStack { List {
             Section { Text("Copy the conversation through this message. The selected provider receives the copied history, including images, only when you send a new message.").font(.footnote) }
             ForEach(studio.library.providers) { p in Section(p.name) { ForEach(p.models,id:\.self) { model in
-                Button { studio.branch(at:entry.id,to:.init(providerID:p.id,providerName:p.name,model:model)); dismiss() } label: { VStack(alignment:.leading) { Text(ModelName.display(model)); Text(model).font(.caption).foregroundStyle(.secondary) } }
+                Button {
+                    studio.deferUntilSheetDismiss { studio.branch(at: entry.id, to: .init(providerID: p.id, providerName: p.name, model: model)) }
+                    dismiss()
+                } label: { VStack(alignment:.leading) { Text(ModelName.display(model)); Text(model).font(.caption).foregroundStyle(.secondary) } }
             } } }
         }.folioForm().navigationTitle("Branch from here").toolbar { Button("Cancel") { dismiss() } } }
     }
@@ -67,7 +70,10 @@ struct ConversationTools: View {
                 }
             }
             if !studio.sharedDrafts.isEmpty { Section("Shared inbox") { ForEach(Array(studio.sharedDrafts.enumerated()),id:\.element) { index,url in
-                Button("Open shared draft \(index + 1)") { studio.importDraft(url); dismiss() }
+                Button("Open shared draft \(index + 1)") {
+                    studio.deferUntilSheetDismiss { studio.importDraft(url) }
+                    dismiss()
+                }
             } } }
             SharedFileInboxView()
             WorkbenchLinks(close:{ dismiss() })
@@ -78,10 +84,20 @@ struct ConversationTools: View {
                 NavigationLink { presets } label: { Label("Model presets",systemImage:"slider.horizontal.3") }
             }
             if let t = studio.thread { Section("This conversation") {
-                NavigationLink("Compare prompt versions") { RevisionPages(current:t,threads:studio.visibleThreads.filter { $0.project == t.project }) { id in studio.open(id); dismiss() }.navigationTitle("Versions") }
+                NavigationLink("Compare prompt versions") {
+                    RevisionPages(current:t,threads:studio.visibleThreads.filter { $0.project == t.project }) { id in
+                        studio.deferUntilSheetDismiss { studio.requestOpen(id) }
+                        dismiss()
+                    }.navigationTitle("Versions")
+                }
                 NavigationLink { find(t) } label: { Label("Find in chat",systemImage:"magnifyingglass") }
                 Button { document = MarkdownDocument(text:t.markdown); exporting = true } label: { Label("Export Markdown",systemImage:"square.and.arrow.up") }
-                if let parent = t.parent,studio.visibleThreads.contains(where:{$0.id == parent}) { Button { studio.open(parent); dismiss() } label: { Label("Open original chat",systemImage:"arrow.triangle.branch") } }
+                if let parent = t.parent,studio.visibleThreads.contains(where:{$0.id == parent}) {
+                    Button {
+                        studio.deferUntilSheetDismiss { studio.requestOpen(parent) }
+                        dismiss()
+                    } label: { Label("Open original chat",systemImage:"arrow.triangle.branch") }
+                }
             } }
         }.folioForm().navigationTitle("Chat tools").toolbar { Button("Done") { dismiss() } }
         }.fileExporter(isPresented:$exporting,document:document,contentType:MarkdownDocument.readableContentTypes[0],defaultFilename:"Permuse conversation.md") { if case .failure(let error) = $0 { failure = error.localizedDescription } }
@@ -99,7 +115,10 @@ struct ConversationTools: View {
     }
     private func presetRow(_ item: ModelPreset) -> some View {
         let detail = [item.route.providerName,ModelName.display(item.route.model),item.effort?.title ?? "Auto"].joined(separator:" · ")
-        return Button { studio.applyPreset(item); dismiss() } label: { VStack(alignment:.leading) { Text(item.name); Text(detail).font(.caption).foregroundStyle(.secondary) } }
+        return Button {
+            studio.deferUntilSheetDismiss { studio.applyPreset(item) }
+            dismiss()
+        } label: { VStack(alignment:.leading) { Text(item.name); Text(detail).font(.caption).foregroundStyle(.secondary) } }
             .swipeActions { Button("Delete",role:.destructive) { withAnimation(motion.feedback) { studio.removePreset(item.id) } } }
     }
     private var presetEditor: some View {

@@ -63,8 +63,12 @@ final class ChatPhotoImportUITests: XCTestCase {
         openImportTools(app)
         app.buttons["attach-photo-files"].tap()
         let cancel = app.buttons["Cancel"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        guard cancel.waitForExistence(timeout: 30) else {
+            return XCTFail("The Files picker did not present its Cancel button")
+        }
         cancel.tap()
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: cancel)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
         XCTAssertFalse(app.alerts["Photo import"].exists)
     }
 

@@ -4,6 +4,8 @@ import XCTest
 final class AssistantResearchTests: XCTestCase {
     func testOnlyExplicitCommandsOpenToolsAndPromptsPreserveCase() {
         XCTAssertEqual(AssistantCommand.parse(" /IMAGE  A Blue Cat\nby the sea "),.init(destination:.images,input:"A Blue Cat\nby the sea"))
+        XCTAssertNil(AssistantCommand.parse("/help", hasAttachments: true))
+        XCTAssertEqual(AssistantCommand.parse("/help", hasAttachments: false), .init(destination: .capabilities, input: ""))
         XCTAssertNil(AssistantCommand.parse("Discuss /image")); XCTAssertNil(AssistantCommand.parse("/images")); XCTAssertNil(AssistantCommand.parse("/voice ordinary text"))
     }
     func testWebSearchUsesOnlyExplicitInputAndRequestsSources() throws {

@@ -56,4 +56,8 @@ struct AssistantCommand: Equatable {
         guard input.isEmpty || [.images,.web,.canvas].contains(destination) else { return nil }
         return .init(destination:destination,input:input)
     }
+    static func parse(_ draft: String, hasAttachments: Bool) -> Self? {
+        guard !hasAttachments else { return nil }
+        return parse(draft)
+    }
 }

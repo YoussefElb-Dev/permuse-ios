@@ -154,7 +154,7 @@ struct WorkspaceDrawer: View {
 
                 Spacer(minLength: 4)
 
-                Button { studio.requestNewChat(); close() } label: {
+                Button { studio.requestNewChat { close() } } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "plus").font(.body.weight(.semibold))
                         Text("New chat").font(.subheadline.weight(.semibold))
@@ -217,7 +217,7 @@ struct WorkspaceDrawer: View {
     private func conversationRow(_ t: ChatThread) -> some View {
         let active = studio.library.lastThread == t.id
         return HStack(spacing: 0) {
-            Button { guard interactive else { return }; studio.requestOpen(t.id); close() } label: {
+            Button { guard interactive else { return }; studio.requestOpen(t.id) { close() } } label: {
                 HStack(spacing: 11) {
                     Image(systemName: "bubble.left")
                         .font(.subheadline)

@@ -30,13 +30,28 @@ import UserNotifications
     private let preferences: UserDefaults
     private let liveContext: LiveContextProviding
     var pendingToolFromChat: AssistantDestination?
+    private var deferredSheetAction: (() -> Void)?
+    private var pendingShortcutData: Data?
     func showAssistant(_ destination: AssistantDestination) {
         if destination == .images { tab = .images } else { assistantSheet = destination }
     }
     func runCommand(_ command: AssistantCommand) {
         guard !locked, !ephemeral, library.lastThread == thread?.id else {return}
+        guard changeDraft({
+            drafts[draftKey] = nil
+            draft = ""
+            rememberSharedText()
+        }) else { return }
         if command.destination == .images { imagePromptSeed = command.input } else { assistantInput = command.input }
-        draft = ""; showAssistant(command.destination)
+        showAssistant(command.destination)
+    }
+    func deferUntilSheetDismiss(_ action: @escaping () -> Void) {
+        deferredSheetAction = action
+    }
+    func runDeferredSheetAction() {
+        let action = deferredSheetAction
+        deferredSheetAction = nil
+        action?()
     }
     @Published private(set) var working: UUID?
     @Published private(set) var scanning = Set<UUID>()
@@ -122,10 +137,8 @@ import UserNotifications
     private var responseStart = Date()
     @Published private var pendingEffort: ReasoningEffort?
     private var drafts: [String:String] = [:]
-    private enum DraftSwitchDestination { case thread(UUID?), newChat }
-    private var draftSwitchDestination: DraftSwitchDestination?
-    private var hasUnsentDraft: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftPhotos.isEmpty || uploadDraft != nil }
-    private var draftSwitchNeedsDiscard = false
+    private var draftSwitchAction: ((Bool) -> Void)?
+    private var hasUnsentDraft: Bool { !draft.isEmpty || !draftPhotos.isEmpty || uploadDraft != nil || draftAttachmentsUnavailable }
     let disk: ShelfDisk, vault: TokenVault, client: PortalServing
     private var jobs: [UUID:Task<Void,Never>] = [:], generations: [UUID:UUID] = [:], checkedThisSession = Set<UUID>()
     private var response: Task<Void,Never>?, ticket: UUID?, lastWrite = Date.distantPast
@@ -215,16 +228,49 @@ import UserNotifications
         }
     }
     private var canAccessCurrentDraft: Bool { !locked && (library.lastThread == nil || thread != nil) }
+    // Stage metadata only. Sidecars still referenced by the last saved library must survive a failed save.
+    private func clearDraft(for key: String) {
+        photoDraftIDs[key] = nil; uploadDraftRefs[key] = nil
+        drafts[key] = nil; photoDrafts[key] = nil; uploadDrafts[key] = nil
+    }
+
+    private func stageCurrentDraft() throws {
+        guard canAccessCurrentDraft else { return }
+        drafts[draftKey] = draft.isEmpty ? nil : draft
+        if ephemeral {
+            photoDrafts[draftKey] = draftPhotos; uploadDrafts[draftKey] = uploadDraft
+        } else if !draftAttachmentsUnavailable {
+            try persistDraftAttachments(for: draftKey, photos: draftPhotos, upload: uploadDraft)
+        }
+    }
+
+    /// Commit the composer, both draft keys and any thread mutation as one library write.
+    private func changeDraft(_ change: () throws -> Void) -> Bool {
+        let previous = library, text = drafts, photos = photoDrafts, uploads = uploadDrafts
+        let photoIDs = photoDraftIDs, uploadRefs = uploadDraftRefs
+        let composer = (draft, draftPhotos, uploadDraft, draftAttachmentsUnavailable)
+        var failed: Error?
+        do {
+            try change()
+            if persist() { return true }
+        } catch { failed = error }
+        if !ephemeral {
+            removeNewDraftAttachments(previousPhotos: photoIDs, previousUploads: uploadRefs)
+        }
+        library = previous; drafts = text; photoDrafts = photos; uploadDrafts = uploads
+        photoDraftIDs = photoIDs; uploadDraftRefs = uploadRefs
+        (draft, draftPhotos, uploadDraft, draftAttachmentsUnavailable) = composer
+        if let failed { notice = failed.localizedDescription }
+        return false
+    }
     @discardableResult func persist() -> Bool {
         guard !locked else { return false }
         guard !ephemeral else { return true }
+        let previousDrafts = drafts
         let previousPhotoIDs = photoDraftIDs, previousUploadRefs = uploadDraftRefs
         let previousPhotos = photoDrafts, previousUploads = uploadDrafts
         do {
-            if canAccessCurrentDraft {
-                drafts[draftKey] = draft.isEmpty ? nil : draft
-                if !draftAttachmentsUnavailable { try persistDraftAttachments(for: draftKey, photos: draftPhotos, upload: uploadDraft) }
-            }
+            try stageCurrentDraft()
             var candidate = library
             candidate.draftText = drafts.isEmpty ? nil : drafts
             candidate.draftPhotos = photoDraftIDs.isEmpty ? nil : photoDraftIDs
@@ -234,10 +280,8 @@ import UserNotifications
             library = candidate; lastWrite = Date()
             return true
         } catch {
-            let oldPhotos = Set(previousPhotoIDs.values.flatMap { $0 })
-            disk.removeDraftImages(photoDraftIDs.values.flatMap { $0 }.filter { !oldPhotos.contains($0) })
-            let oldUploads = Set(previousUploadRefs.values.map(\.id))
-            for ref in uploadDraftRefs.values where !oldUploads.contains(ref.id) { disk.removeDraftUpload(ref) }
+            removeNewDraftAttachments(previousPhotos: previousPhotoIDs, previousUploads: previousUploadRefs)
+            drafts = previousDrafts
             photoDraftIDs = previousPhotoIDs; uploadDraftRefs = previousUploadRefs
             photoDrafts = previousPhotos; uploadDrafts = previousUploads
             notice = "Could not save the library or draft attachments. Your changes are still in memory. Check device storage and unlock the phone before closing Permuse."
@@ -246,6 +290,7 @@ import UserNotifications
     }
     private func persistDraftAttachments(for key: String, photos: [Data], upload: UploadContent?) throws {
         var createdPhotos: [UUID] = []
+        var createdUpload: StoredUpload?
         do {
             let photosChanged = photoDrafts[key] != photos || photoDraftIDs[key] == nil
             if photosChanged {
@@ -253,11 +298,18 @@ import UserNotifications
             }
             let previous = uploadDrafts[key]
             let uploadChanged = previous?.name != upload?.name || previous?.mime != upload?.mime || previous?.data != upload?.data
-            let nextUpload = uploadChanged ? try upload.map(disk.storeDraftUpload) : uploadDraftRefs[key]
+            let nextUpload: StoredUpload?
+            if uploadChanged, let upload {
+                createdUpload = try disk.storeDraftUpload(upload)
+                nextUpload = createdUpload
+            } else {
+                nextUpload = uploadChanged ? nil : uploadDraftRefs[key]
+            }
             if photosChanged { photoDraftIDs[key] = createdPhotos.isEmpty ? nil : createdPhotos }
             photoDrafts[key] = photos; uploadDrafts[key] = upload; uploadDraftRefs[key] = nextUpload
         } catch {
             disk.removeDraftImages(createdPhotos)
+            disk.removeDraftUpload(createdUpload)
             throw error
         }
     }
@@ -267,10 +319,11 @@ import UserNotifications
         let keepUploads = Set((next.draftUploads ?? [:]).values.map(\.id))
         for ref in (previous.draftUploads ?? [:]).values where !keepUploads.contains(ref.id) { disk.removeDraftUpload(ref) }
     }
-    private func discardDraftAttachments(for key: String) {
-        photoDraftIDs[key] = nil; uploadDraftRefs[key] = nil
-        photoDrafts[key] = nil
-        uploadDrafts[key] = nil
+    private func removeNewDraftAttachments(previousPhotos: [String: [UUID]], previousUploads: [String: StoredUpload]) {
+        let oldPhotos = Set(previousPhotos.values.flatMap { $0 })
+        disk.removeDraftImages(photoDraftIDs.values.flatMap { $0 }.filter { !oldPhotos.contains($0) })
+        let oldUploads = Set(previousUploads.values.map(\.id))
+        for ref in uploadDraftRefs.values where !oldUploads.contains(ref.id) { disk.removeDraftUpload(ref) }
     }
     private func scheduleDraftSave() {
         guard !locked, !ephemeral else { return }
@@ -348,64 +401,121 @@ import UserNotifications
         guard let data = volatileImages[id] else { throw LocalFailure("This temporary photo is unavailable.") }
         return data
     }
-    func open(_ id: UUID?, restoreDraft: Bool = true) {
-        guard !locked else { return }
-        if let id, !visibleThreads.contains(where:{$0.id == id}) {notice="Unlock the project to open this conversation.";return}
-        let oldKey = draftKey
-        rememberSharedText()
-        if ephemeral {
-            drafts[oldKey] = draft; photoDrafts[oldKey] = draftPhotos; uploadDrafts[oldKey] = uploadDraft
-        } else if !persist() { return }
-        var photos: [Data] = [], upload: UploadContent?
-        let nextKey = id?.uuidString ?? "new"
-        if restoreDraft {
-            do {
-                photos = try photoDrafts[nextKey] ?? (photoDraftIDs[nextKey] ?? []).map(disk.draftImage)
-                upload = try uploadDrafts[nextKey] ?? uploadDraftRefs[nextKey].map(disk.draftUpload)
-            } catch { notice = "Could not restore draft attachments. Unlock the device and try again."; return }
-        }
-        if id != library.lastThread { excludedTurnIDs.removeAll(); includeInstructions = true; assistantInput = nil; imagePromptSeed = nil }
-        library.lastThread = id
+    @discardableResult func open(_ id: UUID?, restoreDraft: Bool = true) -> Bool {
+        switchDraft(to: id, restoreDraft: restoreDraft)
+    }
+
+    private func restoreComposer() throws {
+        let key = draftKey
+        do {
+            let photos = try photoDrafts[key] ?? (photoDraftIDs[key] ?? []).map(disk.draftImage)
+            let upload = try uploadDrafts[key] ?? uploadDraftRefs[key].map(disk.draftUpload)
+            photoDrafts[key] = photos; uploadDrafts[key] = upload
+            draftPhotos = photos; uploadDraft = upload
+        } catch { throw LocalFailure("Could not restore draft attachments. Unlock the device and try again.") }
+        draft = drafts[key] ?? thread?.sharedText ?? ""
         draftAttachmentsUnavailable = false
-        if restoreDraft {
-            photoDrafts[nextKey] = photos; uploadDrafts[nextKey] = upload
-            uploadDraft = upload; draftPhotos = photos; draft = drafts[nextKey] ?? thread?.sharedText ?? ""
-        } else {
-            uploadDraft = nil; draftPhotos = []; draft = ""
+    }
+
+    private func switchDraft(to id: UUID?, restoreDraft: Bool = true, keepSource: Bool = true,
+                             fresh: Bool = false, prepare: () throws -> Void = {},
+                             configure: () -> Void = {}) -> Bool {
+        guard !locked else { return false }
+        let oldID = library.lastThread
+        let saved = changeDraft {
+            if canAccessCurrentDraft {
+                if keepSource && (restoreDraft || id != oldID) {
+                    rememberSharedText()
+                    try stageCurrentDraft()
+                } else {
+                    clearDraft(for: draftKey)
+                    if let i = library.threads.firstIndex(where: { $0.id == oldID && $0.sharedText != nil }) {
+                        library.threads[i].sharedText = ""
+                    }
+                }
+            }
+            if fresh { try parkNewDraftIfNeeded() }
+            try prepare()
+            if let id, !visibleThreads.contains(where: { $0.id == id }) {
+                throw LocalFailure("Unlock the project to open this conversation.")
+            }
+            library.lastThread = id
+            if restoreDraft {
+                try restoreComposer()
+            } else {
+                clearDraft(for: draftKey)
+                draftAttachmentsUnavailable = false
+                draft = ""; draftPhotos = []; uploadDraft = nil
+                rememberSharedText()
+            }
+            configure()
         }
-        tab = .chat; persist()
+        guard saved else { return false }
+        if oldID != id { excludedTurnIDs.removeAll(); includeInstructions = true; assistantInput = nil; imagePromptSeed = nil }
+        tab = .chat
+        return true
     }
-    func requestOpen(_ id: UUID?) {
-        guard id != library.lastThread, hasUnsentDraft else { open(id); return }
-        draftSwitchNeedsDiscard = id == library.lastThread
-        draftSwitchDestination = .thread(id)
-        showDraftSwitchConfirmation = true
+
+    // A blank composer and a kept unsent draft cannot both own the singleton "new" key.
+    // Move the older one into history without rewriting its attachments.
+    private func parkNewDraftIfNeeded() throws {
+        guard drafts["new"] != nil || !(photoDraftIDs["new"] ?? []).isEmpty || uploadDraftRefs["new"] != nil
+                || !(photoDrafts["new"] ?? []).isEmpty || uploadDrafts["new"] != nil else { return }
+        let route: ChatRoute
+        if let p = provider(library.chosen), let model = p.selected {
+            route = .init(providerID: p.id, providerName: p.name, model: model)
+        } else if let fallback = thread?.route ?? visibleThreads.first?.route { route = fallback }
+        else { throw LocalFailure("Choose a provider and model to keep the existing draft in history before starting a blank chat.") }
+        let kept = ChatThread(sharedText: drafts["new"] ?? "", route: route, title: "Saved draft")
+        let key = kept.id.uuidString
+        library.threads.insert(kept, at: 0)
+        drafts[key] = drafts.removeValue(forKey: "new")
+        photoDraftIDs[key] = photoDraftIDs.removeValue(forKey: "new")
+        uploadDraftRefs[key] = uploadDraftRefs.removeValue(forKey: "new")
+        photoDrafts[key] = photoDrafts.removeValue(forKey: "new")
+        uploadDrafts[key] = uploadDrafts.removeValue(forKey: "new")
     }
-    func requestNewChat() {
-        guard library.lastThread != nil, hasUnsentDraft else { newChat(); return }
-        draftSwitchNeedsDiscard = false
-        draftSwitchDestination = .newChat
+
+    private func openCreated(_ chat: ChatThread, keepSource: Bool, prepare: () throws -> Void = {},
+                             configure: () -> Void = {}) -> Bool {
+        switchDraft(to: chat.id, keepSource: keepSource, prepare: {
+            try prepare()
+            library.threads.insert(chat, at: 0)
+        }, configure: configure)
+    }
+
+    func requestOpen(_ id: UUID?, afterOpen: @escaping () -> Void = {}) {
+        guard let id else { requestNewChat(afterOpen: afterOpen); return }
+        runAfterDraftResolution(confirm: id != library.lastThread) { [weak self] keep in
+            guard self?.switchDraft(to: id, keepSource: keep) == true else { return false }
+            afterOpen(); return true
+        }
+    }
+    func requestNewChat(afterOpen: @escaping () -> Void = {}) {
+        runAfterDraftResolution { [weak self] keep in
+            guard let self, self.switchDraft(to: nil, keepSource: keep, fresh: true) else { return false }
+            if !self.ephemeral { self.skills.discardDraftSkill() }
+            afterOpen(); return true
+        }
+    }
+    @discardableResult private func runAfterDraftResolution(confirm: Bool = true, _ action: @escaping (Bool) -> Bool) -> Bool {
+        guard confirm, hasUnsentDraft else { return action(true) }
+        let source = library.lastThread, epoch = privacyEpoch
+        draftSwitchAction = { [weak self] keep in
+            guard let self, self.library.lastThread == source, self.privacyEpoch == epoch else { return }
+            _ = action(keep)
+        }
         showDraftSwitchConfirmation = true
+        return true
     }
     func resolveDraftSwitch(keepDraft: Bool) {
-        guard let destination = draftSwitchDestination else { return }
-        draftSwitchDestination = nil
-        showDraftSwitchConfirmation = false
-        if !keepDraft || draftSwitchNeedsDiscard {
-            draftAttachmentsUnavailable = false
-            draft = ""; draftPhotos = []; uploadDraft = nil
-            drafts[draftKey] = nil; photoDrafts[draftKey] = nil; uploadDrafts[draftKey] = nil
-            discardDraftAttachments(for: draftKey)
-        }
-        draftSwitchNeedsDiscard = false
-        switch destination {
-        case .thread(let id): open(id)
-        case .newChat:
-            newChat()
-        }
+        let action = draftSwitchAction
+        cancelDraftSwitch()
+        action?(keepDraft)
     }
     func cancelDraftSwitch() {
-        draftSwitchDestination = nil
+        draftSwitchAction = nil
+        pendingShortcutData = nil
         showDraftSwitchConfirmation = false
     }
     func persistDraft() { persist() }
@@ -443,7 +553,11 @@ import UserNotifications
         library.threads[index].lastReadEntry = last
         persist()
     }
-    func newChat() { if !ephemeral { skills.discardDraftSkill() }; open(nil) }
+    @discardableResult func newChat() -> Bool {
+        guard open(nil) else { return false }
+        if !ephemeral { skills.discardDraftSkill() }
+        return true
+    }
     @discardableResult func prepareContinuation(_ entryID: UUID, in threadID: UUID) -> Bool {
         guard !locked, working == nil, !preparingBrief, let thread, thread.id == threadID,
               routeProvider != nil, let entry = thread.messages.last, entry.id == entryID,
@@ -507,15 +621,17 @@ import UserNotifications
     }
     func deleteThread(_ id: UUID) {
         guard !locked, visibleThreads.contains(where: { $0.id == id }) else { return }
-        if working == id { stop() }; library.workbench?.clips.removeAll { $0.thread == id }; library.threads.removeAll { $0.id == id }; drafts[id.uuidString] = nil
-        discardDraftAttachments(for: id.uuidString)
-        if library.lastThread == id {
-            library.lastThread = nil
-            if ephemeral { draftPhotos = photoDrafts["new"] ?? []; uploadDraft = uploadDrafts["new"] }
-            else { loadDraftAttachments() }
-            draft = drafts["new"] ?? ""
+        if working == id { stop() }
+        let saved = changeDraft {
+            library.workbench?.clips.removeAll { $0.thread == id }
+            library.threads.removeAll { $0.id == id }
+            clearDraft(for: id.uuidString)
+            if library.lastThread == id {
+                library.lastThread = nil
+                try restoreComposer()
+            }
         }
-        persist(); if !ephemeral { disk.pruneImages(for:library) }
+        if saved && !ephemeral { disk.pruneImages(for: library) }
     }
     @discardableResult func retry(_ entryID: UUID) -> Bool {
         guard !locked, !preparingBrief, !draftAttachmentsUnavailable, working == nil, let threadID = thread?.id,
@@ -534,23 +650,22 @@ import UserNotifications
             notice = "Could not restore the original attachments for retry."
             return false
         }
+        // Retry resends a history entry, not the live draft. Commit that draft once and
+        // keep its references in the same library write as the retried message.
+        guard persist() else { return false }
         let savedLibrary = library
         let savedDraft = draft, savedPhotos = draftPhotos, savedUpload = uploadDraft
         library.threads[threadIndex].messages.removeSubrange(userIndex...failedIndex)
         draft = source.text
         draftPhotos = photos
         uploadDraft = file
-        send()
+        send(retrying: source.id)
         guard working == threadID else {
             library = savedLibrary
             draft = savedDraft; draftPhotos = savedPhotos; uploadDraft = savedUpload
             return false
         }
-        if let index = library.threads[threadIndex].messages.lastIndex(where: { $0.role == .user }) {
-            library.threads[threadIndex].messages[index].id = source.id
-        }
         draft = savedDraft; draftPhotos = savedPhotos; uploadDraft = savedUpload
-        persist()
         if !ephemeral { disk.pruneImages(for: library) }
         return true
     }
@@ -559,19 +674,32 @@ import UserNotifications
         updateBench { $0.files.removeAll { $0.id == source.id } }
         if !bench.files.contains(where:{$0.id == source.id}) {try? FileManager.default.removeItem(at:SourceImport.location(source,folder:disk.folder).deletingLastPathComponent())}
     }
-    func beginDesk(_ desk: Desk) {
+    func beginDesk(_ desk: Desk, afterOpen: @escaping () -> Void = {}) {
         guard canAccess(desk.id) else {return}
-        guard let p = routeProvider, let model = routeModel else { notice = "Choose a provider and model first."; return }
-        var t = ChatThread(route:.init(providerID:p.id,providerName:p.name,model:model)); t.project = desk.id; t.instructions = desk.instructions; t.title = desk.name; t.sharedText = ""; library.threads.insert(t,at:0); open(t.id)
+        guard routeProvider != nil, routeModel != nil else { notice = "Choose a provider and model first."; return }
+        runAfterDraftResolution { [weak self] keep in
+            guard let self, self.canAccess(desk.id), let provider = self.routeProvider, let model = self.routeModel else { return false }
+            var t = ChatThread(route:.init(providerID:provider.id,providerName:provider.name,model:model)); t.project = desk.id; t.instructions = desk.instructions; t.title = desk.name; t.sharedText = ""
+            guard self.openCreated(t, keepSource: keep) else { return false }
+            afterOpen()
+            return true
+        }
     }
     func editPrompt(_ entry: Entry) {
         guard let t = thread, let i = t.messages.firstIndex(where:{$0.id == entry.id}), entry.role == .user else { return }
+        let sourceID = t.id
         let photos: [Data], file: UploadContent?
         do { photos = try entry.photoIDs.map(loadPhoto); file = try entry.upload.map(disk.upload) }
         catch { notice = "Could not restore the attachments for this revision."; return }
         var fork = ChatThread(reasoningEffort:t.reasoningEffort,instructions:t.instructions,project:t.project,forkEntry:entry.id,parent:t.id,route:t.route)
-        fork.isRevision = true; fork.sharedText = entry.text; fork.messages = Array(t.messages.prefix(i)); fork.title = "Revision · " + t.title; library.threads.insert(fork,at:0); open(fork.id); draft = entry.text
-        draftPhotos = photos; uploadDraft = file; persist()
+        fork.isRevision = true; fork.sharedText = entry.text; fork.messages = Array(t.messages.prefix(i)); fork.title = "Revision · " + t.title
+        runAfterDraftResolution { [weak self] keep in
+            guard let self, let source = self.visibleThreads.first(where: { $0.id == sourceID }),
+                  source.messages.contains(where: { $0.id == entry.id }), self.canAccess(source.project) else { return false }
+            return self.openCreated(fork, keepSource: keep, configure: {
+                self.draftPhotos = photos; self.uploadDraft = file
+            })
+        }
     }
     func bookmark(_ e: Entry, text: String) {
         guard let t = thread else { return }; updateBench { b in if !b.clips.contains(where:{$0.thread == t.id && $0.entry == e.id && $0.text == text}) { b.clips.append(.init(thread:t.id,entry:e.id,text:text)) } }
@@ -580,6 +708,11 @@ import UserNotifications
         guard !ephemeral, !locked,
               let data = try? Data(contentsOf:ShortcutDraft.url),
               let item = try? JSONDecoder().decode(ShortcutDraft.self,from:data) else { return }
+        if let pendingShortcutData, pendingShortcutData != data {
+            draftSwitchAction = nil
+            pendingShortcutData = nil
+            showDraftSwitchConfirmation = false
+        }
         let name = item.preset?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
         let preset = library.presets?.first { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
         if !name.isEmpty && preset == nil {
@@ -590,20 +723,49 @@ import UserNotifications
             notice = "Choose a provider and model to open your shortcut draft."
             return
         }
-        if let preset { applyPreset(preset) } else { newChat() }
-        guard let p = routeProvider,let model = routeModel else { return }
-        var t = ChatThread(reasoningEffort:pendingEffort,instructions:pendingInstructions,route:.init(providerID:p.id,providerName:p.name,model:model))
-        t.title = "Shortcut draft"
-        t.sharedText = item.text
-        library.threads.insert(t,at:0)
-        open(t.id)
-        do {
-            try disk.save(library)
-            try FileManager.default.removeItem(at:ShortcutDraft.url)
-        } catch { notice = "Could not save your shortcut draft. The pending copy was kept." }
+        pendingShortcutData = data
+        runAfterDraftResolution { [weak self] keep in
+            guard let self, !self.locked, !self.ephemeral else { return false }
+            guard (try? Data(contentsOf: ShortcutDraft.url)) == data else {
+                self.pendingShortcutData = nil
+                self.notice = "A newer shortcut draft is waiting. Review that draft instead."
+                return false
+            }
+            let route: ChatRoute
+            if let preset { route = preset.route }
+            else if let p = self.provider(self.library.chosen), let model = p.selected {
+                route = .init(providerID: p.id, providerName: p.name, model: model)
+            } else { return false }
+            var chat = ChatThread(reasoningEffort: preset == nil ? self.pendingEffort : preset?.effort,
+                                  instructions: preset == nil ? self.pendingInstructions : preset?.instructions, route: route)
+            chat.title = "Shortcut draft"; chat.sharedText = item.text
+            guard self.openCreated(chat, keepSource: keep, prepare: {
+                if let preset { try self.stagePresetRoute(preset) }
+            }) else { return false }
+            self.skills.discardDraftSkill()
+            if let preset { self.pendingEffort = preset.effort; self.pendingInstructions = preset.instructions }
+            guard (try? Data(contentsOf: ShortcutDraft.url)) == data else {
+                self.pendingShortcutData = nil
+                self.notice = "A newer shortcut draft is waiting. The opened draft was preserved."
+                return true
+            }
+            do { try FileManager.default.removeItem(at: ShortcutDraft.url) }
+            catch { self.notice = "Opened the shortcut draft, but could not remove the pending copy." }
+            self.pendingShortcutData = nil
+            return true
+        }
     }
-    func startBrief(_ text: String) {
-        guard let p = routeProvider, let model = routeModel else { return }; var t = ChatThread(route:.init(providerID:p.id,providerName:p.name,model:model)); t.title = "Handoff"; t.sharedText = text; library.threads.insert(t,at:0); open(t.id)
+    func startBrief(_ text: String, afterOpen: @escaping () -> Void = {}) {
+        guard let provider = routeProvider, let model = routeModel else { return }
+        runAfterDraftResolution { [weak self] keep in
+            guard let self, let currentProvider = self.routeProvider, currentProvider.id == provider.id,
+                  self.routeModel == model else { return false }
+            var thread = ChatThread(route:.init(providerID:provider.id,providerName:provider.name,model:model))
+            thread.title = "Handoff"; thread.sharedText = text
+            guard self.openCreated(thread, keepSource: keep) else { return false }
+            afterOpen()
+            return true
+        }
     }
     func handoff() async throws -> String {
         guard !locked,!ephemeral,!preparingBrief,let t = thread,let p = routeProvider,working == nil else {
@@ -632,9 +794,14 @@ import UserNotifications
         }
         return brief
     }
-    func branch(at entry: UUID, to route: ChatRoute) {
-        guard !locked, provider(route.providerID)?.models.contains(route.model) == true, let copy = thread?.branch(through:entry,to:route) else { return }
-        library.threads.insert(copy,at:0); open(copy.id)
+    func branch(at entry: UUID, to route: ChatRoute, afterOpen: @escaping () -> Void = {}) {
+        guard !locked, provider(route.providerID)?.models.contains(route.model) == true, thread?.messages.contains(where: { $0.id == entry }) == true else { return }
+        runAfterDraftResolution { [weak self] keep in
+            guard let self, let copy = self.thread?.branch(through:entry,to:route) else { return false }
+            guard self.openCreated(copy, keepSource: keep) else { return false }
+            afterOpen()
+            return true
+        }
     }
     func savePreset(_ name: String, instructions: String) {
         guard let p = routeProvider, let model = routeModel, !locked else { return }
@@ -642,24 +809,41 @@ import UserNotifications
         var items = library.presets ?? []; items.append(ModelPreset(name:String(title.prefix(80)),route:.init(providerID:p.id,providerName:p.name,model:model),effort:reasoningEffort,instructions:String(instructions.prefix(8000)))); library.presets = items; persist()
     }
     func removePreset(_ id: UUID) { library.presets?.removeAll { $0.id == id }; persist() }
-    func applyPreset(_ preset: ModelPreset) {
-        guard !locked,provider(preset.route.providerID) != nil else { return }
-        newChat()
-        do { try useModel(preset.route.model,provider:preset.route.providerID,manual:true) }
-        catch { notice = error.localizedDescription;return }
-        pendingEffort = preset.effort
-        pendingInstructions = preset.instructions
+    private func stagePresetRoute(_ preset: ModelPreset) throws {
+        guard let i = library.providers.firstIndex(where: { $0.id == preset.route.providerID }) else {
+            throw LocalFailure("Choose an available provider for this preset.")
+        }
+        let model = try validModel(preset.route.model)
+        library.providers[i].useManual(model)
+        library.chosen = preset.route.providerID
+    }
+    func applyPreset(_ preset: ModelPreset, afterOpen: @escaping () -> Void = {}) {
+        guard !locked, provider(preset.route.providerID) != nil else { return }
+        runAfterDraftResolution { [weak self] keep in
+            guard let self, self.switchDraft(to: nil, keepSource: keep, prepare: { try self.stagePresetRoute(preset) }) else { return false }
+            if !self.ephemeral { self.skills.discardDraftSkill() }
+            self.pendingEffort = preset.effort; self.pendingInstructions = preset.instructions
+            afterOpen(); return true
+        }
     }
     func checkInbox() { guard !ephemeral else {return}; sharedDrafts = SharedInbox.pending() }
-    func importDraft(_ url: URL) {
-        guard !ephemeral, !locked, sharedDrafts.contains(url) else { return }
-        do {
-            let shared = try String(contentsOf:url,encoding:.utf8)
-            // An imported draft is its own conversation; never overwrite a typed draft.
-            guard let p = routeProvider, let model = routeModel else { notice = "Choose a provider and model first. Your shared text will stay in the inbox."; return }
-            var t = ChatThread(route:.init(providerID:p.id,providerName:p.name,model:model)); t.title = "Shared draft"; t.sharedText = shared
-            library.threads.insert(t,at:0); open(t.id); draft = shared; try disk.save(library); try FileManager.default.removeItem(at:url); checkInbox()
-        } catch { notice = "Could not import the shared draft." }
+    @discardableResult func importDraft(_ url: URL, afterOpen: @escaping () -> Void = {}) -> Bool {
+        guard !ephemeral, !locked, sharedDrafts.contains(url) else { return false }
+        return runAfterDraftResolution { [weak self] keep in
+            guard let self, self.sharedDrafts.contains(url) else { return false }
+            guard let p = self.routeProvider, let model = self.routeModel else {
+                self.notice = "Choose a provider and model first. Your shared text will stay in the inbox."; return false
+            }
+            do {
+                let shared = try String(contentsOf: url, encoding: .utf8)
+                var chat = ChatThread(sharedText: shared, route: .init(providerID: p.id, providerName: p.name, model: model))
+                chat.title = "Shared draft"
+                guard self.openCreated(chat, keepSource: keep) else { return false }
+                do { try FileManager.default.removeItem(at: url) }
+                catch { self.notice = "Opened the shared draft, but could not remove the inbox copy." }
+                self.checkInbox(); afterOpen(); return true
+            } catch { self.notice = "Could not import the shared draft."; return false }
+        }
     }
     var completeHistory: [Entry] { thread?.messages.filter { $0.state == .complete } ?? [] }
     var includedHistory: [Entry] { completeHistory.filter { !excludedTurnIDs.contains($0.id) } }
@@ -677,7 +861,8 @@ import UserNotifications
         let extra = ephemeral ? "" : skills.turnInstructions(threadID:thread?.id,projectID:thread?.project,isTemporary:false,isLocked:!canAccess(thread?.project))
         return [base ?? "",extra].filter { !$0.isEmpty }.joined(separator:"\n\n")
     }
-    func send() {
+    func send() { send(retrying: nil) }
+    private func send(retrying entryID: UUID?) {
         guard canSend, let p = routeProvider, let model = routeModel else { return }
         let question = draft.trimmingCharacters(in:.whitespacesAndNewlines)
         guard question.utf8.count <= 100_000 else { notice = "Please shorten this message to 100 KB or less."; return }
@@ -723,14 +908,18 @@ import UserNotifications
             if let file = uploadDraft { uploadRef = try disk.storeUpload(file) }
             for photo in draftPhotos { attachIDs.append(ephemeral ? UUID() : try disk.storeImage(photo)) }
             chat.sharedText = nil; chat.updated = Date()
-            chat.messages.append(Entry(role:.user,text:question,photoIDs:attachIDs,upload:uploadRef))
+            var prompt = Entry(role:.user,text:question,photoIDs:attachIDs,upload:uploadRef)
+            if let entryID { prompt.id = entryID }
+            chat.messages.append(prompt)
             chat.messages.append(Entry(role:.assistant,text:"",state:.writing))
             var candidate = library
             if let index = candidate.threads.firstIndex(where: { $0.id == id }) { candidate.threads[index] = chat }
             else { candidate.threads.insert(chat, at: 0) }
             candidate.lastThread = id
             var nextDrafts = drafts, nextPhotos = photoDraftIDs, nextUploads = uploadDraftRefs
-            nextDrafts[oldKey] = nil; nextPhotos[oldKey] = nil; nextUploads[oldKey] = nil
+            if entryID == nil {
+                nextDrafts[oldKey] = nil; nextPhotos[oldKey] = nil; nextUploads[oldKey] = nil
+            }
             candidate.draftText = nextDrafts; candidate.draftPhotos = nextPhotos; candidate.draftUploads = nextUploads
             if ephemeral {
                 for (key, photo) in zip(attachIDs, draftPhotos) { volatileImages[key] = photo }
@@ -757,7 +946,7 @@ import UserNotifications
         }
         excludedTurnIDs.removeAll(); includeInstructions = true
         draft = ""; draftPhotos = []; uploadDraft = nil
-        drafts[oldKey] = nil; photoDrafts[oldKey] = nil; uploadDrafts[oldKey] = nil
+        if entryID == nil { photoDrafts[oldKey] = nil; uploadDrafts[oldKey] = nil }
         responseStart = Date()
         let token = UUID(); ticket = token; working = id
         let wantsLiveLocation = !ephemeral && autoLocationEnabled && LiveLocationIntent.needsLocation(question)

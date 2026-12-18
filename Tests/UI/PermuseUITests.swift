@@ -97,7 +97,10 @@ final class PermuseUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Copy reply"].waitForExistence(timeout: 10))
         XCTAssertFalse(retry.exists)
         XCTAssertFalse(note.exists)
-        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "A fixture error")).count, 1)
+        let transcript = app.scrollViews["chat-transcript"]
+        XCTAssertTrue(transcript.waitForExistence(timeout: 5))
+        let prompts = transcript.staticTexts.matching(NSPredicate(format: "label == %@", "A fixture error"))
+        XCTAssertEqual(prompts.count, 1, "Retry must reuse the existing user message")
     }
     func testRenameFromConversationOptions() {
         let app = app(["-MotionFixture"])

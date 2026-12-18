@@ -16,7 +16,7 @@ There is also an [Android edition](android/README.md). The two apps have differe
 - Streaming OpenAI-compatible `/chat/completions`, cancellation, bounded responses, partial reply recovery, and no automatic retry.
 - Conversation routes pinned to the provider UUID and model selected when the thread begins.
 
-## Changes for 1.9.1 (12)
+## Changes for 2.0.0 (13)
 
 - Unsent text, photos and file drafts restore after relaunch. Switching conversations offers Keep draft, Discard draft and Stay here.
 - Library filters by date, provider, model and conversation labels. Rename from the chat title menu, restore the reading position, see new-message counts and retry failed requests with their original attachments.

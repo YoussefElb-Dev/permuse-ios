@@ -14,6 +14,7 @@ struct WorkbenchLinks: View {
             NavigationLink("Usage and spending") { Spending() }
             NavigationLink("Privacy and shortcuts") { PrivacyControls() }
             Button("Start temporary chat") { temporary = true }
+                .accessibilityIdentifier("tools-temporary-chat")
         }.fullScreenCover(isPresented:$temporary) { TemporaryRoom(studio:studio.temporary()) }
         if let t = studio.thread {
             Section("Continue elsewhere") {
@@ -134,7 +135,9 @@ struct DeskList: View {
 struct ArchiveSearch: View {
     @EnvironmentObject var studio: Studio; var saved = false; let close: () -> Void
     @State private var term = ""; @State private var provider = ""; @State private var recent = false; @State private var filesOnly = false
-    private func go(_ t: UUID,_ e: UUID) { studio.open(t); studio.focusEntry = e; close() }
+    private func go(_ t: UUID,_ e: UUID) {
+        studio.requestOpen(t) { studio.focusEntry = e; close() }
+    }
     var body: some View { List {
         if saved { ForEach(studio.bench.clips.filter {term.isEmpty || $0.text.localizedCaseInsensitiveContains(term)}) { clip in Button { go(clip.thread,clip.entry) } label:{Text(verbatim:clip.text).lineLimit(5)}.swipeActions {Button("Remove",role:.destructive) {studio.updateBench{$0.clips.removeAll{$0.id == clip.id}}}} } }
         else {
@@ -152,7 +155,7 @@ struct ThreadMap: View {
         while let id = root.parent, seen.insert(id).inserted,let parent = all.first(where:{$0.id == id}) {root = parent}; seen.removeAll()
         var out:[(ChatThread,Int)] = []; func visit(_ t:ChatThread,_ depth:Int){guard seen.insert(t.id).inserted else{return};out.append((t,depth));for child in all where child.parent == t.id {visit(child,depth+1)}};visit(root,0);return out
     }
-    var body: some View { List { ForEach(rows,id:\.0.id) { t,depth in Button { studio.open(t.id);close() } label:{ VStack(alignment:.leading){Label(t.title,systemImage:depth == 0 ? "bubble.left" : "arrow.triangle.branch");Text(ModelName.display(t.route.model)).font(.caption);if let parent = t.parent,let fork = t.forkEntry,let e = studio.visibleThreads.first(where:{$0.id == parent})?.messages.first(where:{$0.id == fork}) {Text(verbatim:e.text).font(.caption).lineLimit(1)} }.padding(.leading,CGFloat(min(depth,5)*12)) } } }.folioForm().navigationTitle("Conversation map") }
+    var body: some View { List { ForEach(rows,id:\.0.id) { t,depth in Button { studio.requestOpen(t.id) { close() } } label:{ VStack(alignment:.leading){Label(t.title,systemImage:depth == 0 ? "bubble.left" : "arrow.triangle.branch");Text(ModelName.display(t.route.model)).font(.caption);if let parent = t.parent,let fork = t.forkEntry,let e = studio.visibleThreads.first(where:{$0.id == parent})?.messages.first(where:{$0.id == fork}) {Text(verbatim:e.text).font(.caption).lineLimit(1)} }.padding(.leading,CGFloat(min(depth,5)*12)) } } }.folioForm().navigationTitle("Conversation map") }
 }
 struct Templates: View {
     @EnvironmentObject var studio: Studio; let close: () -> Void
@@ -177,7 +180,7 @@ struct Handoff: View {
                 .disabled(studio.preparingBrief || studio.working != nil)
             if !error.isEmpty { Text(error).font(.footnote) }
             TextEditor(text:$brief).frame(minHeight:180)
-            Button("Start chat with edited brief") { studio.startBrief(brief);close() }
+            Button("Start chat with edited brief") { studio.startBrief(brief) { close() } }
                 .disabled(brief.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || studio.preparingBrief)
         }.folioForm().navigationTitle("Handoff").onDisappear { job?.cancel() }
     }

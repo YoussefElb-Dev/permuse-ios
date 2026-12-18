@@ -1,6 +1,6 @@
 # Permuse release status
 
-1.9.1 (12) includes durable text and attachment drafts, draft-switch confirmation, Library filters and labels, chat rename and reading-position recovery, new-message counts, failed-request retry, clearer reply states, model favorites, key-free settings export, optional private notifications, hardware-keyboard shortcuts, landscape chat and Library, and configurable long-press actions. It also includes the direct Photos/Files picker, guarded library recovery, bounded request preview and editable continuation. Actions runs Core/package checks and the unsigned archive. Simulator validation is available through the optional workflow input. Device notification delivery requires an iPhone check.
+2.0.0 (13) includes durable text and attachment drafts, draft-switch confirmation, Library filters and labels, chat rename and reading-position recovery, new-message counts, failed-request retry, clearer reply states, model favorites, key-free settings export, optional private notifications, hardware-keyboard shortcuts, landscape chat and Library, and configurable long-press actions. It also includes the direct Photos/Files picker, guarded library recovery, bounded request preview and editable continuation. Actions runs Core/package checks and the unsigned archive. Simulator validation is available through the optional workflow input. Device notification delivery requires an iPhone check.
 
 ## Before sharing the candidate
 

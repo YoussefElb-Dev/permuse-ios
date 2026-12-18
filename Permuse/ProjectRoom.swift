@@ -7,9 +7,9 @@ struct ProjectRoom: View {
         List {
             if studio.canAccess(desk.id) {
                 Text(desk.instructions)
-                Button("Start project chat") {studio.beginDesk(desk);close()}
+                Button("Start project chat") {studio.beginDesk(desk) { close() }}
                 NavigationLink("Project files") {SourceShelf(project:desk.id,close:close)}
-                ForEach(studio.visibleThreads.filter{$0.project==desk.id}) { t in Button(t.title){studio.open(t.id);close()} }
+                ForEach(studio.visibleThreads.filter{$0.project==desk.id}) { t in Button(t.title){studio.requestOpen(t.id) { close() }} }
                 Button(studio.projectPrivacy.protectedProjects.contains(desk.id) ? "Remove project lock" : "Protect with Face ID or passcode") {authenticate(protect:!studio.projectPrivacy.protectedProjects.contains(desk.id))}
             } else {Button("Unlock project") {authenticate(protect:nil)}}
             if !message.isEmpty {Text(message).font(.footnote)}

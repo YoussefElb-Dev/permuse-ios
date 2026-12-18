@@ -17,7 +17,6 @@ struct ChatView: View {
     @State private var renameDraft = ""
     @State private var jumpTo: UUID?
     @State private var routeSheet = false
-    @State private var newChatAfterRoute = false
     @State private var sentReply: UUID?
     @State private var stops = 0
     @AppStorage("chat.readingSize") private var readingSizeRaw = ChatReadingSize.standard.rawValue
@@ -75,15 +74,11 @@ struct ChatView: View {
         #endif
         .sheet(isPresented: $toolsSheet, onDismiss: {
             if let item = studio.pendingToolFromChat { studio.pendingToolFromChat = nil; studio.showAssistant(item) }
+            studio.runDeferredSheetAction()
         }) { ConversationTools { jumpTo = $0 }.environmentObject(studio).presentationDragIndicator(.visible) }
         .fullScreenCover(isPresented: $temporaryChat) { TemporaryRoom(studio: studio.temporary()) }
-        .sheet(item: $branching) { BranchPicker(entry: $0).environmentObject(studio).presentationDragIndicator(.visible) }
-        .sheet(isPresented: $routeSheet, onDismiss: {
-            // Present any draft confirmation after the route sheet has dismissed.
-            if newChatAfterRoute { newChatAfterRoute = false; studio.requestNewChat() }
-        }) {
-            RouteSheet(onNewChat: { newChatAfterRoute = true }).environmentObject(studio).presentationDragIndicator(.visible)
-        }
+        .sheet(item: $branching, onDismiss: { studio.runDeferredSheetAction() }) { BranchPicker(entry: $0).environmentObject(studio).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $routeSheet, onDismiss: { studio.runDeferredSheetAction() }) { RouteSheet().environmentObject(studio).presentationDragIndicator(.visible) }
         .alert("Rename conversation", isPresented: Binding(get: { renameThreadID != nil }, set: { if !$0 { renameThreadID = nil } }),
                presenting: renameThreadID) { id in
             TextField("Conversation name", text: $renameDraft)
@@ -415,9 +410,9 @@ struct ChatView: View {
             Button { if studio.busyHere { studio.stop(); stops += 1 } } label: { actionGlyph("stop.fill", enabled: true) }
                 .accessibilityLabel("Stop response")
                 .accessibilityIdentifier("stop")
-        } else if !studio.ephemeral, let command = AssistantCommand.parse(studio.draft) {
+        } else if !studio.ephemeral, let command = AssistantCommand.parse(studio.draft, hasAttachments: !studio.draftPhotos.isEmpty || studio.uploadDraft != nil) {
             Button {
-                guard !studio.busyHere, AssistantCommand.parse(studio.draft) == command else { return }
+                guard !studio.busyHere, AssistantCommand.parse(studio.draft, hasAttachments: !studio.draftPhotos.isEmpty || studio.uploadDraft != nil) == command else { return }
                 composing = false; studio.runCommand(command)
             } label: { actionGlyph(command.destination.icon, enabled: true) }
                 .accessibilityLabel("Open " + command.destination.title)
@@ -442,7 +437,7 @@ struct ChatView: View {
 
     private func send() {
         guard studio.canSend else { return }
-        if !studio.ephemeral, let command = AssistantCommand.parse(studio.draft) {
+        if !studio.ephemeral, let command = AssistantCommand.parse(studio.draft, hasAttachments: !studio.draftPhotos.isEmpty || studio.uploadDraft != nil) {
             composing = false
             studio.runCommand(command)
             return
@@ -506,6 +501,7 @@ private struct ChatTranscript: View {
                 }
                 .coordinateSpace(name: thread.id)
                 .scrollPosition(id: $visibleEntry, anchor: .center)
+                .accessibilityIdentifier("chat-transcript")
                 .scrollDismissesKeyboard(.interactively)
                 .simultaneousGesture(readingGesture)
                 .onPreferenceChange(ChatBottomKey.self) { if let extent = $0 { observe(extent, proxy: proxy) } }
@@ -778,7 +774,7 @@ struct RouteSheet: View {
                             if let p = studio.routeProvider { Text(p.base).font(.system(.footnote, design: .monospaced)).foregroundStyle(Ink.muted) }
                             NoteBox(icon: "pin", text: "Every message in this conversation goes to the same provider and model. Start a new conversation to change them.")
                             Button {
-                                if let onNewChat { onNewChat() } else { studio.requestNewChat() }
+                                studio.deferUntilSheetDismiss { studio.requestNewChat { studio.tab = .chat } }
                                 dismiss()
                             } label: { ActionLabel(title: "Start new conversation", icon: "square.and.pencil", filled: true) }.buttonStyle(Press())
                         }.padding(20)

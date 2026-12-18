@@ -156,6 +156,12 @@ extension ShelfDisk {
     func draftImage(_ id: UUID) throws -> Data { try Data(contentsOf: folder.appendingPathComponent("draft-\(id.uuidString).jpg"), options: .mappedIfSafe) }
     func removeDraftImages(_ ids: [UUID]) { for id in ids { try? FileManager.default.removeItem(at: folder.appendingPathComponent("draft-\(id.uuidString).jpg")) } }
     func hasDraftImage(_ id: UUID) -> Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent("draft-\(id.uuidString).jpg").path) }
+    func removeDraftImageSidecars() {
+        for url in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        where url.lastPathComponent.hasPrefix("draft-") && ["jpg", "upload"].contains(url.pathExtension) {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
     func uploadURL(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString + ".upload") }
     func storeUpload(_ file:UploadContent) throws -> StoredUpload {
         let ref = StoredUpload(id:UUID(),name:file.name,mime:file.mime)
