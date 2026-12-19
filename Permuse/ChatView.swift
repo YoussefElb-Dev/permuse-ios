@@ -9,6 +9,7 @@ struct ChatView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppMotion private var motion
     @FocusState private var composing: Bool
+    @State private var editingDraft = false
     @State private var toolsSheet = false
     @State private var temporaryChat = false
     @State private var branching: Entry?
@@ -88,6 +89,8 @@ struct ChatView: View {
             studio.runDeferredSheetAction()
         }) { ConversationTools { jumpTo = $0 }.environmentObject(studio).presentationDragIndicator(.visible) }
         .fullScreenCover(isPresented: $temporaryChat) { TemporaryRoom(studio: studio.temporary()) }
+        .sheet(item: $studio.offlineRequest) { OfflineResultView(request: $0).environmentObject(studio) }
+        .fullScreenCover(isPresented: $editingDraft) { LongComposer().environmentObject(studio) }
         .sheet(item: $branching, onDismiss: { studio.runDeferredSheetAction() }) { BranchPicker(entry: $0).environmentObject(studio).presentationDragIndicator(.visible) }
         .sheet(isPresented: $routeSheet, onDismiss: { studio.runDeferredSheetAction() }) { RouteSheet().environmentObject(studio).presentationDragIndicator(.visible) }
         .alert("Rename conversation", isPresented: Binding(get: { renameThreadID != nil }, set: { if !$0 { renameThreadID = nil } }),
@@ -281,6 +284,10 @@ struct ChatView: View {
                         .accessibilityAddTraits(.isHeader)
 
                     routeButton(compact: false)
+                    if studio.routeModel == nil {
+                        Button("Offline commands", systemImage: "cpu") { studio.showAssistant(.capabilities) }
+                            .font(.subheadline).foregroundStyle(Ink.muted)
+                    }
                 }
                 .frame(maxWidth: 440)
                 .padding(.horizontal, 28)
@@ -373,7 +380,15 @@ struct ChatView: View {
                     .padding(.horizontal, 8)
             }
 
-            if !studio.draftPhotos.isEmpty { DraftPhotoStrip(photos: $studio.draftPhotos) }
+            if !studio.draftPhotos.isEmpty {
+                if let model = studio.routeModel, let provider = studio.routeProvider, provider.supportsImages(model) != true {
+                    Text(provider.supportsImages(model) == false
+                         ? "\(model) is text-only. Read locally or choose a vision model."
+                         : "\(model) · Vision unconfirmed. Test image input in Providers.")
+                        .font(.caption).foregroundStyle(Ink.muted).lineLimit(2).padding(.horizontal, 8)
+                }
+                DraftPhotoStrip(photos: $studio.draftPhotos)
+            }
             // Keep photo import reachable without first opening Chat tools.
             HStack(alignment: .bottom, spacing: 6) {
                 ChatPhotoImportButtons(inline: true)
@@ -390,8 +405,8 @@ struct ChatView: View {
                 .accessibilityLabel("Chat tools")
                 .accessibilityIdentifier("chat-tools")
 
-                ChatDraftEditor(text: $studio.draft, focused: $composing, placeholder: "Message Permuse…")
-                    .focusedValue(\.permuseSendMessage, studio.canSend ? send : nil)
+                ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: "Message Permuse…")
+                    .focusedValue(\.permuseSendMessage, (studio.canSend || studio.canRunOffline || studio.composerCommand != nil) ? send : nil)
 
                 if !composing && !studio.busyHere && studio.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && studio.draftPhotos.isEmpty && studio.uploadDraft == nil {
                     Button { composing = false; reader.stop(); studio.assistantSheet = .voice } label: {
@@ -405,6 +420,17 @@ struct ChatView: View {
                     }
                     .accessibilityLabel("Voice conversation")
                     .accessibilityIdentifier("open-voice")
+                } else {
+                    // Same slot as voice: the first keystroke must not reflow the editor.
+                    Button { composing = false; editingDraft = true } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(Ink.paper)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .disabled(!studio.pendingPhotoImports.isEmpty)
+                    .accessibilityLabel("Edit draft full screen")
+                    .accessibilityIdentifier("expand-draft")
                 }
 
                 sendControl
@@ -436,11 +462,13 @@ struct ChatView: View {
             Button { if studio.busyHere { studio.stop(); stops += 1 } } label: { actionGlyph("stop.fill", enabled: true) }
                 .accessibilityLabel("Stop response")
                 .accessibilityIdentifier("stop")
-        } else if studio.pendingPhotoImports.isEmpty, !studio.ephemeral, let command = AssistantCommand.parse(studio.draft, hasAttachments: !studio.draftPhotos.isEmpty || studio.uploadDraft != nil) {
-            Button {
-                guard !studio.busyHere, AssistantCommand.parse(studio.draft, hasAttachments: !studio.draftPhotos.isEmpty || studio.uploadDraft != nil) == command else { return }
-                composing = false; studio.runCommand(command)
-            } label: { actionGlyph(command.destination.icon, enabled: true) }
+        } else if studio.offlineCommand != nil {
+            Button(action: send) { actionGlyph("cpu", enabled: studio.canRunOffline) }
+                .disabled(!studio.canRunOffline)
+                .accessibilityLabel("Run on this iPhone")
+                .accessibilityIdentifier("run-offline")
+        } else if let command = studio.composerCommand {
+            Button(action: send) { actionGlyph(command.destination.icon, enabled: true) }
                 .accessibilityLabel("Open " + command.destination.title)
                 .accessibilityIdentifier("run-command")
         } else {
@@ -462,12 +490,13 @@ struct ChatView: View {
     }
 
     private func send() {
-        guard studio.canSend else { return }
-        if !studio.ephemeral, let command = AssistantCommand.parse(studio.draft, hasAttachments: !studio.draftPhotos.isEmpty || studio.uploadDraft != nil) {
+        if studio.canRunOffline { composing = false; studio.send(); return }
+        if let command = studio.composerCommand {
             composing = false
             studio.runCommand(command)
             return
         }
+        guard studio.canSend else { return }
         studio.send()
         replyStarted()
     }

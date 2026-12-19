@@ -37,7 +37,8 @@ enum ImagePrompt {
     private let provider: UUID?
     private let model: String?
     private let tab: Studio.Tab
-    private let draft: String
+    private let owner: ObjectIdentifier
+    private let session: UUID
     private let photos: [Data]
     private let file: UploadContent?
     private let lastEntry: UUID?
@@ -52,7 +53,8 @@ enum ImagePrompt {
         }
         thread = studio.library.lastThread; epoch = studio.privacyEpoch
         provider = studio.routeProvider?.id; model = studio.routeModel; tab = studio.tab
-        draft = studio.draft; photos = studio.draftPhotos; file = studio.uploadDraft
+        owner = ObjectIdentifier(studio); session = studio.draftSession
+        photos = studio.draftPhotos; file = studio.uploadDraft
         lastEntry = studio.thread?.messages.last?.id; working = studio.working; preparing = studio.preparingBrief
     }
 
@@ -276,6 +278,7 @@ struct ChatPhotoImportButtons: View {
         }
         .onChange(of: phase) { _, phase in if phase == .background { invalidate() } }
         .onChange(of: studio.privacyEpoch) { _, _ in invalidate() }
+        .onChange(of: studio.draftSession) { _, _ in invalidate() }
         .onChange(of: studio.library.lastThread) { _, _ in invalidate() }
         .onDisappear { invalidate() }
         .alert("Photo import", isPresented: Binding(get: { importer.failure != nil }, set: { if !$0 { importer.clearFailure() } })) {

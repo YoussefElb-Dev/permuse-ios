@@ -12,6 +12,7 @@ struct DraftPhotoStrip: View {
     @Environment(\.scenePhase) private var phase
     @Binding var photos: [Data]
     @State private var preview: ChatPhotoPreview?
+    @State private var notes: PhotoNotesTarget?
     @State private var editing: Int?
     @State private var showingCaption = false
     @State private var caption = ""
@@ -37,12 +38,25 @@ struct DraftPhotoStrip: View {
                         }
                     }
                 }
+                Button {
+                    do { notes = try PhotoNotesTarget(studio: studio) }
+                    catch { failure = error.localizedDescription }
+                } label: {
+                    VStack(spacing: 6) {
+                        Image(systemName: "text.viewfinder").font(.title2)
+                        Text("Read locally").font(.caption.weight(.medium))
+                    }.frame(minWidth: 84, minHeight: 76).contentShape(Rectangle())
+                }
+                .disabled(!studio.pendingPhotoImports.isEmpty)
+                .accessibilityIdentifier("read-draft-photos")
+                .accessibilityHint("Review text and possible subjects on this iPhone without uploading photos.")
             }.padding(.horizontal, 8)
         }
         .scrollIndicators(.hidden)
         .frame(height: 124)
         .buttonStyle(Press())
         .sheet(item: $preview) { ChatPhotoDetail(data: $0.data) }
+        .sheet(item: $notes) { PhotoNotesReview(target: $0).environmentObject(studio) }
         .alert("Photo caption", isPresented: $showingCaption) {
             TextField("Caption", text: $caption)
             Button("Save") {
@@ -62,6 +76,10 @@ struct DraftPhotoStrip: View {
 
     private func controls(_ index: Int) -> some View {
         Menu {
+            Button("Read photos locally", systemImage: "text.viewfinder") {
+                do { notes = try PhotoNotesTarget(studio: studio) }
+                catch { failure = error.localizedDescription }
+            }.disabled(!studio.pendingPhotoImports.isEmpty)
             Button("Photo caption", systemImage: "text.bubble") {
                 guard photos.indices.contains(index) else { return }
                 caption = DraftPhotoLayout(photos, text: studio.draft).items[index].caption
@@ -76,7 +94,7 @@ struct DraftPhotoStrip: View {
         }.accessibilityLabel("Edit photo \(index + 1)").accessibilityIdentifier("edit-draft-photo-\(index)")
     }
 
-    private func reset() { showingCaption = false; editing = nil; caption = ""; preview = nil }
+    private func reset() { showingCaption = false; editing = nil; caption = ""; preview = nil; notes = nil }
 
     private func update(_ change: (inout DraftPhotoLayout) -> Void) {
         guard !studio.locked, studio.library.lastThread == studio.thread?.id, phase == .active else { return }

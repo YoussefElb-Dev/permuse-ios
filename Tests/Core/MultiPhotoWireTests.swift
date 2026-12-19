@@ -29,6 +29,19 @@ final class MultiPhotoWireTests: XCTestCase {
         XCTAssertEqual(parts[0]["type"] as? String, "image_url")
     }
 
+    func testOriginalImageUploadIsAnImagePartAndOtherFilesRemainFiles() throws {
+        let png = Data([137, 80, 78, 71, 13, 10, 26, 10, 0])
+        let photo = UploadContent(name: "private.png", mime: "image/png", data: png)
+        let request = try Wire.chat(base: Endpoint.base("https://fixture.invalid/v1"), key: "", model: "test",
+                                    messages: [Turn(role: .user, content: "Compare", images: [Data([1])], file: photo)], stream: false)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+        let messages = try XCTUnwrap(body["messages"] as? [[String: Any]])
+        let parts = try XCTUnwrap(messages.last?["content"] as? [[String: Any]])
+        XCTAssertEqual(parts.compactMap { $0["type"] as? String }, ["text", "image_url", "image_url"])
+        XCTAssertEqual((parts.last?["image_url"] as? [String: String])?["url"], "data:image/png;base64," + png.base64EncodedString())
+        XCTAssertNil(parts.last?["file"])
+    }
+
     func testLegacyImageIDMigratesToTheFirstPhotoID() throws {
         let id = UUID()
         let json = """

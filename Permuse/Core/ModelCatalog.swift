@@ -45,7 +45,7 @@ private struct CatalogEntry: Decodable {
     let id: String
     let capabilities: ModelCapabilities
 
-    private enum CodingKeys: String, CodingKey { case id, architecture, context_length }
+    private enum CodingKeys: String, CodingKey { case id, architecture, input_modalities, context_length }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -53,9 +53,13 @@ private struct CatalogEntry: Decodable {
         let architecture = try? values.decode(Architecture.self, forKey: .architecture)
         let context = try? values.decode(Int.self, forKey: .context_length)
         var metadata = ModelCapabilities()
-        if let modalities = architecture?.input_modalities, !modalities.isEmpty,
-           modalities.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+        let direct = try? values.decode([String].self, forKey: .input_modalities)
+        for list in [architecture?.input_modalities, direct] {
+            guard let list, !list.isEmpty else { continue }
+            let modalities = list.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            guard !modalities.contains("") else { continue }
             metadata.supportsImages = modalities.contains("image")
+            break
         }
         if let context, context > 0 { metadata.contextWindow = context }
         capabilities = metadata

@@ -4,6 +4,26 @@ import UserNotifications
 @testable import Permuse
 
 @MainActor final class StudioTests: XCTestCase {
+    func testVisionProbeUsesOneGeneratedPhotoAndNothingFromChat() async throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        var provider = Provider(name: "Fixture", base: "https://fixture.example/v1")
+        provider.useManual("test")
+        try disk.save(Library(providers: [provider], chosen: provider.id))
+        let client = EffortRecorder(), studio = Studio(disk: disk, vault: MemoryVault(), client: client)
+        studio.draft = "PRIVATE"; studio.draftPhotos = [Data([1])]
+        let matched = try await studio.checkVision(provider: provider.id, model: "test")
+        XCTAssertFalse(matched, "The fixture's OK is not evidence of vision.")
+        let requests = await client.requests
+        XCTAssertEqual(requests.count, 1)
+        let turns = try XCTUnwrap(requests.first?.context)
+        XCTAssertEqual(turns.count, 1); XCTAssertEqual(turns.first?.content, VisionProbe.prompt)
+        XCTAssertEqual(turns.first?.images.count, 1)
+        XCTAssertTrue(try XCTUnwrap(turns.first?.images.first).starts(with: [255, 216]))
+        XCTAssertEqual(studio.draftPhotos, [Data([1])]); XCTAssertEqual(studio.draft, "PRIVATE")
+        XCTAssertTrue(studio.library.threads.isEmpty)
+    }
+
     func testPhotoOnlySendAndFollowUpReplayKeepOrderedImages() async throws {
         let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         defer { try? FileManager.default.removeItem(at: disk.folder) }

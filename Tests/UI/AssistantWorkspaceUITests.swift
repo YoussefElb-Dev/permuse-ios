@@ -2,6 +2,17 @@ import XCTest
 
 final class AssistantWorkspaceUITests: XCTestCase {
     private func app() -> XCUIApplication {let a=XCUIApplication();a.launchArguments=["-PermuseUITest"];a.launch();return a}
+    func testOfflineCommandWorksInAnUnconfiguredChat() {
+        let a = app(), field = a.textViews["composer"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap(); field.typeText("/calc 6 * 7"); a.buttons["run-offline"].tap()
+        XCTAssertTrue(a.staticTexts["42"].waitForExistence(timeout: 4))
+        a.buttons["Use result"].tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 4))
+        XCTAssertEqual(field.value as? String, "42")
+        XCTAssertFalse(a.buttons["send"].isEnabled)
+    }
+
     func testImageCommandSeedsPromptWithoutStartingPaidRequest() {
         let a=app(), composer=a.descendants(matching:.any).matching(identifier:"composer").firstMatch
         composer.tap();composer.typeText("/image A blue bicycle");a.buttons["run-command"].tap()

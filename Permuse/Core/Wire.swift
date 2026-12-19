@@ -9,6 +9,15 @@ public enum ReasoningEffort: String, CaseIterable, Codable, Sendable {
 public enum Role: String, Codable, Sendable { case user, assistant, system }
 public struct UploadContent: Codable, Equatable, Sendable {
     public var name: String; public var mime: String; public var data: Data
+
+    // An explicitly attached original still carries its original bytes, not a
+    // transcoded copy. Only use the chat image part for supported media types.
+    static func imageType(_ mime: String) -> String? {
+        switch mime.lowercased() {
+        case "image/jpeg", "image/png", "image/webp", "image/gif": return mime.lowercased()
+        default: return nil
+        }
+    }
 }
 public struct Turn: Codable, Equatable, Sendable {
     public let role: Role
@@ -77,8 +86,17 @@ public enum Wire {
             guard !turn.images.isEmpty || turn.file != nil else { try c.encode(turn.content,forKey:.content); return }
             struct Part: Encodable { let type: String; var text: String?; var image_url: [String:String]?; var file: [String:String]? }
             var parts = turn.content.isEmpty ? [] : [Part(type:"text",text:turn.content)]
-            for image in turn.images { parts.append(Part(type:"image_url",image_url:["url":"data:image/jpeg;base64," + image.base64EncodedString()])) }
-            if let f = turn.file { parts.append(Part(type:"file",file:["filename":f.name,"file_data":"data:" + f.mime + ";base64," + f.data.base64EncodedString()])) }
+            func imagePart(_ data: Data, mime: String) -> Part {
+                Part(type: "image_url", image_url: ["url": "data:" + mime + ";base64," + data.base64EncodedString()])
+            }
+            for image in turn.images { parts.append(imagePart(image, mime: "image/jpeg")) }
+            if let f = turn.file {
+                if let mime = UploadContent.imageType(f.mime) {
+                    parts.append(imagePart(f.data, mime: mime))
+                } else {
+                    parts.append(Part(type: "file", file: ["filename": f.name, "file_data": "data:" + f.mime + ";base64," + f.data.base64EncodedString()]))
+                }
+            }
             try c.encode(parts,forKey:.content)
         }
     }

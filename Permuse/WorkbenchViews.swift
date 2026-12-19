@@ -73,8 +73,8 @@ struct TemporaryRoom: View {
                     NavigationLink("Privacy Shield") { OutgoingReview() }
                 }
                 HStack(alignment: .bottom, spacing: 8) {
-                    ChatDraftEditor(text: $studio.draft, focused: $composing, placeholder: "Temporary message…")
-                        .focusedValue(\.permuseSendMessage, studio.canSend ? { studio.send() } : nil)
+                    ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: "Temporary message…")
+                        .focusedValue(\.permuseSendMessage, (studio.canSend || studio.canRunOffline) ? { studio.send() } : nil)
                         .padding(.leading, 12)
                     if studio.working != nil {
                         Button { studio.stop() } label: {
@@ -86,6 +86,13 @@ struct TemporaryRoom: View {
                         }
                         .accessibilityLabel("Stop response")
                         .accessibilityIdentifier("stop")
+                    } else if studio.offlineCommand != nil {
+                        Button { composing = false; studio.send() } label: {
+                            Image(systemName: "cpu").frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .disabled(!studio.canRunOffline)
+                        .accessibilityLabel("Run on this iPhone")
+                        .accessibilityIdentifier("run-offline")
                     } else {
                         Button { studio.send() } label: {
                             Image(systemName: "arrow.up").font(.subheadline.weight(.semibold))
@@ -115,6 +122,7 @@ struct TemporaryRoom: View {
                 #endif
             }
             .sheet(isPresented: $route) { RouteSheet().environmentObject(studio) }
+            .sheet(item: $studio.offlineRequest) { OfflineResultView(request: $0).environmentObject(studio) }
             .onDisappear { studio.stop() }
             .alert("Temporary chat", isPresented: Binding(get: { studio.notice != nil }, set: { if !$0 { studio.notice = nil } })) { Button("OK") {} } message: { Text(studio.notice ?? "") }
         }

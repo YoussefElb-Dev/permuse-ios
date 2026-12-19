@@ -132,6 +132,13 @@ private struct AssistantCapabilitiesView: View {
                 if let p = studio.routeProvider { LabeledContent("Destination",value:p.host); LabeledContent("Original files",value:p.fileParts == true ? "Enabled for this provider" : "Off") }
                 Text("Photos require a model with vision. A model appearing in the catalog does not guarantee that it supports every action.").font(.footnote)
             }
+            Section {
+                ForEach(OfflineCommand.Tool.allCases, id: \.rawValue) { tool in
+                    Text(verbatim: tool.example).font(.callout.monospaced()).textSelection(.enabled)
+                }
+            } header: { Text("Offline commands") } footer: {
+                Text("Type a command in chat and tap the chip icon. No API key required. /local requires Apple Intelligence on a supported iPhone. Attach a photo and choose Read locally to extract text and possible subjects.")
+            }
             Section("On this iPhone") {
                 Text("Live location and weather can be included automatically when you ask local questions. Manage skills and memory, run the calculator and converters, edit your canvas, or search imported documents without a provider.")
                 NavigationLink("Device permissions") { DeviceAccessView() }

@@ -26,7 +26,7 @@ struct LiveVoiceReceipt: Equatable {
     static func checkReady(_ studio: Studio, for target: LiveVoiceDestination) throws {
         guard LiveVoiceDestination(studio) == target else { throw LocalFailure("The conversation or provider changed. Start again in the chat you want to use.") }
         guard studio.working == nil, !studio.preparingBrief else { throw LocalFailure("Wait for the current request to finish before starting a turn.") }
-        guard studio.draft.isEmpty, studio.imageDraft == nil, studio.uploadDraft == nil else {
+        guard studio.pendingPhotoImports.isEmpty, studio.draft.isEmpty, studio.imageDraft == nil, studio.uploadDraft == nil else {
             throw LocalFailure("Your chat has an unsent draft or attachment. Finish it in chat before using voice conversation.")
         }
     }
@@ -36,6 +36,7 @@ struct LiveVoiceReceipt: Equatable {
         try checkReady(studio, for: target)
         let words = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, words.utf8.count <= 100_000 else { throw LocalFailure("Enter a turn between 1 byte and 100 KB.") }
+        guard OfflineCommand.parse(words) == nil else { throw LocalFailure("Run offline commands in the chat composer.") }
         studio.draft = words
         studio.send()
         guard let thread = studio.thread, studio.working == thread.id,

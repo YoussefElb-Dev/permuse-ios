@@ -259,6 +259,7 @@ private struct ProviderReplyCheck: View {
     let provider: Provider
     let model: String
     @State private var reviewing = false
+    @State private var reviewingVision = false
     @State private var task: Task<Void, Never>?
     @State private var result: String?
 
@@ -273,6 +274,16 @@ private struct ProviderReplyCheck: View {
         } message: {
             Text("Destination: \(provider.base)\nModel: \(model)\n\nPrompt: “\(ProviderSetupDiagnostic.testPrompt)”\n\nYour provider may charge for this request. No chat history, instructions or attachments are included.")
         }
+        Button { reviewingVision = true } label: {
+            Label("Test image input", systemImage: "photo.badge.checkmark")
+        }
+        .disabled(task != nil).accessibilityIdentifier("reviewVisionTest")
+        .alert("Send a generated test image?", isPresented: $reviewingVision) {
+            Button("Cancel", role: .cancel) { }
+            Button("Send image test") { sendConfirmedTest(vision: true) }
+        } message: {
+            Text("Destination: \(provider.base)\nModel: \(model)\n\nPrompt: “\(VisionProbe.prompt)”\n\nOne random number image, no personal photos or chat history. Your provider may charge for this request.")
+        }
         if task != nil {
             ProgressView("Waiting for test reply…")
         }
@@ -281,7 +292,7 @@ private struct ProviderReplyCheck: View {
         }
     }
 
-    private func sendConfirmedTest() {
+    private func sendConfirmedTest(vision: Bool = false) {
         guard task == nil else { return }
         guard let current = studio.provider(provider.id), current.base == provider.base, current.selected == model else {
             result = "The connection changed. Review the destination and model again."
@@ -291,9 +302,19 @@ private struct ProviderReplyCheck: View {
         task = Task { @MainActor in
             defer { task = nil }
             do {
-                try await studio.checkSetupReply(provider: provider.id, model: model)
-                guard !Task.isCancelled else { return }
-                result = "Test reply received. This model answered the test prompt."
+                if vision {
+                    let matched = try await studio.checkVision(provider: provider.id, model: model)
+                    guard !Task.isCancelled else { return }
+                    result = matched ? "The model read the four digits correctly." : "Image input not confirmed. The reply didn’t match the digits. Check the model and your provider’s image support."
+                } else {
+                    try await studio.checkSetupReply(provider: provider.id, model: model)
+                    guard !Task.isCancelled else { return }
+                    result = "Test reply received. This model answered the test prompt."
+                }
+            } catch let error as LocalFailure {
+                result = error.localizedDescription
+            } catch let error as RequestPolicy.Offline {
+                result = error.localizedDescription
             } catch {
                 guard !Task.isCancelled else { return }
                 result = ProviderSetupDiagnostic.message(for: error, operation: .reply)

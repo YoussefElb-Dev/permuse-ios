@@ -71,6 +71,20 @@ final class ProviderSetupUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Copy reply"].exists, "Setup must not create a conversation")
     }
 
+    func testVisionCheckRequiresConsentAndCancelDoesNotSend() {
+        let app = launch(["-MotionFixture"])
+        app.buttons["provider-Studio"].tap()
+        let test = app.buttons["reviewVisionTest"]
+        reveal(test, in: app); test.tap()
+        let alert = app.alerts["Send a generated test image?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.buttons["Send image test"].exists)
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(test.isEnabled)
+        XCTAssertFalse(app.staticTexts["setupReplyResult"].exists)
+    }
+
     func testCatalogSuccessDoesNotMaskReplyFailure() {
         let app = launch(["-MotionFixture", "-OfflineReplyFixture"])
         app.buttons["provider-Studio"].tap()

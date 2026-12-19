@@ -145,7 +145,7 @@ import XCTest
     func testChangedDraftAttachmentsAndConversationRejectLateImports() throws {
         let studio = try studio()
         var target = try ChatPhotoImportTarget(studio: studio)
-        studio.draft = "Typed while importing"
+        studio.draft = "Programmatically replaced draft"
         XCTAssertThrowsError(try target.append([Data([1])], to: studio))
         target = try ChatPhotoImportTarget(studio: studio)
         studio.draftPhotos = [Data([2])]
@@ -160,6 +160,15 @@ import XCTest
         XCTAssertThrowsError(try ChatPhotoImportTarget(studio: locked))
     }
 
+    func testNewBlankComposerDoesNotAdoptOldPickerEvenOnSameRoute() throws {
+        let studio = try studio()
+        studio.newChat()
+        let target = try ChatPhotoImportTarget(studio: studio)
+        studio.requestNewChat()
+        XCTAssertThrowsError(try target.append([Data([1])], to: studio))
+        XCTAssertTrue(studio.draftPhotos.isEmpty)
+    }
+
     func testChangedTabAndPrivacyEpochRejectLateImports() throws {
         let studio = try studio(protected: true)
         studio.newChat()
@@ -171,6 +180,51 @@ import XCTest
         studio.relockProjects()
         XCTAssertThrowsError(try target.append([Data([1])], to: studio))
         XCTAssertTrue(studio.draftPhotos.isEmpty)
+    }
+
+    func testReviewingPhotoNotesDoesNotSendOrReplaceAChangedDraft() throws {
+        let studio = try studio(supportsImages: false)
+        studio.draft = "Read this"
+        studio.draftPhotos = [try ImagePrompt.prepare(image())]
+        let review = try PhotoNotesTarget(studio: studio)
+        studio.composerText += " page"
+        XCTAssertThrowsError(try review.apply("First", to: studio, removePhotos: true))
+        XCTAssertEqual(studio.draftPhotos.count, 1)
+        let current = try PhotoNotesTarget(studio: studio)
+        XCTAssertThrowsError(try current.apply(String(repeating: "a", count: 100_000), to: studio, removePhotos: true))
+        XCTAssertEqual(studio.draftPhotos.count, 1)
+        try current.apply("Invoice 42", to: studio, removePhotos: true)
+        XCTAssertTrue(studio.draftPhotos.isEmpty)
+        XCTAssertEqual(studio.draft, "Read this page\n\nInvoice 42")
+        XCTAssertEqual(try studio.prepareReviewedSend().turns.last?.images, [])
+        XCTAssertTrue(studio.thread?.messages.isEmpty == true)
+    }
+
+    func testOfflineCommandDoesNotUploadOrReplaceDraftPhotos() throws {
+        let studio = try studio()
+        studio.draftPhotos = [try ImagePrompt.prepare(image())]
+        studio.draft = "/calc 4 * 6"
+        XCTAssertFalse(studio.canSend)
+        XCTAssertThrowsError(try studio.prepareReviewedSend())
+        studio.send()
+        let request = try XCTUnwrap(studio.offlineRequest)
+        XCTAssertEqual(try request.command.run(), "24")
+        XCTAssertNil(studio.working)
+        XCTAssertEqual(studio.draftPhotos.count, 1)
+        studio.composerText = "New question"
+        XCTAssertFalse(request.replace(with: "24", in: studio))
+        XCTAssertEqual(studio.draft, "New question")
+    }
+
+    func testOriginalPhotoCannotBypassImageCapabilityCheck() throws {
+        let studio = try studio(supportsImages: false)
+        let upload = UploadContent(name: "example.png", mime: "image/png", data: try image())
+        studio.uploadDraft = upload
+        XCTAssertThrowsError(try studio.prepareReviewedSend()) { error in
+            XCTAssertTrue(error.localizedDescription.contains("does not accept images"))
+        }
+        XCTAssertEqual(studio.uploadDraft, upload)
+        XCTAssertNil(studio.working)
     }
 
     func testTextOnlyModelRefusesPhotoWithoutLosingDraft() throws {
@@ -193,11 +247,12 @@ import XCTest
     func testPendingPhotoPreventsTextOnlySendUntilJPEGIsInRequest() async throws {
         let studio = try studio(), importer = ChatPhotoImporter(), gate = PhotoImportGate()
         let jpeg = try ImagePrompt.prepare(image())
-        studio.draft = "Describe this photo"
+        studio.draft = "Describe"
         importer.start(target: try ChatPhotoImportTarget(studio: studio), count: 1, studio: studio, load: {
             await gate.wait()
             return [jpeg]
         })
+        studio.composerText += " this photo"
         XCTAssertFalse(studio.canSend)
         XCTAssertThrowsError(try studio.prepareReviewedSend())
         studio.send()

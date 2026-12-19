@@ -30,6 +30,17 @@ import UserNotifications
     @Published private(set) var resolvingLiveContext = false
     @Published var imagePromptSeed: String?
     @Published var assistantInput: String?
+    @Published var offlineRequest: OfflineRequest?
+    var offlineCommand: OfflineCommand? { OfflineCommand.parse(draft) }
+    var canRunOffline: Bool {
+        !locked && !draftAttachmentsUnavailable && pendingPhotoImports.isEmpty &&
+        library.lastThread == thread?.id && working == nil && !preparingBrief && offlineCommand != nil
+    }
+    var composerCommand: AssistantCommand? {
+        guard !ephemeral, !locked, !draftAttachmentsUnavailable, working == nil, !preparingBrief,
+              pendingPhotoImports.isEmpty, library.lastThread == thread?.id else { return nil }
+        return AssistantCommand.parse(draft, hasAttachments: !draftPhotos.isEmpty || uploadDraft != nil)
+    }
     lazy var skills = AssistantSkillsStore(folder:disk.folder.appendingPathComponent("AssistantSkills",isDirectory:true))
     private static let liveLocationKey = "chat.autoLiveLocation"
     private let preferences: UserDefaults
@@ -41,7 +52,7 @@ import UserNotifications
         if destination == .images { tab = .images } else { assistantSheet = destination }
     }
     func runCommand(_ command: AssistantCommand) {
-        guard !locked, !ephemeral, library.lastThread == thread?.id else {return}
+        guard composerCommand == command else { return }
         guard changeDraft({
             drafts[draftKey] = nil
             draft = ""
@@ -123,7 +134,14 @@ import UserNotifications
     }
     func updateBench(_ change: (inout Workbench)->Void) { guard !ephemeral, !locked else { return }; var b = library.workbench ?? Workbench(); change(&b); library.workbench = b; persist() }
     func temporary() -> Studio { Studio(disk:disk,vault:vault,client:client,temporary:library) }
-    @Published var draft = "" { didSet { scheduleDraftSave() } }
+    // Keyboard edits belong to the same draft. Switching or replacing that draft
+    // invalidates outstanding media operations, even between two blank chats.
+    private(set) var draftSession = UUID()
+    @Published var composerText = "" { didSet { scheduleDraftSave() } }
+    var draft: String {
+        get { composerText }
+        set { draftSession = UUID(); composerText = newValue }
+    }
     @Published var showDraftSwitchConfirmation = false
     @Published var draftPhotos: [Data] = [] { didSet { scheduleDraftSave() } }
     @Published var pendingPhotoImports = Set<UUID>()
@@ -216,7 +234,7 @@ import UserNotifications
     func provider(_ id: UUID?) -> Provider? { library.providers.first { $0.id == id } }
     var busyHere: Bool { working != nil && working == library.lastThread }
     var canSend: Bool {
-        !locked && !draftAttachmentsUnavailable && pendingPhotoImports.isEmpty &&
+        !locked && !draftAttachmentsUnavailable && pendingPhotoImports.isEmpty && offlineCommand == nil &&
         (library.lastThread == nil || thread != nil) && working == nil && !preparingBrief &&
         routeProvider != nil && routeModel != nil &&
         (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftPhotos.isEmpty || uploadDraft != nil)
@@ -518,6 +536,7 @@ import UserNotifications
             configure()
         }
         guard saved else { return false }
+        draftSession = UUID()
         if oldID != id { shieldApproval = nil; excludedTurnIDs.removeAll(); includeInstructions = true; assistantInput = nil; imagePromptSeed = nil }
         tab = .chat
         return true
@@ -937,8 +956,11 @@ import UserNotifications
         var context: [Turn] = []
         let instructions = includeInstructions ? turnInstructions : ""
         let history = includedHistory
+        let originalImage = uploadDraft.flatMap { UploadContent.imageType($0.mime) } != nil
         if p.supportsImages(model) == false,
-           !draftPhotos.isEmpty || history.contains(where: { !$0.photoIDs.isEmpty }) {
+           !draftPhotos.isEmpty || originalImage || history.contains(where: {
+               !$0.photoIDs.isEmpty || $0.upload.flatMap { UploadContent.imageType($0.mime) } != nil
+           }) {
             let action = thread == nil ? "Choose a model that accepts images." : "Start a new chat with a model that accepts images, or leave the photos out of this request."
             throw LocalFailure("\(model) does not accept images. \(action)")
         }
@@ -949,7 +971,7 @@ import UserNotifications
         guard uploadDraft == nil && !history.contains(where:{ $0.upload != nil }) || (p.fileParts == true && !ephemeral) else { throw LocalFailure("This conversation includes an original file. Enable file attachments on a compatible provider, or leave the file out in Send preview.") }
         var fileBytes = uploadDraft?.data.count ?? 0
         guard fileBytes <= 32_000_000 else { throw LocalFailure("The original file exceeds 32 MB.") }
-        guard draftPhotos.count <= ImagePrompt.maxPhotos else { throw LocalFailure("Attach up to four photos.") }
+        guard draftPhotos.count + (originalImage ? 1 : 0) <= ImagePrompt.maxPhotos else { throw LocalFailure("Attach up to four photos.") }
         var bytes = 0
         func countPhoto(_ data: Data) throws {
             bytes += data.count
@@ -957,12 +979,14 @@ import UserNotifications
         }
         // The picker applies its 1 MB limit when importing. Existing photos may be larger.
         for data in draftPhotos { try countPhoto(data) }
+        if originalImage, let uploadDraft { try countPhoto(uploadDraft.data) }
         for e in history {
             let images = try e.photoIDs.map { id -> Data in
                 let data = try loadPhoto(id); try countPhoto(data); return data
             }
             let file = try e.upload.map { try disk.upload($0) }; fileBytes += file?.data.count ?? 0
             guard fileBytes <= 32_000_000 else {throw LocalFailure("The files in this conversation exceed 32 MB. Start a new chat or send selected excerpts.")}
+            if let file, UploadContent.imageType(file.mime) != nil { try countPhoto(file.data) }
             context.append(Turn(role:e.role,content:e.text,images:images,file:file))
         }
         context.append(Turn(role:.user,content:question,images:draftPhotos,file:uploadDraft))
@@ -1017,7 +1041,13 @@ import UserNotifications
         } else if notice == nil { notice = "Offline. Reconnect before retrying." }
         return false
     }
-    func send() { send(retrying: nil) }
+    func send() {
+        if let command = offlineCommand {
+            if canRunOffline { offlineRequest = OfflineRequest(command: command, studio: self) }
+            return
+        }
+        send(retrying: nil)
+    }
     private func send(retrying entryID: UUID?, reviewed: ReviewedSend? = nil) {
         guard canSend, let p = routeProvider, let model = routeModel else { return }
         let question = draft.trimmingCharacters(in:.whitespacesAndNewlines)

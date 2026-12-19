@@ -6,15 +6,10 @@ struct ChatDraftEditor: View {
     @Binding var text: String
     let focused: FocusState<Bool>.Binding
     let placeholder: LocalizedStringKey
-    @Environment(\.dynamicTypeSize) private var type
-    @Environment(\.verticalSizeClass) private var heightClass
     @ScaledMetric(relativeTo: .body) private var lineHeight: CGFloat = 21
 
-    private var height: CGFloat {
-        let expanded = focused.wrappedValue || !text.isEmpty
-        let lines: CGFloat = !expanded ? 1 : (type.isAccessibilitySize || heightClass == .compact ? 2 : 3)
-        return max(38, lineHeight * lines + 16)
-    }
+    // Neither focus nor draft content participates in the keyboard's layout pass.
+    private var height: CGFloat { max(44, lineHeight + 16) }
 
     var body: some View {
         TextEditor(text: $text)
@@ -24,6 +19,7 @@ struct ChatDraftEditor: View {
             .scrollDismissesKeyboard(.never)
             .focused(focused)
             .frame(height: height)
+            .frame(maxWidth: .infinity)
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(placeholder).font(.body).foregroundStyle(Ink.muted).lineLimit(1)

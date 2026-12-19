@@ -3,6 +3,23 @@ import XCTest
 @testable import PermuseCore
 
 final class AssistantPluginLocalTests: XCTestCase {
+    func testOfflineCommandsReturnEditableTextOrFailLocally() throws {
+        func run(_ text: String) throws -> String {
+            try XCTUnwrap(OfflineCommand.parse(text)).run()
+        }
+        XCTAssertEqual(try run("/calc 12 * 4"), "48")
+        XCTAssertEqual(try run("/convert 32 F to C"), "0 °C")
+        XCTAssertEqual(try run("/checklist Wash\nDry"), "- [ ] Wash\n- [ ] Dry")
+        XCTAssertEqual(try run("/dedupe blue\nblue\nGreen"), "blue\nGreen")
+        XCTAssertTrue(try run("/count one two").contains("2 words"))
+        XCTAssertThrowsError(try run("/calc 1 / 0"))
+        XCTAssertThrowsError(try run("/convert 5 m to kg"))
+        XCTAssertThrowsError(try run("/calc nan + 1"))
+        XCTAssertNil(OfflineCommand.parse("Please explain /calc"))
+        XCTAssertNil(OfflineCommand.parse("/calculator 1 + 1"))
+        XCTAssertEqual(OfflineCommand.parse("/LOCAL My Question")?.input, "My Question")
+    }
+
     func testMathUsesFiniteInputsAndReportsDivideByZeroAndOverflow() throws {
         XCTAssertEqual(try AssistantPluginLocal.number(" -2,5 ", locale: Locale(identifier: "fr_FR")), -2.5)
         XCTAssertEqual(try AssistantPluginMath.multiply.apply(-2.5, 4), -10)

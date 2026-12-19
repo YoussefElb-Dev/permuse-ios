@@ -14,6 +14,15 @@ final class ProviderMetadataTests: XCTestCase {
         XCTAssertEqual(try Wire.models(data), catalog.models)
     }
 
+    func testTopLevelAndNormalizedModalitiesDoNotMisclassifyVisionModels() throws {
+        let data = Data(#"{"data":[{"id":"v","input_modalities":["text","IMAGE"]},{"id":"a","architecture":{"input_modalities":[" Image "]}},{"id":"b","input_modalities":["text"]},{"id":"c","input_modalities":[]}]}"#.utf8)
+        let catalog = try Wire.modelCatalog(data)
+        XCTAssertEqual(catalog.capabilities["v"]?.supportsImages, true)
+        XCTAssertEqual(catalog.capabilities["a"]?.supportsImages, true)
+        XCTAssertEqual(catalog.capabilities["b"]?.supportsImages, false)
+        XCTAssertNil(catalog.capabilities["c"]?.supportsImages)
+    }
+
     func testMalformedOptionalMetadataDoesNotBreakModelDiscovery() throws {
         let data = Data(#"{"data":[{"id":"context-only","architecture":{"input_modalities":[]},"context_length":4096},{"id":"images-only","architecture":{"input_modalities":["image"]},"context_length":-10},{"id":"malformed","architecture":{"input_modalities":"text,image"},"context_length":"8192"},{"id":"empty-modality","architecture":{"input_modalities":[""]},"context_length":0},{"id":"wrong-architecture","architecture":42,"context_length":true}]}"#.utf8)
         let catalog = try Wire.modelCatalog(data)

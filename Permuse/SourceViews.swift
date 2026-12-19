@@ -99,7 +99,7 @@ struct SourceReader: View {
                     }
                     Button(photoImporter.busy ? "Preparing photo…" : source.kind == "Image" ? "Attach image to draft" : "Attach selected PDF page as image") { attach() }
                         .disabled(photoImporter.busy || studio.draftPhotos.count >= ImagePrompt.maxPhotos)
-                    Text("Image prompts require a vision-capable model.").font(.caption).foregroundStyle(.secondary)
+                    Text("For vision, use Attach image to draft. It removes metadata and resizes the photo. An original image can include location and other private metadata.").font(.caption).foregroundStyle(.secondary)
                 }
             }
             if !source.pages.isEmpty {

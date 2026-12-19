@@ -84,20 +84,28 @@ final class FolioNavigationUITests: XCTestCase {
         let app = launch()
         let editor = app.textViews["composer"]
         ready(editor)
+        let idle = editor.frame
         editor.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        editor.typeText("Blue")
+        editor.typeText("Red Blue Sky")
         let frame = editor.frame
-        editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 18, dy: 18)).doubleTap()
+        XCTAssertEqual(frame.height, idle.height, accuracy: 1)
+        XCTAssertEqual(frame.width, idle.width, accuracy: 1)
+        editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 58, dy: 18)).doubleTap()
         editor.typeText("Green")
-        XCTAssertEqual(editor.value as? String, "Green")
-        for chunk in [" apples", "\nTwo\nThree\nFour", "\nFive"] {
+        XCTAssertEqual(editor.value as? String, "Red Green Sky")
+        editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.width - 10, dy: 18)).tap()
+        for chunk in [" over the trees and the sea", "\nTwo", "\nThree", "\nFour", "\nFive"] {
             editor.typeText(chunk)
             XCTAssertEqual(editor.frame.minY, frame.minY, accuracy: 1)
             XCTAssertEqual(editor.frame.height, frame.height, accuracy: 1)
+            XCTAssertEqual(editor.frame.width, frame.width, accuracy: 1)
             XCTAssertTrue(app.keyboards.firstMatch.exists)
         }
-        XCTAssertEqual(editor.value as? String, "Green apples\nTwo\nThree\nFour\nFive")
+        XCTAssertEqual(editor.value as? String, "Red Green Sky over the trees and the sea\nTwo\nThree\nFour\nFive")
+        editor.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5))
+        XCTAssertEqual(editor.frame, frame)
+        XCTAssertEqual(editor.value as? String, "Red Green Sky over the trees and the sea\nTwo\nThree\nFour")
     }
 
     func testComposerHasInlinePhotoPickerAndTappingOutsideDismissesKeyboard() {

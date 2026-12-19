@@ -42,6 +42,18 @@ final class AssistantSkillsTests: XCTestCase {
         XCTAssertThrowsError(try AssistantSkillsMarkdown.parse(Data(repeating: 65, count: AssistantSkillsMarkdown.maxBytes + 1)))
     }
 
+    func testNewBuiltInsAreOptInAndRespectTemporaryScope() throws {
+        let state = AssistantSkillsState()
+        XCTAssertEqual(state.turnInstructions(in: scope()), "")
+        for id in ["builtin.visual", "builtin.planner", "builtin.debug"] {
+            let skill = try XCTUnwrap(state.skills.first { $0.id == id })
+            XCTAssertEqual(try skill.normalized(), skill)
+            let selection = AssistantSkillSelection(skillID: id, projectID: nil)
+            XCTAssertTrue(state.turnInstructions(in: scope(), draft: selection).contains(skill.instructions))
+            XCTAssertEqual(state.turnInstructions(in: scope(temp: true), draft: selection), "")
+        }
+    }
+
     func testThreadSelectionAndOptedInMemoriesHaveIndependentScopes() {
         let a = UUID(), b = UUID(), thread = UUID(), skill = AssistantSkill.builtIns[0]
         var state = AssistantSkillsState(selections: [thread: .init(skillID: skill.id, projectID: a)], memories: [
