@@ -9,7 +9,6 @@ struct ChatView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppMotion private var motion
     @FocusState private var composing: Bool
-    @State private var composerFrame: CGRect = .zero
     @State private var toolsSheet = false
     @State private var temporaryChat = false
     @State private var branching: Entry?
@@ -44,7 +43,7 @@ struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            header.simultaneousGesture(dismissKeyboard)
             if let thread = studio.thread {
                 conversationBar(thread)
                 ChatTranscript(thread: thread, isVisible: transcriptVisible, searchTarget: $jumpTo, sentReply: sentReply,
@@ -60,17 +59,12 @@ struct ChatView: View {
                                    replyStarted()
                                })
                     .environment(\.chatReadingSize, readingSize)
+                    .simultaneousGesture(dismissKeyboard)
                     .id(thread.id)
-            } else { welcome }
+            } else { welcome.simultaneousGesture(dismissKeyboard) }
             composer
         }
         .canvas()
-        .onPreferenceChange(ChatComposerFrameKey.self) { composerFrame = $0 }
-        .simultaneousGesture(SpatialTapGesture(coordinateSpace: .global).onEnded { tap in
-            guard composing, !composerFrame.contains(tap.location) else { return }
-            composing = false
-        })
-        .scrollDismissesKeyboard(.interactively)
         #if DEBUG
         .onAppear {
             if !photoFixtureInstalled { photoFixtureInstalled = true; ChatPhotoUITestFixture.install(in: studio) }
@@ -112,6 +106,10 @@ struct ChatView: View {
         .onChange(of: drawerObscuresChat) { _, open in if open { composing = false } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { reader.stop() } }
         .onDisappear { reader.stop() }
+    }
+
+    private var dismissKeyboard: some Gesture {
+        TapGesture().onEnded { if composing { composing = false } }
     }
 
     @ViewBuilder private func readingDestination(_ destination: ReadingSheet, in thread: ChatThread) -> some View {
@@ -392,23 +390,10 @@ struct ChatView: View {
                 .accessibilityLabel("Chat tools")
                 .accessibilityIdentifier("chat-tools")
 
-                TextField("Message Permuse…", text: $studio.draft, axis: .vertical)
-                    .lineLimit(1...(type.isAccessibilitySize || heightClass == .compact ? 2 : 3))
-                    .textFieldStyle(.plain)
-                    .font(.body)
-                    .focused($composing)
+                ChatDraftEditor(text: $studio.draft, focused: $composing, placeholder: "Message Permuse…")
                     .focusedValue(\.permuseSendMessage, studio.canSend ? send : nil)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-                    .accessibilityLabel("Message")
-                    .accessibilityIdentifier("composer")
-                    .background {
-                        GeometryReader { proxy in
-                            Color.clear.preference(key: ChatComposerFrameKey.self, value: proxy.frame(in: .global))
-                        }
-                    }
 
-                if !studio.busyHere && studio.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && studio.draftPhotos.isEmpty && studio.uploadDraft == nil {
+                if !composing && !studio.busyHere && studio.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && studio.draftPhotos.isEmpty && studio.uploadDraft == nil {
                     Button { composing = false; reader.stop(); studio.assistantSheet = .voice } label: {
                         Image(systemName: "waveform")
                             .font(.system(size: 16, weight: .semibold))
@@ -451,7 +436,7 @@ struct ChatView: View {
             Button { if studio.busyHere { studio.stop(); stops += 1 } } label: { actionGlyph("stop.fill", enabled: true) }
                 .accessibilityLabel("Stop response")
                 .accessibilityIdentifier("stop")
-        } else if !studio.ephemeral, let command = AssistantCommand.parse(studio.draft, hasAttachments: !studio.draftPhotos.isEmpty || studio.uploadDraft != nil) {
+        } else if studio.pendingPhotoImports.isEmpty, !studio.ephemeral, let command = AssistantCommand.parse(studio.draft, hasAttachments: !studio.draftPhotos.isEmpty || studio.uploadDraft != nil) {
             Button {
                 guard !studio.busyHere, AssistantCommand.parse(studio.draft, hasAttachments: !studio.draftPhotos.isEmpty || studio.uploadDraft != nil) == command else { return }
                 composing = false; studio.runCommand(command)

@@ -126,6 +126,7 @@ import UserNotifications
     @Published var draft = "" { didSet { scheduleDraftSave() } }
     @Published var showDraftSwitchConfirmation = false
     @Published var draftPhotos: [Data] = [] { didSet { scheduleDraftSave() } }
+    @Published var pendingPhotoImports = Set<UUID>()
     var imageDraft: Data? {
         get { draftPhotos.first }
         set { draftPhotos = newValue.map { [$0] } ?? [] }
@@ -214,7 +215,12 @@ import UserNotifications
     }
     func provider(_ id: UUID?) -> Provider? { library.providers.first { $0.id == id } }
     var busyHere: Bool { working != nil && working == library.lastThread }
-    var canSend: Bool { !locked && !draftAttachmentsUnavailable && (library.lastThread == nil || thread != nil) && working == nil && !preparingBrief && routeProvider != nil && routeModel != nil && (!draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !draftPhotos.isEmpty || uploadDraft != nil) }
+    var canSend: Bool {
+        !locked && !draftAttachmentsUnavailable && pendingPhotoImports.isEmpty &&
+        (library.lastThread == nil || thread != nil) && working == nil && !preparingBrief &&
+        routeProvider != nil && routeModel != nil &&
+        (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftPhotos.isEmpty || uploadDraft != nil)
+    }
     // Restore only appends copies. Preserve the current (possibly newer, unsaved) composer,
     // attachment caches, and selection. Merge imported draft keys into the save caches.
     func publishRestoredLibrary(_ candidate: Library) {
@@ -927,10 +933,15 @@ import UserNotifications
         let provider: Provider, model: String, threadID: UUID?, epoch: Int, temporary: Bool
         let effort: ReasoningEffort?, history: [Entry], instructions: String, turns: [Turn]
     }
-    private func prepareTurns(provider p: Provider, question: String) throws -> [Turn] {
+    private func prepareTurns(provider p: Provider, model: String, question: String) throws -> [Turn] {
         var context: [Turn] = []
         let instructions = includeInstructions ? turnInstructions : ""
         let history = includedHistory
+        if p.supportsImages(model) == false,
+           !draftPhotos.isEmpty || history.contains(where: { !$0.photoIDs.isEmpty }) {
+            let action = thread == nil ? "Choose a model that accepts images." : "Start a new chat with a model that accepts images, or leave the photos out of this request."
+            throw LocalFailure("\(model) does not accept images. \(action)")
+        }
         guard !ChatInputSize(instructions: instructions, history: history, question: question).tooLarge else {
             throw LocalFailure("The selected text exceeds 1 MB. Open Send preview and leave out earlier messages, or start a new chat.")
         }
@@ -963,7 +974,7 @@ import UserNotifications
         guard question.utf8.count <= 100_000 else { throw LocalFailure("Please shorten this message to 100 KB or less.") }
         return ReviewedSend(provider: p, model: model, threadID: library.lastThread, epoch: privacyEpoch, temporary: ephemeral,
             effort: reasoningEffort, history: includedHistory, instructions: includeInstructions ? turnInstructions : "",
-            turns: try prepareTurns(provider: p, question: question))
+            turns: try prepareTurns(provider: p, model: model, question: question))
     }
     func send(reviewed: ReviewedSend) {
         guard canSend, reviewed.provider == routeProvider, reviewed.model == routeModel, reviewed.threadID == library.lastThread,
@@ -1026,7 +1037,7 @@ import UserNotifications
         var attachIDs: [UUID] = []; var uploadRef: StoredUpload?
         var context = [Turn]()
         do {
-            context = try reviewed?.turns ?? prepareTurns(provider: p, question: question)
+            context = try reviewed?.turns ?? prepareTurns(provider: p, model: model, question: question)
             try checkChatLimit(p, model: model, turns: context)
             try validateShield(context, provider: p, model: model)
             if let file = uploadDraft { uploadRef = try disk.storeUpload(file) }

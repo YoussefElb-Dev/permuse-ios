@@ -19,6 +19,25 @@ class MediaLabContracts(unittest.TestCase):
                       'ImageStudioMedia.photoLimit', 'ImagePrompt.prepare', 'try target.append',
                       'studio.privacyEpoch', 'target.remaining')
 
+    def test_pending_photo_gates_all_send_paths(self):
+        studio = (ROOT / 'Studio.swift').read_text(encoding='utf-8')
+        gate = studio.split('var canSend: Bool', 1)[1].split('}', 1)[0]
+        self.assertIn('pendingPhotoImports.isEmpty', gate)
+        self.requires('ChatPhotoImport', 'pendingPhotoImports.insert', 'pendingPhotoImports.remove')
+
+    def test_photo_capability_checked_for_preview_and_direct_send(self):
+        studio = (ROOT / 'Studio.swift').read_text(encoding='utf-8')
+        prepare = studio.split('private func prepareTurns', 1)[1].split('func prepareReviewedSend', 1)[0]
+        self.assertIn('supportsImages(model) == false', prepare)
+        self.assertEqual(studio.count('prepareTurns(provider: p, model: model,'), 2)
+
+    def test_composer_is_not_a_keyboard_dismiss_target(self):
+        chat = (ROOT / 'ChatView.swift').read_text(encoding='utf-8')
+        self.assertFalse('ChatComposerFrameKey' in chat)
+        self.requires('ChatView', 'ChatDraftEditor(')
+        self.requires('WorkbenchViews', 'ChatDraftEditor(')
+        self.requires('ChatDraftEditor', 'TextEditor(', '.scrollDismissesKeyboard(.never)', '.frame(height:')
+
     def test_draft(self):
         self.requires('ChatPhotoViews', 'DraftPhotoLayout', 'Move earlier', 'Move later',
                       'Photo caption', 'studio.draft =', 'studio.privacyEpoch')

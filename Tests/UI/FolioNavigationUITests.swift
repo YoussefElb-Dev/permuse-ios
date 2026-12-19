@@ -80,6 +80,26 @@ final class FolioNavigationUITests: XCTestCase {
         XCTAssertLessThanOrEqual(CGFloat(abs(composer.0 - navigator.0)), 2 * scale)
         XCTAssertLessThanOrEqual(CGFloat(abs(composer.1 - navigator.1)), 2 * scale)
     }
+    func testComposerSelectionAndStableFrameWhileTyping() {
+        let app = launch()
+        let editor = app.textViews["composer"]
+        ready(editor)
+        editor.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        editor.typeText("Blue")
+        let frame = editor.frame
+        editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 18, dy: 18)).doubleTap()
+        editor.typeText("Green")
+        XCTAssertEqual(editor.value as? String, "Green")
+        for chunk in [" apples", "\nTwo\nThree\nFour", "\nFive"] {
+            editor.typeText(chunk)
+            XCTAssertEqual(editor.frame.minY, frame.minY, accuracy: 1)
+            XCTAssertEqual(editor.frame.height, frame.height, accuracy: 1)
+            XCTAssertTrue(app.keyboards.firstMatch.exists)
+        }
+        XCTAssertEqual(editor.value as? String, "Green apples\nTwo\nThree\nFour\nFive")
+    }
+
     func testComposerHasInlinePhotoPickerAndTappingOutsideDismissesKeyboard() {
         let app = launch()
         let photoMenu = app.buttons["chat-photo-menu"]

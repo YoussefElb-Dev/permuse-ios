@@ -148,6 +148,7 @@ enum ChatPhotoImport {
     @Published private(set) var failure: String?
     private var task: Task<Void, Never>?
     private var generation = UUID()
+    private weak var destination: Studio?
 
     func start(target: ChatPhotoImportTarget, count: Int, studio: Studio,
                load: @escaping () async throws -> [Data], finished: @escaping () -> Void = {}) {
@@ -157,9 +158,12 @@ enum ChatPhotoImport {
             return
         }
         let token = generation
+        // Register before yielding so even a keyboard send waits for the selected photos.
+        destination = studio
+        studio.pendingPhotoImports.insert(token)
         busy = true; failure = nil
         task = Task {
-            defer { if generation == token { busy = false; task = nil } }
+            defer { if generation == token { finish() } }
             do {
                 let photos = try await load()
                 try Task.checkCancellation()
@@ -189,7 +193,14 @@ enum ChatPhotoImport {
     }
 
     func cancel() {
-        generation = UUID(); task?.cancel(); task = nil; busy = false
+        task?.cancel()
+        finish()
+        generation = UUID()
+    }
+
+    private func finish() {
+        destination?.pendingPhotoImports.remove(generation)
+        destination = nil; task = nil; busy = false
     }
 
     func clearFailure() { failure = nil }
@@ -224,15 +235,17 @@ struct ChatPhotoImportButtons: View {
                     }
                     pasteButton
                 } label: {
-                    Image(systemName: "photo.badge.plus")
-                        .font(.system(size: 17, weight: .medium))
+                    Group {
+                        if importer.busy { ProgressView().controlSize(.small) }
+                        else { Image(systemName: "photo.badge.plus").font(.system(size: 17, weight: .medium)) }
+                    }
                         .foregroundStyle(Ink.paper)
                         .frame(width: 36, height: 36)
                         .background(Color.white.opacity(0.08), in: Circle())
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Attach photo")
+                .accessibilityLabel(importer.busy ? "Preparing photos…" : "Attach photo")
                 .accessibilityIdentifier("chat-photo-menu")
             } else {
                 Button { choose(files: false) } label: {

@@ -26,6 +26,7 @@ struct WorkbenchLinks: View {
 }
 struct TemporaryRoom: View {
     @StateObject var studio: Studio
+    @FocusState private var composing: Bool
     @Environment(\.dismiss) var dismiss
     @State private var route = false
     var body: some View {
@@ -72,14 +73,9 @@ struct TemporaryRoom: View {
                     NavigationLink("Privacy Shield") { OutgoingReview() }
                 }
                 HStack(alignment: .bottom, spacing: 8) {
-                    TextField("Temporary message…", text: $studio.draft, axis: .vertical)
+                    ChatDraftEditor(text: $studio.draft, focused: $composing, placeholder: "Temporary message…")
                         .focusedValue(\.permuseSendMessage, studio.canSend ? { studio.send() } : nil)
-                        .lineLimit(1...3)
-                        .textFieldStyle(.plain)
-                        .padding(.vertical, 6)
                         .padding(.leading, 12)
-                        .frame(minHeight: 38, alignment: .leading)
-                        .accessibilityIdentifier("composer")
                     if studio.working != nil {
                         Button { studio.stop() } label: {
                             Image(systemName: "stop.fill").font(.subheadline.weight(.semibold))

@@ -13,9 +13,12 @@ import XCTest
         return url
     }
 
-    private func studio(protected: Bool = false) throws -> Studio {
+    private func studio(protected: Bool = false, supportsImages: Bool? = nil) throws -> Studio {
         var provider = Provider(name: "Fixture", base: "https://fixture.invalid/v1")
         provider.useManual("fixture/vision")
+        if let supportsImages {
+            provider.modelCapabilities = ["fixture/vision": ModelCapabilities(supportsImages: supportsImages)]
+        }
         let project = UUID()
         let thread = ChatThread(project: protected ? project : nil, route: .init(providerID: provider.id, providerName: provider.name, model: "fixture/vision"))
         let disk = ShelfDisk(folder: try folder())
@@ -170,8 +173,53 @@ import XCTest
         XCTAssertTrue(studio.draftPhotos.isEmpty)
     }
 
+    func testTextOnlyModelRefusesPhotoWithoutLosingDraft() throws {
+        let studio = try studio(supportsImages: false)
+        studio.draft = "Describe this photo"
+        let jpeg = try ImagePrompt.prepare(image())
+        studio.draftPhotos = [jpeg]
+        XCTAssertThrowsError(try studio.prepareReviewedSend()) { error in
+            XCTAssertTrue(error.localizedDescription.contains("does not accept images"))
+        }
+        studio.send()
+        XCTAssertNil(studio.working)
+        XCTAssertTrue(studio.thread?.messages.isEmpty == true)
+        XCTAssertEqual(studio.draft, "Describe this photo")
+        XCTAssertEqual(studio.draftPhotos, [jpeg])
+        studio.draftPhotos = []
+        XCTAssertNoThrow(try studio.prepareReviewedSend())
+    }
+
+    func testPendingPhotoPreventsTextOnlySendUntilJPEGIsInRequest() async throws {
+        let studio = try studio(), importer = ChatPhotoImporter(), gate = PhotoImportGate()
+        let jpeg = try ImagePrompt.prepare(image())
+        studio.draft = "Describe this photo"
+        importer.start(target: try ChatPhotoImportTarget(studio: studio), count: 1, studio: studio, load: {
+            await gate.wait()
+            return [jpeg]
+        })
+        XCTAssertFalse(studio.canSend)
+        XCTAssertThrowsError(try studio.prepareReviewedSend())
+        studio.send()
+        XCTAssertTrue(studio.thread?.messages.isEmpty == true)
+        XCTAssertEqual(studio.draft, "Describe this photo")
+        await gate.release()
+        await waitUntil { !importer.busy }
+        XCTAssertTrue(studio.canSend)
+        let review = try studio.prepareReviewedSend()
+        let request = try Wire.chat(base: Endpoint.base(review.provider.base), key: "", model: review.model,
+                                    messages: review.turns, stream: true)
+        let body = try XCTUnwrap(request.httpBody)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let messages = try XCTUnwrap(json["messages"] as? [[String: Any]])
+        let parts = try XCTUnwrap(messages.last?["content"] as? [[String: Any]])
+        XCTAssertEqual(parts.first?["text"] as? String, "Describe this photo")
+        XCTAssertEqual((parts.last?["image_url"] as? [String: String])?["url"], "data:image/jpeg;base64," + jpeg.base64EncodedString())
+    }
+
     func testCancelledImportCannotPublishAfterLoaderReturns() async throws {
         let studio = try studio(), importer = ChatPhotoImporter(), gate = PhotoImportGate()
+        studio.draft = "Keep typing"
         let arrived = expectation(description: "Import started"), returned = expectation(description: "Import returned")
         importer.start(target: try ChatPhotoImportTarget(studio: studio), count: 1, studio: studio, load: {
             arrived.fulfill()
@@ -181,6 +229,7 @@ import XCTest
         })
         await fulfillment(of: [arrived], timeout: 3)
         importer.cancel()
+        XCTAssertTrue(studio.canSend)
         await gate.release()
         await fulfillment(of: [returned], timeout: 3)
         await Task.yield()
