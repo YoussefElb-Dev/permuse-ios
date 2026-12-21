@@ -1,0 +1,14 @@
+{
+  "images": [
+    {
+      "idiom": "universal",
+      "filename": "Permuse.png",
+      "platform": "ios",
+      "size": "1024x1024"
+    }
+  ],
+  "info": {
+    "author": "Permuse",
+    "version": 1
+  }
+}

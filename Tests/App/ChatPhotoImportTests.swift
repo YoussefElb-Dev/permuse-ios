@@ -1,0 +1,345 @@
+import Foundation
+import ImageIO
+import UIKit
+import UniformTypeIdentifiers
+import XCTest
+@testable import Permuse
+
+@MainActor final class ChatPhotoImportTests: XCTestCase {
+    private func folder() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    private func studio(protected: Bool = false, supportsImages: Bool? = nil) throws -> Studio {
+        var provider = Provider(name: "Fixture", base: "https://fixture.invalid/v1")
+        provider.useManual("fixture/vision")
+        if let supportsImages {
+            provider.modelCapabilities = ["fixture/vision": ModelCapabilities(supportsImages: supportsImages)]
+        }
+        let project = UUID()
+        let thread = ChatThread(project: protected ? project : nil, route: .init(providerID: provider.id, providerName: provider.name, model: "fixture/vision"))
+        let disk = ShelfDisk(folder: try folder())
+        try disk.save(Library(providers: [provider], chosen: provider.id, threads: [thread], lastThread: thread.id))
+        return Studio(disk: disk, vault: MemoryVault(), client: FixtureService(), privacy: ProjectPrivacy(protectedProjects: protected ? [project] : []))
+    }
+
+    private func image(_ color: UIColor = .systemRed, size: CGSize = CGSize(width: 64, height: 48)) throws -> Data {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        return try XCTUnwrap(UIGraphicsImageRenderer(size: size, format: format).image { context in
+            color.setFill(); context.fill(CGRect(origin: .zero, size: size))
+        }.pngData())
+    }
+
+    private func assertJPEG(_ data: Data, file: StaticString = #filePath, line: UInt = #line) throws {
+        XCTAssertTrue(data.starts(with: [255, 216]), file: file, line: line)
+        XCTAssertLessThanOrEqual(data.count, 1_000_000, file: file, line: line)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil), file: file, line: line)
+        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any], file: file, line: line)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(properties[kCGImagePropertyPixelWidth] as? Int), 2048, file: file, line: line)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(properties[kCGImagePropertyPixelHeight] as? Int), 2048, file: file, line: line)
+        XCTAssertNil(properties[kCGImagePropertyGPSDictionary], file: file, line: line)
+    }
+
+    func testPreparationProducesBoundedJPEGWithoutUpscaling() throws {
+        let prepared = try ImagePrompt.prepare(image(size: CGSize(width: 3600, height: 2400)))
+        try assertJPEG(prepared)
+        let small = try ImagePrompt.prepare(image())
+        let decoded = try XCTUnwrap(UIImage(data: small)?.cgImage)
+        XCTAssertEqual(decoded.width, 64); XCTAssertEqual(decoded.height, 48)
+    }
+
+    func testInvalidAndOversizedPhotosAreRejected() throws {
+        XCTAssertThrowsError(try ImagePrompt.prepare(Data([1, 2, 3])))
+        XCTAssertThrowsError(try ImagePrompt.prepare(Data(count: ImageStudioMedia.photoLimit + 1)))
+    }
+
+    func testPreparationAppliesOrientationAndRemovesSourceMetadata() throws {
+        let original = try image(size: CGSize(width: 120, height: 80))
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(original as CFData, nil))
+        let pixels = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let encoded = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(encoded as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, pixels, [
+            kCGImagePropertyOrientation: 6,
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 40.7, kCGImagePropertyGPSLatitudeRef: "N"],
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifUserComment: "Private source metadata"]
+        ] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let prepared = try ImagePrompt.prepare(encoded as Data)
+        try assertJPEG(prepared)
+        let decoded = try XCTUnwrap(UIImage(data: prepared)?.cgImage)
+        XCTAssertEqual(decoded.width, 80); XCTAssertEqual(decoded.height, 120)
+        let output = try XCTUnwrap(CGImageSourceCreateWithData(prepared as CFData, nil))
+        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(output, 0, nil) as? [CFString: Any])
+        let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        XCTAssertNil(exif?[kCGImagePropertyExifUserComment])
+    }
+
+    func testFilesImportPreservesSelectionOrderAndOriginalBytes() async throws {
+        let root = try folder()
+        let inputs = try [image(.systemRed), image(.systemBlue)]
+        let urls = [root.appendingPathComponent("red.png"), root.appendingPathComponent("blue.png")]
+        for (url, bytes) in zip(urls, inputs) { try bytes.write(to: url) }
+        let imported = try await ChatPhotoImport.files(urls)
+        XCTAssertEqual(imported.count, 2)
+        for index in inputs.indices {
+            try assertJPEG(imported[index])
+            XCTAssertEqual(imported[index], try ImagePrompt.prepare(inputs[index]))
+            XCTAssertEqual(try Data(contentsOf: urls[index]), inputs[index])
+        }
+    }
+
+    func testBatchFailureLeavesDraftUnchanged() async throws {
+        let studio = try studio(), root = try folder(), importer = ChatPhotoImporter()
+        let good = root.appendingPathComponent("good.png"), bad = root.appendingPathComponent("bad.png")
+        try image().write(to: good); try Data([1, 2, 3]).write(to: bad)
+        studio.draftPhotos = [Data([9])]; studio.draft = "Keep my question"
+        importer.files([good, bad], target: try ChatPhotoImportTarget(studio: studio), studio: studio)
+        await waitUntil { !importer.busy }
+        XCTAssertNotNil(importer.failure); XCTAssertEqual(studio.draftPhotos, [Data([9])])
+        XCTAssertEqual(studio.draft, "Keep my question"); XCTAssertNil(studio.working)
+    }
+
+    func testPickerCancellationIsRecognizedWithoutSurfacingAnError() {
+        XCTAssertTrue(ChatPhotoImport.isPickerCancellation(CocoaError(.userCancelled)))
+        XCTAssertFalse(ChatPhotoImport.isPickerCancellation(CocoaError(.fileReadUnknown)))
+    }
+
+    func testFileSelectionOverLimitIsRejectedBeforeReading() async throws {
+        let studio = try studio(), importer = ChatPhotoImporter()
+        let missing = try folder().appendingPathComponent("missing.png")
+        importer.files(Array(repeating: missing, count: 5), target: try ChatPhotoImportTarget(studio: studio), studio: studio)
+        XCTAssertFalse(importer.busy); XCTAssertTrue(studio.draftPhotos.isEmpty)
+        XCTAssertTrue(importer.failure?.contains("four photos") == true)
+    }
+
+    func testPDFPageCanBeAppendedThroughTheSameImportPath() async throws {
+        let url = try folder().appendingPathComponent("page.pdf")
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 300, height: 400))
+        try renderer.pdfData { context in
+            context.beginPage()
+            ("A source page" as NSString).draw(at: CGPoint(x: 20, y: 20), withAttributes: [.font: UIFont.systemFont(ofSize: 20)])
+        }.write(to: url)
+        let imported = try await ChatPhotoImport.source(url, pdfPage: 0)
+        XCTAssertEqual(imported.count, 1); try assertJPEG(try XCTUnwrap(imported.first))
+        let studio = try studio(); studio.draftPhotos = [Data([1])]
+        try ChatPhotoImportTarget(studio: studio).append(imported, to: studio)
+        XCTAssertEqual(studio.draftPhotos.count, 2); XCTAssertEqual(studio.draftPhotos.first, Data([1]))
+    }
+
+    func testAppendingFourPhotosPreservesTextAndOriginalFileAndRejectsFifth() throws {
+        let studio = try studio()
+        studio.draft = "My question"
+        studio.uploadDraft = UploadContent(name: "notes.txt", mime: "text/plain", data: Data([8]))
+        studio.draftPhotos = [Data([1])]
+        try ChatPhotoImportTarget(studio: studio).append([Data([2]), Data([3]), Data([4])], to: studio)
+        XCTAssertEqual(studio.draftPhotos, [Data([1]), Data([2]), Data([3]), Data([4])])
+        XCTAssertEqual(studio.draft, "My question"); XCTAssertEqual(studio.uploadDraft?.data, Data([8]))
+        XCTAssertThrowsError(try ChatPhotoImportTarget(studio: studio).append([Data([5])], to: studio))
+        XCTAssertEqual(studio.draftPhotos.count, 4); XCTAssertTrue(studio.thread?.messages.isEmpty == true)
+    }
+
+    func testChangedDraftAttachmentsAndConversationRejectLateImports() throws {
+        let studio = try studio()
+        var target = try ChatPhotoImportTarget(studio: studio)
+        studio.draft = "Programmatically replaced draft"
+        XCTAssertThrowsError(try target.append([Data([1])], to: studio))
+        target = try ChatPhotoImportTarget(studio: studio)
+        studio.draftPhotos = [Data([2])]
+        XCTAssertThrowsError(try target.append([Data([1])], to: studio))
+        target = try ChatPhotoImportTarget(studio: studio)
+        studio.uploadDraft = UploadContent(name: "changed", mime: "text/plain", data: Data([3]))
+        XCTAssertThrowsError(try target.append([Data([1])], to: studio))
+        target = try ChatPhotoImportTarget(studio: studio)
+        studio.newChat()
+        XCTAssertThrowsError(try target.append([Data([1])], to: studio))
+        let locked = try self.studio(protected: true)
+        XCTAssertThrowsError(try ChatPhotoImportTarget(studio: locked))
+    }
+
+    func testNewBlankComposerDoesNotAdoptOldPickerEvenOnSameRoute() throws {
+        let studio = try studio()
+        studio.newChat()
+        let target = try ChatPhotoImportTarget(studio: studio)
+        studio.requestNewChat()
+        XCTAssertThrowsError(try target.append([Data([1])], to: studio))
+        XCTAssertTrue(studio.draftPhotos.isEmpty)
+    }
+
+    func testChangedTabAndPrivacyEpochRejectLateImports() throws {
+        let studio = try studio(protected: true)
+        studio.newChat()
+        var target = try ChatPhotoImportTarget(studio: studio)
+        studio.tab = .images
+        XCTAssertThrowsError(try target.append([Data([1])], to: studio))
+        studio.tab = .chat
+        target = try ChatPhotoImportTarget(studio: studio)
+        studio.relockProjects()
+        XCTAssertThrowsError(try target.append([Data([1])], to: studio))
+        XCTAssertTrue(studio.draftPhotos.isEmpty)
+    }
+
+    func testReviewingPhotoNotesDoesNotSendOrReplaceAChangedDraft() throws {
+        let studio = try studio(supportsImages: false)
+        studio.draft = "Read this"
+        studio.draftPhotos = [try ImagePrompt.prepare(image())]
+        let review = try PhotoNotesTarget(studio: studio)
+        studio.composerText += " page"
+        XCTAssertThrowsError(try review.apply("First", to: studio, removePhotos: true))
+        XCTAssertEqual(studio.draftPhotos.count, 1)
+        let current = try PhotoNotesTarget(studio: studio)
+        XCTAssertThrowsError(try current.apply(String(repeating: "a", count: 100_000), to: studio, removePhotos: true))
+        XCTAssertEqual(studio.draftPhotos.count, 1)
+        try current.apply("Invoice 42", to: studio, removePhotos: true)
+        XCTAssertTrue(studio.draftPhotos.isEmpty)
+        XCTAssertEqual(studio.draft, "Read this page\n\nInvoice 42")
+        XCTAssertEqual(try studio.prepareReviewedSend().turns.last?.images, [])
+        XCTAssertTrue(studio.thread?.messages.isEmpty == true)
+    }
+
+    func testOfflineCommandDoesNotUploadOrReplaceDraftPhotos() throws {
+        let studio = try studio()
+        studio.draftPhotos = [try ImagePrompt.prepare(image())]
+        studio.draft = "/calc 4 * 6"
+        XCTAssertFalse(studio.canSend)
+        XCTAssertThrowsError(try studio.prepareReviewedSend())
+        studio.send()
+        let request = try XCTUnwrap(studio.offlineRequest)
+        XCTAssertEqual(try request.command.run(), "24")
+        XCTAssertNil(studio.working)
+        XCTAssertEqual(studio.draftPhotos.count, 1)
+        studio.composerText = "New question"
+        XCTAssertFalse(request.replace(with: "24", in: studio))
+        XCTAssertEqual(studio.draft, "New question")
+    }
+
+    func testOriginalPhotoCannotBypassImageCapabilityCheck() throws {
+        let studio = try studio(supportsImages: false)
+        let upload = UploadContent(name: "example.png", mime: "image/png", data: try image())
+        studio.uploadDraft = upload
+        XCTAssertThrowsError(try studio.prepareReviewedSend()) { error in
+            XCTAssertTrue(error.localizedDescription.contains("does not accept images"))
+        }
+        XCTAssertEqual(studio.uploadDraft, upload)
+        XCTAssertNil(studio.working)
+    }
+
+    func testTextOnlyModelRefusesPhotoWithoutLosingDraft() throws {
+        let studio = try studio(supportsImages: false)
+        studio.draft = "Describe this photo"
+        let jpeg = try ImagePrompt.prepare(image())
+        studio.draftPhotos = [jpeg]
+        XCTAssertThrowsError(try studio.prepareReviewedSend()) { error in
+            XCTAssertTrue(error.localizedDescription.contains("does not accept images"))
+        }
+        studio.send()
+        XCTAssertNil(studio.working)
+        XCTAssertTrue(studio.thread?.messages.isEmpty == true)
+        XCTAssertEqual(studio.draft, "Describe this photo")
+        XCTAssertEqual(studio.draftPhotos, [jpeg])
+        studio.draftPhotos = []
+        XCTAssertNoThrow(try studio.prepareReviewedSend())
+    }
+
+    func testPendingPhotoPreventsTextOnlySendUntilJPEGIsInRequest() async throws {
+        let studio = try studio(), importer = ChatPhotoImporter(), gate = PhotoImportGate()
+        let jpeg = try ImagePrompt.prepare(image())
+        studio.draft = "Describe"
+        importer.start(target: try ChatPhotoImportTarget(studio: studio), count: 1, studio: studio, load: {
+            await gate.wait()
+            return [jpeg]
+        })
+        studio.composerText += " this photo"
+        XCTAssertFalse(studio.canSend)
+        XCTAssertThrowsError(try studio.prepareReviewedSend())
+        studio.send()
+        XCTAssertTrue(studio.thread?.messages.isEmpty == true)
+        XCTAssertEqual(studio.draft, "Describe this photo")
+        await gate.release()
+        await waitUntil { !importer.busy }
+        XCTAssertTrue(studio.canSend)
+        let review = try studio.prepareReviewedSend()
+        let request = try Wire.chat(base: Endpoint.base(review.provider.base), key: "", model: review.model,
+                                    messages: review.turns, stream: true)
+        let body = try XCTUnwrap(request.httpBody)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let messages = try XCTUnwrap(json["messages"] as? [[String: Any]])
+        let parts = try XCTUnwrap(messages.last?["content"] as? [[String: Any]])
+        XCTAssertEqual(parts.first?["text"] as? String, "Describe this photo")
+        XCTAssertEqual((parts.last?["image_url"] as? [String: String])?["url"], "data:image/jpeg;base64," + jpeg.base64EncodedString())
+    }
+
+    func testCancelledImportCannotPublishAfterLoaderReturns() async throws {
+        let studio = try studio(), importer = ChatPhotoImporter(), gate = PhotoImportGate()
+        studio.draft = "Keep typing"
+        let arrived = expectation(description: "Import started"), returned = expectation(description: "Import returned")
+        importer.start(target: try ChatPhotoImportTarget(studio: studio), count: 1, studio: studio, load: {
+            arrived.fulfill()
+            await gate.wait()
+            returned.fulfill()
+            return [Data([1])]
+        })
+        await fulfillment(of: [arrived], timeout: 3)
+        importer.cancel()
+        XCTAssertTrue(studio.canSend)
+        await gate.release()
+        await fulfillment(of: [returned], timeout: 3)
+        await Task.yield()
+        XCTAssertTrue(studio.draftPhotos.isEmpty); XCTAssertFalse(importer.busy); XCTAssertNil(importer.failure)
+    }
+
+    func testGalleryReplacementPreservesOtherPhotosAndRejectsChangedSecondPhoto() throws {
+        let studio = try studio(); studio.tab = .images
+        studio.draftPhotos = [Data([1]), Data([2]), Data([3])]
+        let old = try ImageStudioChatTarget(studio: studio)
+        studio.draftPhotos[1] = Data([4])
+        XCTAssertThrowsError(try old.attach(Data([5]), to: studio, confirmed: true))
+        try ImageStudioChatTarget(studio: studio).attach(Data([5]), to: studio, confirmed: true)
+        XCTAssertEqual(studio.draftPhotos, [Data([5]), Data([4]), Data([3])]); XCTAssertEqual(studio.tab, .chat)
+    }
+
+    func testSupersededImportCannotReplaceNewerBatch() async throws {
+        let studio = try studio(), importer = ChatPhotoImporter(), gate = PhotoImportGate()
+        let target = try ChatPhotoImportTarget(studio: studio)
+        let arrived = expectation(description: "First import started"), returned = expectation(description: "First import returned")
+        importer.start(target: target, count: 1, studio: studio, load: {
+            arrived.fulfill()
+            await gate.wait()
+            returned.fulfill()
+            return [Data([1])]
+        })
+        await fulfillment(of: [arrived], timeout: 3)
+        importer.start(target: target, count: 1, studio: studio, load: { [Data([2])] })
+        await waitUntil { !importer.busy }
+        await gate.release()
+        await fulfillment(of: [returned], timeout: 3)
+        await Task.yield()
+        XCTAssertEqual(studio.draftPhotos, [Data([2])]); XCTAssertNil(importer.failure)
+    }
+
+    func testLegacyPhotoInLaterSlotStillBlocksVoice() throws {
+        let studio = try studio()
+        studio.draftPhotos = [Data([1]), Data([2])]
+        studio.draftPhotos.removeFirst()
+        let destination = try XCTUnwrap(LiveVoiceDestination(studio))
+        XCTAssertThrowsError(try LiveVoiceChat.checkReady(studio, for: destination))
+    }
+
+    private func waitUntil(_ predicate: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(3)
+        while !predicate(), Date() < deadline { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(predicate())
+    }
+}
+
+private actor PhotoImportGate {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var released = false
+    func wait() async {
+        if !released { await withCheckedContinuation { continuation = $0 } }
+    }
+    func release() { released = true; continuation?.resume(); continuation = nil }
+}

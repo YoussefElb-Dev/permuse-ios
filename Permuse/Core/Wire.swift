@@ -1,0 +1,135 @@
+import Foundation
+
+/// nil means Auto: leave the parameter out and let the provider decide.
+public enum ReasoningEffort: String, CaseIterable, Codable, Sendable {
+    case low, medium, high
+    var title: String { rawValue.capitalized }
+}
+
+public enum Role: String, Codable, Sendable { case user, assistant, system }
+public struct UploadContent: Codable, Equatable, Sendable {
+    public var name: String; public var mime: String; public var data: Data
+
+    // An explicitly attached original still carries its original bytes, not a
+    // transcoded copy. Only use the chat image part for supported media types.
+    static func imageType(_ mime: String) -> String? {
+        switch mime.lowercased() {
+        case "image/jpeg", "image/png", "image/webp", "image/gif": return mime.lowercased()
+        default: return nil
+        }
+    }
+}
+public struct Turn: Codable, Equatable, Sendable {
+    public let role: Role
+    public let content: String
+    public var file: UploadContent?
+    public var images: [Data]
+    public var image: Data? {
+        get { images.first }
+        set { images = newValue.map { [$0] } ?? [] }
+    }
+    public init(role: Role, content: String, image: Data? = nil, images: [Data] = [], file: UploadContent? = nil) {
+        self.file = file; self.role = role; self.content = content
+        self.images = images.isEmpty ? image.map { [$0] } ?? [] : images
+    }
+}
+public enum ReplyInterruption: String, Codable, Sendable { case length, contentFilter = "content_filter" }
+public enum Delta: Equatable { case piece(String, finished: Bool), interrupted(String, ReplyInterruption), end }
+public enum Wire {
+    private struct Payload: Decodable {
+        struct Fragment: Decodable { let content: String? }
+        struct Choice: Decodable {
+            let delta: Fragment?; let message: Fragment?; let finish_reason: String?
+            var interruption: ReplyInterruption? { finish_reason.flatMap(ReplyInterruption.init(rawValue:)) }
+        }
+        struct Failure: Decodable {}
+        let choices: [Choice]?; let error: Failure?
+    }
+    public static func models(_ data: Data) throws -> [String] {
+        try modelCatalog(data).models
+    }
+    public static func event(_ text: String) throws -> Delta {
+        if text.trimmingCharacters(in: .whitespacesAndNewlines) == "[DONE]" { return .end }
+        guard let result = try? JSONDecoder().decode(Payload.self, from: Data(text.utf8)) else { throw PortalError.badReply }
+        if result.error != nil { throw PortalError.serverEvent }
+        guard let choices = result.choices else { throw PortalError.badReply }
+        let choice = choices.first, text = choice?.delta?.content ?? ""
+        if let reason = choice?.interruption { return .interrupted(text, reason) }
+        return .piece(text, finished: choice?.finish_reason != nil)
+    }
+    public static func full(_ data: Data) throws -> String { try fullReply(data).text }
+    static func fullReply(_ data: Data) throws -> (text: String, interruption: ReplyInterruption?) {
+        guard let result = try? JSONDecoder().decode(Payload.self, from: data) else { throw PortalError.badReply }
+        if result.error != nil { throw PortalError.serverEvent }
+        let choice = result.choices?.first, text = choice?.message?.content ?? ""
+        let reason = choice?.interruption
+        guard !text.isEmpty || reason != nil else { throw PortalError.emptyReply }
+        return (text, reason)
+    }
+    public static func catalog(base: URL, key: String) -> URLRequest {
+        var r = URLRequest(url: base.appendingPathComponent("models")); r.timeoutInterval = 30
+        r.setValue("application/json", forHTTPHeaderField: "Accept"); authorize(&r, key); return r
+    }
+    public static func chat(base: URL, key: String, model: String, messages: [Turn], stream: Bool, effort: ReasoningEffort? = nil, requestUsage: Bool = false) throws -> URLRequest {
+        struct Body: Encodable {
+            let model: String; let messages: [MessageBody]; let stream: Bool; let reasoning_effort: ReasoningEffort?; let stream_options: [String:Bool]?
+        }
+        var r = URLRequest(url: base.appendingPathComponent("chat").appendingPathComponent("completions")); r.httpMethod = "POST"; r.timeoutInterval = 120
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.setValue(stream ? "text/event-stream, application/json" : "application/json", forHTTPHeaderField: "Accept")
+        authorize(&r, key); r.httpBody = try JSONEncoder().encode(Body(model: model, messages: messages.map(MessageBody.init), stream: stream, reasoning_effort: effort, stream_options: stream && requestUsage ? ["include_usage":true] : nil)); return r
+    }
+    private struct MessageBody: Encodable {
+        let turn: Turn
+        enum Keys: CodingKey { case role, content }
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: Keys.self); try c.encode(turn.role, forKey: .role)
+            guard !turn.images.isEmpty || turn.file != nil else { try c.encode(turn.content,forKey:.content); return }
+            struct Part: Encodable { let type: String; var text: String?; var image_url: [String:String]?; var file: [String:String]? }
+            var parts = turn.content.isEmpty ? [] : [Part(type:"text",text:turn.content)]
+            func imagePart(_ data: Data, mime: String) -> Part {
+                Part(type: "image_url", image_url: ["url": "data:" + mime + ";base64," + data.base64EncodedString()])
+            }
+            for image in turn.images { parts.append(imagePart(image, mime: "image/jpeg")) }
+            if let f = turn.file {
+                if let mime = UploadContent.imageType(f.mime) {
+                    parts.append(imagePart(f.data, mime: mime))
+                } else {
+                    parts.append(Part(type: "file", file: ["filename": f.name, "file_data": "data:" + f.mime + ";base64," + f.data.base64EncodedString()]))
+                }
+            }
+            try c.encode(parts,forKey:.content)
+        }
+    }
+    private static func authorize(_ request: inout URLRequest, _ key: String) {
+        if !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
+    }
+}
+
+/// Collect UTF-8 bytes before decoding, including when a scalar straddles TCP chunks.
+/// Empty lines dispatch an SSE frame; comments and non-data fields are ignored.
+public struct EventFrames {
+    private var line = Data(), fields: [String] = [], fieldBytes = 0
+    public init() {}
+    public mutating func push(_ byte: UInt8) throws -> String? {
+        guard byte == 10 else {
+            if line.count >= 256 * 1024 { throw PortalError.tooLarge }
+            line.append(byte); return nil
+        }
+        if line.last == 13 { line.removeLast() }
+        defer { line.removeAll(keepingCapacity: true) }
+        if line.isEmpty { return dispatch() }
+        guard let s = String(data: line, encoding: .utf8) else { throw PortalError.badReply }
+        guard s == "data" || s.hasPrefix("data:") else { return nil }
+        let raw = s.dropFirst(min(5, s.count)); let value = raw.first == " " ? raw.dropFirst() : raw
+        fieldBytes += value.utf8.count + 1; guard fieldBytes <= 256 * 1024 else { throw PortalError.tooLarge }
+        fields.append(String(value)); return nil
+    }
+    public mutating func finish() throws -> String? {
+        if !line.isEmpty, let value = try push(10) { return value }
+        return dispatch()
+    }
+    private mutating func dispatch() -> String? {
+        defer { fields.removeAll(keepingCapacity: true); fieldBytes = 0 }
+        return fields.isEmpty ? nil : fields.joined(separator: "\n")
+    }
+}

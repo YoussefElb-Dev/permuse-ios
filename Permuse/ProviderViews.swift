@@ -1,0 +1,452 @@
+import SwiftUI
+
+private struct EditorRequest: Identifiable { var id = UUID(); var existing: Provider?; var nim = false; var openAI = false }
+
+struct ProvidersView: View {
+    @EnvironmentObject private var studio: Studio
+    @AppMotion private var motion
+    @State private var editor: EditorRequest?
+    @State private var exportDocument: ProviderExportDocument?
+    @State private var exportError: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Intro(index: "Connections", title: "Providers", detail: studio.library.providers.isEmpty
+                          ? "No providers yet. Choose a connection below to set up your first chat model."
+                          : "Choose where your messages go.")
+                        .padding(.vertical, 4).listRowBackground(Color.clear)
+                }
+                if !studio.library.providers.isEmpty {
+                    Section("Your providers") {
+                        ForEach(studio.library.providers) { provider in
+                            NavigationLink { ProviderDetail(id: provider.id) } label: {
+                                connection(provider)
+                            }.listRowBackground(Ink.surface).accessibilityIdentifier("provider-\(provider.name)")
+                        }
+                    }
+                }
+                Section {
+                    addConnection("OpenAI API", "Chat, web search and images with an API key", "bubble.left.and.bubble.right", "addOpenAI", EditorRequest(openAI: true))
+                    addConnection("NVIDIA NIM", "Hosted API preset", "cpu", "addNIM", EditorRequest(nim: true))
+                    addConnection("Custom provider", "Enter an HTTPS API address", "server.rack", "addCustom", EditorRequest())
+                } header: { Text("Add a connection") } footer: {
+                    NoteBox(icon: "lock.shield", text: "No Permuse account or relay. Prompts and conversation context go directly to the selected provider when you send. Its own data policy applies.")
+                }
+            }
+            .folioForm().navigationTitle("Providers").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink { AppearancePanel() } label: { Label("Appearance", systemImage: "paintpalette") }
+                        .accessibilityIdentifier("open-appearance")
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        do { exportDocument = try ProviderExportDocument(providers: studio.library.providers) }
+                        catch { exportError = error.localizedDescription }
+                    } label: { Label("Export settings", systemImage: "square.and.arrow.up") }
+                    .disabled(studio.library.providers.isEmpty)
+                    .accessibilityHint("Saves provider settings without API keys or conversations.")
+                    .accessibilityIdentifier("exportProviderSettings")
+                }
+            }
+            .sheet(item: $editor) { request in
+                ProviderEditor(existing: request.existing, nim: request.nim, openAI: request.openAI).environmentObject(studio)
+            }
+            .fileExporter(isPresented: Binding(get: { exportDocument != nil }, set: { if !$0 { exportDocument = nil } }), document: exportDocument,
+                          contentType: ProviderExportDocument.readableContentTypes[0], defaultFilename: "Permuse provider settings.json") { result in
+                if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled { exportError = error.localizedDescription }
+            }
+            .alert("Provider settings", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
+                Button("OK") { exportError = nil }
+            } message: { Text(exportError ?? "") }
+        }
+    }
+
+    private func connection(_ p: Provider) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if studio.library.chosen == p.id {
+                Label("Selected provider", systemImage: "checkmark.circle.fill").font(.caption.weight(.semibold)).foregroundStyle(Ink.accent)
+            }
+            Text(verbatim: p.name).font(.headline).foregroundStyle(Ink.paper)
+            Text(verbatim: p.host).font(.system(.footnote, design: .monospaced)).foregroundStyle(Ink.muted)
+            Text(verbatim: p.selected.map { "Model: " + ModelName.display($0) } ?? "No model selected")
+                .font(.subheadline).foregroundStyle(Ink.paper)
+            if studio.scanning.contains(p.id) {
+                Label("Discovering models…", systemImage: "magnifyingglass").font(.footnote).foregroundStyle(Ink.accent)
+            } else if studio.discoveryNotes[p.id] != nil {
+                Label("Discovery needs attention", systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Ink.accent)
+            } else {
+                Text(p.models.count == 1 ? "1 available model" : "\(p.models.count) available models").font(.footnote).foregroundStyle(Ink.muted)
+            }
+        }.fixedSize(horizontal: false, vertical: true).padding(.vertical, 4)
+    }
+
+    private func addConnection(_ name: String, _ detail: String, _ icon: String, _ testID: String, _ request: EditorRequest) -> some View {
+        Button { withAnimation(motion.selection) { editor = request } } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(name).font(.headline).foregroundStyle(Ink.paper)
+                    Text(detail).font(.subheadline).foregroundStyle(Ink.muted)
+                }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            } icon: { Image(systemName: icon).foregroundStyle(Ink.accent) }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        }.listRowBackground(Ink.surface).accessibilityIdentifier(testID)
+    }
+}
+
+/// A catalog can fail to refresh while a previously chosen model is still usable.
+private struct ProviderCatalogStatus: View {
+    let provider: Provider
+    let scanning: Bool
+    let note: String?
+    @AppMotion private var motion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if scanning {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small).tint(Ink.accent).accessibilityHidden(true)
+                    Text("Discovering models…").font(.subheadline.weight(.semibold))
+                }
+            } else if let note {
+                Label("Discovery needs attention", systemImage: "exclamationmark.circle").font(.subheadline.weight(.semibold))
+                Text(verbatim: note).foregroundStyle(Ink.paper)
+                Text(provider.models.isEmpty ? "Choose or enter model lets you save an exact ID without a catalog." : "Keep a cached model or enter an exact model ID.")
+                    .foregroundStyle(Ink.muted)
+            } else if let checked = provider.checked {
+                Label("\(provider.discovered.count) discovered", systemImage: "checkmark.circle").font(.subheadline.weight(.semibold))
+                Text("Updated \(checked.formatted(date: .abbreviated, time: .shortened))").foregroundStyle(Ink.muted)
+                if provider.discovered.isEmpty { Text("No model IDs were listed. Enter the provider’s exact chat model ID.") }
+            } else {
+                Label("Catalog not checked yet", systemImage: "tray").font(.subheadline.weight(.semibold))
+            }
+        }
+        .font(.footnote).foregroundStyle(Ink.paper).fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine).animation(motion.feedback, value: scanning)
+    }
+}
+struct ProviderEditor: View {
+    @EnvironmentObject var studio:Studio; @Environment(\.dismiss) var dismiss
+    let existing:Provider?
+    @State private var name:String
+    @State private var base:String
+    @State private var key = ""
+    @State private var model = ""
+    @State private var fileParts: Bool
+    @State private var usage:Bool
+    @State private var stream:Bool
+    @State private var replace = false
+    @State private var error: String?
+    init(existing:Provider?,nim:Bool,openAI:Bool = false) {
+        self.existing = existing; _fileParts = State(initialValue:existing?.fileParts ?? false); _usage = State(initialValue:existing?.requestUsage ?? false); _name = State(initialValue:existing?.name ?? (openAI ? "OpenAI" : nim ? "NVIDIA NIM" : "")); _base = State(initialValue:existing?.base ?? (openAI ? "https://api.openai.com/v1" : nim ? Endpoint.nvidia : "")); _stream = State(initialValue:existing?.stream ?? true)
+    }
+    private var validEndpoint: Bool { (try? Endpoint.base(base)) != nil }
+
+    private func save() {
+        do { _ = try studio.saveProvider(existing:existing?.id,name:name,base:base,key:existing == nil || replace ? key : nil,manual:model,stream:stream,requestUsage:usage,fileParts:fileParts); key = ""; dismiss() } catch { self.error = error.localizedDescription }
+    }
+    var body: some View {
+        NavigationStack { Form {
+            Section {
+                TextField("Display name", text: $name).accessibilityIdentifier("name")
+                if existing == nil {
+                    TextField("https://api.example.com/v1", text: $base).keyboardType(.URL)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityLabel("Base URL").accessibilityIdentifier("base")
+                    if !base.isEmpty && !validEndpoint {
+                        Text(ProviderSetupDiagnostic.message(for: PortalError.badBase, operation: .catalog))
+                            .font(.footnote).foregroundStyle(Ink.paper).accessibilityIdentifier("setupEndpointIssue")
+                    }
+                } else {
+                    Text(verbatim: base).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                }
+            } header: { Text("Destination") } footer: {
+                Text(existing == nil ? "Use the provider’s HTTPS API root, including its version path. Leave off /models and /chat/completions." : "The destination is fixed to protect your key and saved conversations. Add a new provider for a different URL.")
+            }
+            Section {
+                if existing != nil { Toggle("Change stored key", isOn: $replace) }
+                if existing == nil || replace {
+                    SecureField("Bearer key (optional)", text: $key).textInputAutocapitalization(.never)
+                        .autocorrectionDisabled().privacySensitive().accessibilityIdentifier("apiKey")
+                }
+            } header: { Text("Credential") } footer: {
+                Text(existing != nil && replace ? "Leave blank to remove the existing key. Changes apply on Save." : "Stored in this iPhone’s Keychain, not in the library or synced. Leave blank for a keyless endpoint.")
+            }
+            Section {
+                TextField("Exact model ID (optional)", text: $model).textInputAutocapitalization(.never)
+                    .autocorrectionDisabled().accessibilityIdentifier("manualOnSave")
+            } header: { Text("Model discovery") } footer: {
+                Text("Save checks the model catalog only. If listing isn’t supported, you can still save an exact model ID. Open the saved provider to see the result or try an optional test reply.")
+            }
+            Section {
+                Toggle("Accept original file attachments", isOn: $fileParts)
+                Toggle("Stream responses", isOn: $stream)
+                if stream { Toggle("Request token counts", isOn: $usage) }
+            } header: { Text("Compatibility") } footer: {
+                Text("Enable original files only if this provider supports file parts in chat completions.")
+            }
+        }.folioForm().navigationTitle(existing == nil ? "New provider" : "Edit provider").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cancel") { key = ""; dismiss() } }; ToolbarItem(placement:.confirmationAction) { Button("Save",action:save).disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !validEndpoint).accessibilityIdentifier("saveProvider") } }
+            .alert("Check provider settings",isPresented:Binding(get:{error != nil},set:{if !$0 {error = nil}})) { Button("OK") { error = nil } } message:{ Text(error ?? "") }
+        }.presentationDragIndicator(.visible)
+    }
+}
+struct ProviderDetail: View {
+    let id:UUID; @EnvironmentObject var studio:Studio; @Environment(\.dismiss) var dismiss
+    @State private var editing = false
+    @State private var selecting = false
+    @State private var deleting = false
+    @State private var error: String?
+    @AppMotion private var motion
+    var body: some View {
+        Group { if let p = studio.provider(id) {
+            List {
+                Section {
+                    Intro(index: "Provider profile", title: p.name, detail: p.base)
+                        .padding(.vertical, 4).listRowBackground(Color.clear)
+                }
+                Section {
+                    ProviderCatalogStatus(provider: p, scanning: studio.scanning.contains(id), note: studio.discoveryNotes[id])
+                        .accessibilityIdentifier("setupCatalogResult")
+                    Button { studio.refresh(id) } label: { Label("Check catalog", systemImage: "arrow.clockwise") }
+                        .disabled(studio.scanning.contains(id)).accessibilityIdentifier("checkSetupCatalog")
+                } header: { Text("1. Check model catalog") } footer: {
+                    Text("Lists model IDs without sending a prompt. A listed model may not support chat.")
+                }
+                Section {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(p.selected.map(ModelName.display) ?? "No model selected").font(.headline).foregroundStyle(Ink.paper)
+                        if let model = p.selected {
+                            Text(verbatim: model).font(.system(.footnote, design: .monospaced)).foregroundStyle(Ink.muted).textSelection(.enabled)
+                        }
+                    }.fixedSize(horizontal: false, vertical: true).listRowBackground(Ink.surface)
+                    Button { withAnimation(motion.selection) { selecting = true } } label: {
+                        ActionLabel(title: "Choose or enter model", filled: true)
+                    }.buttonStyle(Press()).accessibilityIdentifier("chooseModel").listRowBackground(Ink.surface)
+                } header: { Text("2. Choose a chat model") }
+                Section {
+                    if let model = p.selected {
+                        ProviderReplyCheck(provider: p, model: model)
+                            .id(model)
+                    } else {
+                        Text("Choose a model or enter its exact ID to try a test reply.").foregroundStyle(Ink.muted)
+                    }
+                } header: { Text("3. Optional test reply") } footer: {
+                    Text("Review the fixed test prompt before sending. Your provider may charge for the reply.")
+                }
+                Section("Connection settings") {
+                    Button { withAnimation(motion.selection) { editing = true } } label: {
+                        Label("Edit provider", systemImage: "slider.horizontal.3")
+                    }
+                    Button("Remove provider", role: .destructive) { withAnimation(motion.selection) { deleting = true } }
+                }
+            }.folioForm()
+            .sheet(isPresented:$editing) { ProviderEditor(existing:p,nim:false).environmentObject(studio) }
+            .sheet(isPresented:$selecting) { NavigationStack { ModelList(fixed:id, showManual: studio.discoveryNotes[id] != nil || p.models.isEmpty) { selecting = false }.navigationTitle("Choose model").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement:.cancellationAction) { Button("Close") { selecting = false } } } }.presentationDragIndicator(.visible) }
+        } else {
+            ContentUnavailableView("Provider removed", systemImage: "server.rack", description: Text("Go back to Providers to choose another connection.")).canvas()
+        } }.navigationTitle("Provider").navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Remove this provider and its key?",isPresented:$deleting,titleVisibility:.visible) { Button("Remove provider",role:.destructive) { do { try studio.deleteProvider(id); dismiss() } catch { self.error = error.localizedDescription } }; Button("Cancel",role:.cancel) {} } message:{ Text("Saved conversations remain readable. Permuse will not send them to another provider.") }
+        .alert("Could not remove provider",isPresented:Binding(get:{error != nil},set:{if !$0 {error = nil}})) { Button("OK") { error = nil } } message:{ Text(error ?? "") }
+    }
+}
+/// A confirmed test belongs to the displayed provider and model, never the active chat.
+private struct ProviderReplyCheck: View {
+    @EnvironmentObject private var studio: Studio
+    let provider: Provider
+    let model: String
+    @State private var reviewing = false
+    @State private var reviewingVision = false
+    @State private var task: Task<Void, Never>?
+    @State private var result: String?
+
+    var body: some View {
+        Button { reviewing = true } label: {
+            Label("Review test prompt", systemImage: "bubble.left")
+        }
+        .disabled(task != nil).accessibilityIdentifier("reviewSetupReply")
+        .alert("Send a test prompt?", isPresented: $reviewing) {
+            Button("Cancel", role: .cancel) { }
+            Button("Send test") { sendConfirmedTest() }
+        } message: {
+            Text("Destination: \(provider.base)\nModel: \(model)\n\nPrompt: “\(ProviderSetupDiagnostic.testPrompt)”\n\nYour provider may charge for this request. No chat history, instructions or attachments are included.")
+        }
+        Button { reviewingVision = true } label: {
+            Label("Test image input", systemImage: "photo.badge.checkmark")
+        }
+        .disabled(task != nil).accessibilityIdentifier("reviewVisionTest")
+        .alert("Send a generated test image?", isPresented: $reviewingVision) {
+            Button("Cancel", role: .cancel) { }
+            Button("Send image test") { sendConfirmedTest(vision: true) }
+        } message: {
+            Text("Destination: \(provider.base)\nModel: \(model)\n\nPrompt: “\(VisionProbe.prompt)”\n\nOne random number image, no personal photos or chat history. Your provider may charge for this request.")
+        }
+        if task != nil {
+            ProgressView("Waiting for test reply…")
+        }
+        if let result {
+            Text(verbatim: result).font(.subheadline).accessibilityIdentifier("setupReplyResult")
+        }
+    }
+
+    private func sendConfirmedTest(vision: Bool = false) {
+        guard task == nil else { return }
+        guard let current = studio.provider(provider.id), current.base == provider.base, current.selected == model else {
+            result = "The connection changed. Review the destination and model again."
+            return
+        }
+        result = nil
+        task = Task { @MainActor in
+            defer { task = nil }
+            do {
+                if vision {
+                    let matched = try await studio.checkVision(provider: provider.id, model: model)
+                    guard !Task.isCancelled else { return }
+                    studio.recordVisionCheck(provider: provider.id, model: model, supported: matched)
+                    result = matched ? "The model read the four digits correctly." : "Image input not confirmed. The reply didn’t match the digits. Check the model and your provider’s image support."
+                } else {
+                    try await studio.checkSetupReply(provider: provider.id, model: model)
+                    guard !Task.isCancelled else { return }
+                    result = "Test reply received. This model answered the test prompt."
+                }
+            } catch let error as LocalFailure {
+                result = error.localizedDescription
+            } catch let error as RequestPolicy.Offline {
+                result = error.localizedDescription
+            } catch {
+                guard !Task.isCancelled else { return }
+                result = ProviderSetupDiagnostic.message(for: error, operation: .reply)
+            }
+        }
+    }
+}
+
+struct ModelList: View {
+    let fixed: UUID?; let done: () -> Void
+    @EnvironmentObject var studio:Studio
+    @State private var selected: UUID?
+    @State private var search = ""
+    @State private var manual = ""
+    @State private var error: String?
+    @State private var manualOpen = false
+    @AppMotion private var motion
+    @FocusState private var manualFocused: Bool
+    init(fixed: UUID?, showManual: Bool = false, done: @escaping () -> Void) {
+        self.fixed = fixed; self.done = done
+        _selected = State(initialValue: fixed); _manualOpen = State(initialValue: showManual)
+    }
+    var body: some View {
+        let current = selected ?? fixed ?? studio.library.chosen ?? studio.library.providers.first?.id
+        List {
+            if fixed == nil && !studio.library.providers.isEmpty {
+                Section("Provider") {
+                    Picker("Provider", selection: Binding<UUID?>(get: { current }, set: { next in
+                        withAnimation(motion.selection) { selected = next; search = ""; manual = "" }
+                    })) {
+                        ForEach(studio.library.providers) { p in Text(p.name).tag(Optional(p.id)) }
+                    }
+                }
+            }
+            if let p = studio.provider(current) {
+                let scanning = studio.scanning.contains(p.id)
+                let matches = p.models.filter { ModelName.matches($0, query: search) }
+                Section {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Ink.muted).accessibilityHidden(true)
+                        TextField("Search models", text: $search).textInputAutocapitalization(.never)
+                            .autocorrectionDisabled().accessibilityIdentifier("searchModels")
+                    }
+                    if scanning || studio.discoveryNotes[p.id] != nil {
+                        ProviderCatalogStatus(provider: p, scanning: scanning, note: studio.discoveryNotes[p.id])
+                    }
+                    DisclosureGroup(isExpanded: $manualOpen) {
+                        TextField("Exact model ID", text: $manual).textInputAutocapitalization(.never)
+                            .autocorrectionDisabled().focused($manualFocused).submitLabel(.done)
+                            .onSubmit { manualFocused = false }.accessibilityIdentifier("manualID")
+                        Button("Use manual ID") { choose(manual, p.id, true) }
+                            .disabled(manual.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityIdentifier("useManual")
+                    } label: { Label("Enter model ID manually", systemImage: "keyboard") }
+                } header: { Text("Catalog · \(p.name)") } footer: { Text(fixed == nil ? "Sets the model for a new chat or this unsent shared draft. Existing messages stay on their original route." : "Sets the default for new chats. Saved conversations keep their original provider and model.") }
+                Section {
+                    if matches.isEmpty && !(scanning && p.models.isEmpty) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(p.models.isEmpty ? "No cached models" : "No matching models").font(.headline).foregroundStyle(Ink.paper)
+                            Text(p.models.isEmpty ? "Enter a chat model ID above, or refresh the catalog in this provider’s settings." : "Try a different name or part of a model ID.").font(.subheadline).foregroundStyle(Ink.muted)
+                        }.fixedSize(horizontal: false, vertical: true)
+                    }
+                    ForEach(matches, id: \.self) { model in modelRow(model, provider: p) }
+                } header: {
+                    if !matches.isEmpty { Text(search.isEmpty ? "Available models · \(matches.count)" : "Matches · \(matches.count)") }
+                } footer: { Text("Star models to keep them at the top. Image support and context size appear when the catalog supplies them. Providers can also list models without text chat completions.") }
+            } else {
+                ContentUnavailableView(studio.library.providers.isEmpty ? "No providers yet" : "Provider unavailable", systemImage: "server.rack",
+                                       description: Text("Open Providers to add or check a connection."))
+            }
+        }.folioForm()
+        .alert("Check model ID", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK") { error = nil }
+        } message: { Text(error ?? "") }
+    }
+
+    private func modelRow(_ model: String, provider p: Provider) -> some View {
+        let chosen = model == p.selected
+        let favorite = p.favorites?.contains(model) == true
+        return HStack(spacing: 8) {
+            Button { choose(model, p.id, false) } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: chosen ? "checkmark.circle.fill" : "circle").foregroundStyle(chosen ? Ink.accent : Ink.muted).accessibilityHidden(true).padding(.top, 2)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(verbatim: ModelName.display(model)).font(.body.weight(chosen ? .semibold : .regular)).foregroundStyle(Ink.paper)
+                        Text(verbatim: model).font(.system(.footnote, design: .monospaced)).foregroundStyle(Ink.muted)
+                        if p.manual.contains(model) { Text("Manual ID").font(.footnote.weight(.medium)).foregroundStyle(Ink.muted) }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 12) { capabilityLabels(p, model) }
+                            VStack(alignment: .leading, spacing: 4) { capabilityLabels(p, model) }
+                        }.font(.caption).foregroundStyle(Ink.muted)
+                    }
+                }
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(Press()).accessibilityAddTraits(chosen ? .isSelected : []).accessibilityIdentifier("model-\(model)")
+            Button {
+                withAnimation(motion.selection) {
+                    studio.toggleFavorite(model, provider: p.id)
+                }
+            } label: {
+                Image(systemName: favorite ? "star.fill" : "star")
+                    .foregroundStyle(favorite ? Ink.accent : Ink.muted)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(Press())
+            .accessibilityLabel(favorite ? "Remove \(ModelName.display(model)) from favorites" : "Add \(ModelName.display(model)) to favorites")
+            .accessibilityValue(favorite ? "Favorite" : "Not favorite")
+            .accessibilityIdentifier("favorite-model-\(model)")
+        }
+        .listRowBackground(chosen ? Ink.raised : Ink.surface)
+    }
+    @ViewBuilder
+    private func capabilityLabels(_ provider: Provider, _ model: String) -> some View {
+        Label(imageCapability(provider, model), systemImage: "photo")
+            .accessibilityIdentifier("imageCapability-\(model)")
+        Label(contextCapability(provider, model), systemImage: "text.alignleft")
+            .accessibilityIdentifier("contextCapability-\(model)")
+    }
+    private func imageCapability(_ provider: Provider, _ model: String) -> String {
+        switch provider.supportsImages(model) {
+        case .some(true): return "Images supported"
+        case .some(false): return "No image input"
+        case .none: return "Image support unknown"
+        }
+    }
+    private func contextCapability(_ provider: Provider, _ model: String) -> String {
+        guard let count = provider.contextWindow(model) else { return "Context window unknown" }
+        return "\(count.formatted()) context tokens"
+    }
+    private func choose(_ value:String,_ id:UUID,_ isManual:Bool) { do { try studio.useModel(value, provider: id, manual: isManual, updateDraftRoute: fixed == nil); withAnimation(motion.selection) { done() } } catch { self.error = error.localizedDescription } }
+}

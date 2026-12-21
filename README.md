@@ -1,0 +1,148 @@
+# Permuse for iPhone
+
+Permuse is a native SwiftUI chat client for people who want to bring their own OpenAI-compatible AI provider. It has no hosted account or relay.
+
+There is also an [Android edition](android/README.md). The two apps have different feature sets; the list below describes the iPhone app.
+
+## Chat and offline tools
+
+The composer scrolls inside its existing frame. On iPhone, tap the expand icon for a full-screen editor. You can keep typing while a photo loads. Wait for its thumbnail, then tap Send. Changing draft, destination, or privacy session invalidates the old import.
+
+- **Check vision:** Open **Providers → your provider → Test image input**. Confirm the exact model ID and destination. This optional, potentially billable test sends a generated four-digit image and its fixed question, never a personal photo or conversation. A mismatch is inconclusive. Existing chats stay pinned to their original model, even if the default changes.
+- **No vision or no connection:** Attach photos and tap **Read locally** (also in each photo’s menu). Review the recognized text and possible subjects. Keep the photos or replace the draft photos with notes for a text-only model. Check **Send preview** for earlier photos and original files. This is not full visual reasoning.
+- **Original files:** With original-file uploads enabled, original JPEG, PNG, WebP and GIF uploads use image parts and keep the original bytes, including possible metadata. For a resized copy without source metadata, use **Attach image to draft** instead.
+- **Offline commands:** Try `/calc 12 * 4`, `/convert 32 F to C`, `/count some text`, `/checklist` or `/dedupe` followed by one item per line. Tap the CPU icon to review the result. **Use result** replaces the command and keeps attachments. No automatic send. `/local` followed by a question uses Apple Intelligence on supported devices only, with no cloud fallback. These commands use just the command text, not chat history, files, memory or keys.
+- **Skills & memory:** Select **Visual analyst**, **Task planner**, or **Debugging partner** for a regular provider-backed chat. Skills are optional instructions, not permission to execute external actions.
+
+## Included
+
+- Graphite reading surfaces, warm paper text, translucent controls, native Dynamic Type, VoiceOver labels and Reduce Motion support.
+- Chat, Images, Explore, Library, and Providers.
+- Custom HTTPS provider profiles and an NVIDIA NIM preset (`https://integrate.api.nvidia.com/v1`).
+- Per-provider model discovery from `/models`, searchable models, and an explicit exact-ID manual fallback.
+- Models show readable names (for example, `gpt-6.2-sol` → **GPT 6.2 Sol**). The picker shows and searches both the display name and the exact API ID; requests always use the latter.
+- Provider keys stored in Keychain with `WhenUnlockedThisDeviceOnly` accessibility.
+- Atomic, protected local conversation history.
+- Streaming OpenAI-compatible `/chat/completions`, cancellation, bounded responses, partial reply recovery, and no automatic retry.
+- Conversation routes pinned to the provider UUID and model selected when the thread begins.
+
+## Changes for 2.0.0 (13)
+
+- Unsent text, photos and file drafts restore after relaunch. Switching conversations offers Keep draft, Discard draft and Stay here.
+- Library filters by date, provider, model and conversation labels. Rename from the chat title menu, restore the reading position, see new-message counts and retry failed requests with their original attachments.
+- Favorite models lead the picker. Provider settings export to JSON without API keys or conversations. Model capability indicators use metadata supplied by the provider and show unknown when metadata is absent.
+- Choose the message long-press action from the chat title menu. Hardware keyboards support Command-Return to send from the composer, Command-F for Library search and Command-1 through Command-5 for navigation. Wide landscape layouts show chat and Library side by side.
+- Reply-complete notifications require opt-in under Privacy and shortcuts. Reply previews are hidden by default and stay generic for protected content. Delivery requires the reply to finish while iOS is still running the app in the background.
+- Attach up to four Photos or Files images directly beside the chat composer. Preview and remove photos before sending. Permuse makes a metadata-free JPEG copy on the iPhone, capped at 2,048 pixels and 1 MB per photo, while leaving the original unchanged. Image-only messages and follow-ups keep attachments in the pinned conversation context. The receiving model must support images.
+- The native iPhone tab bar uses the bottom edge of the window. The earlier iOS material pill and the large-text section picker sit directly above the home-indicator safe area. Android also keeps the navigator and composer together and hides the navigator while typing.
+- If a provider stops at its output length limit, the partial answer stays in the transcript. **Continue in draft** adds the end of that answer to an editable follow-up on the same model. Nothing is resent until you tap **Send**. If the provider reports a content filter, the app shows the reason instead.
+- **Chat tools → Send preview** shows how much text the next request includes. **Keep only the last 3 exchanges** omits older turns from that send without deleting history or restoring manually excluded messages. Above 1 MB of selected text, Permuse keeps your draft and asks you to trim it before contacting the provider. Model token limits may be lower.
+- For a signed TestFlight or App Store build, follow the [distribution guide](DEPLOYMENT.md). The [release status and feature priorities](STATUS.md) distinguish implemented work from checks that require Apple or a live provider.
+
+## The 1.8 design foundation
+
+The workspace extends its graphite background under the system bars, and tapping outside the chat composer dismisses the keyboard. Choose **Chat tools → Chat reading size** for Standard, Large or Extra large text. Tap **Quote** below a reply, or long-press a sent message and choose **Quote in reply**, to append an editable excerpt to your draft. These controls are also available in the Android edition.
+
+## New in 1.7
+
+Chat, the side menu and Images use the graphite glass theme. On iOS 26 the floating tab bar is Apple’s native Liquid Glass control. Earlier iOS versions use a material pill; accessibility text sizes use a section picker.
+
+With a provider and model selected, ask **“What’s the weather?”**. The first local request prompts for iOS location access. Permuse uses approximate coordinates for Open-Meteo and supplies the current conditions to the selected chat provider. Use **Chat tools → Live location** to control automatic lookups, or change the iOS permission in Settings.
+
+## New in 1.6
+
+Chat puts the model in the conversation header and keeps the composer close to the keyboard. While a reply streams, scroll back to read earlier messages; use the jump button to return to the latest reply. Images puts the prompt and image first, with provider and output options under **Image settings**. Explore groups tools by task, and Library and Providers use the same reading layout as the rest of the workspace.
+
+The drawer follows your finger from the leading edge, including in right-to-left layouts. Transitions keep text at full scale. Reduce Motion switches moving controls to immediate changes or short fades, and accessibility text sizes use a full-width section picker.
+
+## New in 1.5
+
+Open **Images** from the sidebar or tap **Create image** in a new chat. Select a saved provider, enter an image model ID that it supports, and describe the result. **Edit** accepts a photo or a gallery image. Open a finished image to share it, reuse its prompt, edit it, or attach it to a chat draft. The local gallery is separate from conversations. Generation and editing require the corresponding OpenAI-compatible image endpoints; the image model can differ from your chat model.
+
+Open **Explore**, or type a command in the composer:
+
+| Command | Action |
+| --- | --- |
+| /image followed by a description | Open Images with the prompt ready, review the destination and tap Generate. |
+| /skills | Pick or create a skill, import or export instruction Markdown, and manage global or project memories. Only notes you explicitly save are remembered. Temporary chats do not use them. |
+| /plugins | Run the calculator, unit converter or date tool offline. Connect an HTTPS MCP server using Streamable HTTP, JSON or SSE replies and an optional bearer token. Review calls before running them, then edit the result before adding it to your draft. |
+| /voice | Start a hands-free conversation using iPhone speech recognition, the selected chat model, and spoken replies. Pause or interrupt at any time. |
+| /search followed by a question | Search with a provider supporting the Responses API web search tool. Results show provider-supplied HTTPS citations. |
+| /canvas followed by text | Request a rewrite of one paragraph, compare, accept or undo the change, and return your document to chat. |
+| /preview | Review instructions, earlier messages and attachments, and omit items from the next request. |
+| /help | See capabilities, permissions and provider requirements. |
+
+**Providers → OpenAI API** sets the official API base URL. A ChatGPT subscription does not supply API credentials or cover API charges. Permuse does not sign in to ChatGPT, sync its history or install GPT Store apps. Its skills are declarative instructions; remote plugins use MCP. Provider capabilities and fees vary. Images, canvas, web and remote plugin calls can incur charges outside the chat token meter.
+
+## New in 1.4
+
+Tap **+** beside the composer. **Drive & Files** can open iCloud Drive or any compatible location enabled in the iPhone Files app, including Google Drive and OneDrive. Sign in to the cloud provider’s iOS app, enable it in **Files → Browse → … → Edit**, then choose files (up to 32 MB each). Where the provider supports folder selection, choose **Connect a folder** to browse and search it again later. For a Google-native document that Files cannot export, use the Google Docs app to export PDF or DOCX and share that copy. Previously imported copies remain on the phone when a folder is disconnected.
+
+**Ask your imported files** searches their extracted text on this device. Select passages across documents, add a question and review the draft. Cloud folder browsing searches names; content search covers only files already imported. Files, events, contact information and location are not automatically added to future drafts. As with other messages, anything you send becomes part of that conversation’s history.
+
+- **Location** lets you type a place or request a single location fix. Approximate coordinates are the default; exact coordinates require a separate selection and iOS Precise Location access. There is no background location tracking.
+- **Camera, scan & voice** lets you ask about a photo, turn selected scan pages into editable text, or dictate a message. Use an image-capable model for photos. Long-press an assistant reply and choose **Read aloud** for speech playback.
+- **Personal organizer** lets you select individual contact details, events from a seven-day window, or reminders from one of your lists. You can also explicitly create a calendar event or reminder.
+- **Permissions & connections** shows the current access settings. iOS requests permission when you use a tool. You can revoke access from Settings or disconnect a folder in Drive & Files.
+
+## New in 1.3
+
+Long-press a question to **Edit and resend**, then swipe between versions under **+ → Compare prompt versions**. Use the conversation map to return to another branch. Save whole messages from their menus, or bookmark just one code block.
+
+**Projects and files** groups chats, instructions and source files. Start a project chat and select the pages or sections to include. **Search all chats** jumps to a matching message. **Prompt templates** support named fields like [language]. **Create handoff brief** asks the current provider for an editable summary to use in a fresh chat.
+
+**Privacy and shortcuts** protects the app with Face ID or device passcode. Open a project and choose **Protect with Face ID or passcode** to lock only that project. Protected chats, files, and bookmarks are hidden until you unlock it, and project access expires when the app backgrounds. A **temporary chat** keeps its transcript and attachments in memory. Closing it discards them locally; the selected provider has its own retention policy. In Shortcuts, pass selected or dictated text and an optional preset to **Prepare Permuse Draft**. You can assign that shortcut to the Action Button on supported iPhones.
+
+**Usage and spending** groups reported token usage by provider and model and estimates cost using your input and output prices per million tokens. Missing counts and unknown costs are marked. The monthly budget alert is local to the app.
+
+### File compatibility
+
+Use the Files picker under **+ → Projects and files**, or share a file to Permuse and import it from the shared inbox. Permuse keeps the original locally. It accepts individual regular files up to **32 MB**, including unknown extensions.
+
+| Input | Options |
+| --- | --- |
+| PDF | Select page text with citations back to the local PDF, or attach a scanned page as an image to a vision model. |
+| Text, code, CSV, JSON, HTML, RTF | Review extracted text and include it in the draft. |
+| DOCX, PPTX, XLSX, OpenDocument, EPUB | Select document text, slides, sheets or sections; layout and embedded media remain in the original. |
+| Images | Attach a resized JPEG to a vision model. |
+| ZIP and other formats, including binary, audio and video | Retain and share the original, preview where supported by iOS, or attach it to a compatible provider. Generic ZIPs show a listing of names. |
+| Webpage | Open **Bring a webpage into chat**, read an HTTPS URL, and choose paragraphs for the draft. The original link is retained. Signed-in, redirected or JavaScript-only pages may need text shared from Safari. |
+
+To send original bytes, enable **Accept original file attachments** for a provider that supports file parts in chat completions. A model can only interpret the formats it supports. Text extraction is bounded to 240 KB per file and 150 PDF pages; a single draft supports 100 KB of text. Directories are not imported.
+
+## New in 1.2
+
+- Long-press a message and choose **Branch from here** to continue from that point on another model. Both conversations remain in the library.
+- Open **+ → Model presets** to save the current provider, model and effort with reusable instructions.
+- From Safari or Notes choose **Share → Permuse**. Save the draft, then open the shared inbox under **+**. Review the text and destination before sending. The app and extension require matching App Group provisioning.
+- In **+ → Compose**, choose **Attach photos** or **Attach photos from Files**. Sending shares the prepared images with your selected model. Follow-ups include earlier photos unless you omit their messages in **Send preview**.
+- **+ → Find in chat** jumps to a message; **Export Markdown** writes the conversation to Files with code fences preserved. Images are represented by a label in the export.
+- Replies record elapsed time and the provider-reported model and token count when supplied. Enable **Request token counts** only on providers supporting streaming usage events.
+- The app opts into high refresh rates on supported phones, avoids re-rendering unchanged message rows while streaming, and uses system-driven animations that respect Reduce Motion. Actual frame rate depends on hardware and load.
+
+## Build and verify (macOS)
+
+Use Xcode 26.2 and the iOS 26.2 simulator runtime for local UI testing. Normal CI runs Core/package checks and the unsigned archive. To run the app and UI suites on iOS 26.2 and 18.5, dispatch **Build Permuse for iPhone** with **simulator_tests** enabled. The optional simulator jobs run in parallel with packaging. From the root of a Git checkout, run the following commands.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer
+bash scripts/xcodegen.sh  # downloads XcodeGen 2.44.1 and checks its SHA-256
+swift test
+xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.2' -parallel-testing-enabled NO
+bash scripts/package.sh   # creates the unsigned arm64 iPhoneOS IPA and source ZIP in dist/
+(cd dist && shasum -a 256 -c SHA256SUMS)
+```
+
+For a local build from the source ZIP rather than Git, run the first three commands and open `Permuse.xcodeproj` in Xcode. The source packaging/verification step requires a Git checkout of the exact revision. Tool versions and source are pinned; a fresh Xcode archive is not promised to be byte-for-byte identical to the published IPA.
+
+See [releases](https://github.com/YoussefElb-Dev/permuse-ios/releases) for published unsigned IPAs, matching source, checksums and build records. Follow the [sideloading guide](SIDeloading.md) to sign the app and share extension for personal use.
+
+## Configure a provider
+
+1. Open **Providers** and choose OpenAI API, NVIDIA NIM or Custom provider.
+2. Enter the provider's HTTPS API root, its bearer key, and optionally an exact model ID.
+3. Save. Permuse asks that provider's `/models` endpoint and keeps its catalog separate from every other provider.
+4. Start a new conversation, choose a model, and send. The composer always shows the pinned provider and model.
+5. Tap **Effort** at the top of the chat to choose **Auto**, **Low**, **Medium**, or **High** for subsequent messages in this conversation. Auto omits `reasoning_effort` and uses the provider default. Explicit levels require support from the selected model; switch back to Auto if the provider rejects them.
+
+A provider must support the OpenAI-compatible JSON shapes for `GET /models` and `POST /chat/completions`. Streaming uses Server-Sent Events with `data:` records and `[DONE]`.
