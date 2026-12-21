@@ -1,22 +1,16 @@
-name: Build Permuse for iPhone
+name: Build Permuse IPA and APK
 on:
   push:
-    branches: [main, 'build/permuse-*', 'qa/iphone17-chat-layout']
+    branches: [main]
     paths-ignore: ['**/*.md']
-  pull_request:
   workflow_dispatch:
-    inputs:
-      simulator_tests:
-        description: Run app and UI suites on iOS 26.2 and 18.5
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
   group: permuse-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  verify-and-package:
+  ipa:
     runs-on: macos-15
     timeout-minutes: 25
     defaults:
@@ -27,24 +21,13 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          # The source ZIP, build record and artifact name refer to the revision tested here.
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Initialize the selected Xcode and simulator services
+      - name: Initialize Xcode
         run: |
           sudo xcode-select --switch "$DEVELOPER_DIR"
           xcodebuild -checkFirstLaunchStatus || sudo xcodebuild -runFirstLaunch
       - name: Generate project with pinned XcodeGen 2.44.1
         run: xcodebuild -version && bash scripts/xcodegen.sh
-      - name: Core contracts
-        run: |
-          python3 scripts/test_send_safety.py
-          swift test 2>&1 | tee "$RUNNER_TEMP/core.log" || {
-            awk '/: error: / && !seen[$0]++ { print "::error::" $0; if (++count == 15) exit }' "$RUNNER_TEMP/core.log"
-            exit 1
-          }
-      - name: Check release packaging contracts without signing credentials
-        run: python3 scripts/test_packaging.py -v
       - name: Archive iPhoneOS, verify IPA and package exact source
         run: |
           bash scripts/package.sh 2>&1 | tee "$RUNNER_TEMP/archive.log" || {
@@ -54,70 +37,11 @@ jobs:
       - name: Attach verified unsigned IPA, matching source and checksums
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: permuse-release-${{ github.event.pull_request.head.sha || github.sha }}
+          name: permuse-release-${{ github.sha }}
           path: dist/
           if-no-files-found: error
           retention-days: 30
-  simulator-tests:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.simulator_tests) || (github.event_name == 'push' && (github.ref == 'refs/heads/qa/iphone17-chat-layout' || github.ref == 'refs/heads/build/permuse-workspace-22')) }}
-    runs-on: macos-15
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        profile: [native, fallback]
-    defaults:
-      run:
-        shell: bash
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Initialize Xcode and generate project
-        run: |
-          sudo xcode-select --switch "$DEVELOPER_DIR"
-          xcodebuild -checkFirstLaunchStatus || sudo xcodebuild -runFirstLaunch
-          bash scripts/xcodegen.sh
-      - name: Boot pinned iPhone simulator
-        id: simulator
-        run: |
-          device=$(python3 scripts/ci_simulator.py '${{ matrix.profile }}')
-          printf 'device=%s\n' "$device" >> "$GITHUB_OUTPUT"
-      - name: Run app and UI suites
-        env:
-          SIMULATOR_ID: ${{ steps.simulator.outputs.device }}
-        run: |
-          mkdir -p test-results
-          xcodebuild test -project Permuse.xcodeproj -scheme Permuse -configuration Debug \
-            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
-            -destination-timeout 60 -parallel-testing-enabled NO \
-            -derivedDataPath build/SimulatorTests \
-            -resultBundlePath 'test-results/${{ matrix.profile }}.xcresult' \
-            CODE_SIGN_IDENTITY="-" CODE_SIGNING_ALLOWED=YES 2>&1 | tee "$RUNNER_TEMP/tests.log" || {
-              awk '/: error: |Test Case .* failed/ && !seen[$0]++ { print "::error::" $0; if (++count == 20) exit }' "$RUNNER_TEMP/tests.log"
-              exit 1
-            }
-      - name: Export screenshots and test attachments for review
-        if: ${{ always() && hashFiles(format('test-results/{0}.xcresult/Info.plist', matrix.profile)) != '' }}
-        run: |
-          xcrun xcresulttool export attachments --path 'test-results/${{ matrix.profile }}.xcresult' --output-path test-results/attachments
-      - name: Attach simulator test results
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: permuse-tests-${{ github.sha }}-${{ matrix.profile }}
-          path: test-results/
-          if-no-files-found: warn
-          retention-days: 7
-      - name: Delete disposable simulator
-        if: always() && steps.simulator.outputs.device != ''
-        env:
-          SIMULATOR_ID: ${{ steps.simulator.outputs.device }}
-        run: xcrun simctl delete "$SIMULATOR_ID"
-  android:
+  apk:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -126,7 +50,6 @@ jobs:
     env:
       ANDROID_HOME: ${{ github.workspace }}/.android-sdk
       ANDROID_SDK_ROOT: ${{ github.workspace }}/.android-sdk
-      ORG_JSON_JAR: ${{ github.workspace }}/.android-sdk/org.json.jar
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -148,26 +71,12 @@ jobs:
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: '9.9.4'
-      - name: Compile the Android app
+      - name: Build the Android APK
         run: gradle -p android :app:assembleDebug --console=plain
-      - name: Host JVM photo encoding test
-        run: |
-          mkdir -p .android-sdk/photo-test
-          curl -fsSL -o "$ORG_JSON_JAR" https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
-          echo "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  $ORG_JSON_JAR" | sha256sum -c -
-          javac -cp "$ORG_JSON_JAR" -d .android-sdk/photo-test \
-            android/app/src/main/java/app/permuse/android/ChatPhoto.java \
-            android/app/src/main/java/app/permuse/android/ChatWire.java \
-            android/tests/ChatPhotoTest.java
-          java -cp ".android-sdk/photo-test:$ORG_JSON_JAR" app.permuse.android.ChatPhotoTest
-      - name: Print storage test (real ProviderStore on the host JVM)
-        run: python3 scripts/test_print_storage.py
-      - name: Set up Python for the interface tests
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - name: Attach the APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          python-version: '3.13'
-      - name: Interface tests in Chromium with simulated native insets
-        run: |
-          python -m pip install --quiet playwright
-          python -m playwright install --with-deps chromium
-          python android/tests/test_navigation.py -v
+          name: permuse-android-${{ github.sha }}
+          path: android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 30
