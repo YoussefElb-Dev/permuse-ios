@@ -60,7 +60,7 @@ struct WorkspaceSurfaces: ViewModifier {
                     }
                 }.privacySensitive()
             }
-            .fullScreenCover(isPresented: $temporary) { TemporaryRoom(studio: studio.temporary()) }
+            .fullScreenCover(isPresented: $temporary) { NavigationStack { TemporaryRoom(parent: studio) } }
     }
 
     private var available: Bool {

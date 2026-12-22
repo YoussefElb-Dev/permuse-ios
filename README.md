@@ -122,7 +122,9 @@ To send original bytes, enable **Accept original file attachments** for a provid
 
 ## Build and verify (macOS)
 
-Use Xcode 26.2 and the iOS 26.2 simulator runtime for local UI testing. Normal CI runs Core/package checks and the unsigned archive. To run the app and UI suites on iOS 26.2 and 18.5, dispatch **Build Permuse for iPhone** with **simulator_tests** enabled. The optional simulator jobs run in parallel with packaging. From the root of a Git checkout, run the following commands.
+Pushes to `main` build the unsigned IPA and debug APK. For full validation, dispatch **Build Permuse IPA and APK** with **simulator_tests** enabled. This also runs Swift Core, Android lint, JVM, Chromium and contract checks, and the app and UI suites on iPhone 17 (iOS 26.2) and iPhone 16 Pro (iOS 18.5).
+
+For local testing with Xcode 26.2 and the iOS 26.2 runtime, run these commands from the root of a Git checkout.
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer

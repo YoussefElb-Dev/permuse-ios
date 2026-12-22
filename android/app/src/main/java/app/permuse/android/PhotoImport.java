@@ -6,7 +6,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
-import android.media.ExifInterface;
+import androidx.exifinterface.media.ExifInterface;
 import android.net.Uri;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -19,7 +19,6 @@ import java.util.List;
 /** Read user-selected content URIs once, on the worker. No path or library access. */
 final class PhotoImport {
     private static final int MAX_INPUT_BYTES = 32 * 1024 * 1024;
-    private static final int MAX_BUDGET_BYTES = 4 * 1_000_000;
     private static final int MAX_SIDE = 2048;
 
     final ChatPhoto photo;
@@ -28,21 +27,19 @@ final class PhotoImport {
     PhotoImport(ContentResolver resolver, List<Uri> uris, String thread, String base, String model) throws IOException {
         if (uris == null || uris.isEmpty() || uris.size() > ChatPhoto.MAX_PHOTOS) throw new IOException("Select one to four photos.");
         List<byte[]> encoded = new ArrayList<>();
-        List<String> previews = new ArrayList<>();
-        // Split the request budget so four photos still fit.
-        int perPhoto = MAX_BUDGET_BYTES / uris.size();
+        String firstPreview = null;
         for (Uri uri : uris) {
             if (uri == null || !"content".equals(uri.getScheme())) throw new IOException("Select photos from Files.");
             Bitmap upright = upright(resolver, uri);
             try {
-                encoded.add(encode(upright, perPhoto));
-                previews.add(thumbnail(upright));
+                encoded.add(encode(upright, ChatPhoto.MAX_JPEG_BYTES));
+                if (firstPreview == null) firstPreview = thumbnail(upright);
             } finally {
                 upright.recycle();
             }
         }
         photo = new ChatPhoto(encoded, thread, base, model);
-        preview = previews.get(0);
+        preview = firstPreview;
     }
 
     private static Bitmap upright(ContentResolver resolver, Uri uri) throws IOException {

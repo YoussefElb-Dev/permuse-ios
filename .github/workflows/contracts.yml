@@ -4,10 +4,15 @@ on:
     branches: [main]
     paths-ignore: ['**/*.md']
   workflow_dispatch:
+    inputs:
+      simulator_tests:
+        description: Run Core, Android, contract and iPhone simulator tests alongside packaging
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: permuse-${{ github.workflow }}-${{ github.ref }}
+  group: permuse-${{ github.workflow }}-${{ github.ref }}-${{ inputs.simulator_tests || false }}
   cancel-in-progress: true
 jobs:
   ipa:
@@ -19,7 +24,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Initialize Xcode
@@ -28,6 +33,9 @@ jobs:
           xcodebuild -checkFirstLaunchStatus || sudo xcodebuild -runFirstLaunch
       - name: Generate project with pinned XcodeGen 2.44.1
         run: xcodebuild -version && bash scripts/xcodegen.sh
+      - name: Swift Core tests
+        if: inputs.simulator_tests
+        run: swift test
       - name: Archive iPhoneOS, verify IPA and package exact source
         run: |
           bash scripts/package.sh 2>&1 | tee "$RUNNER_TEMP/archive.log" || {
@@ -35,7 +43,7 @@ jobs:
             exit 1
           }
       - name: Attach verified unsigned IPA, matching source and checksums
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: permuse-release-${{ github.sha }}
           path: dist/
@@ -49,13 +57,14 @@ jobs:
         shell: bash
     env:
       ANDROID_HOME: ${{ github.workspace }}/.android-sdk
+      ORG_JSON_JAR: ${{ github.workspace }}/.android-sdk/org.json.jar
       ANDROID_SDK_ROOT: ${{ github.workspace }}/.android-sdk
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set up Temurin JDK 17
-        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
@@ -65,18 +74,110 @@ jobs:
           curl -fsSL -o cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
           unzip -q cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
           mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
-          ({ yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null) || true
+          { yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
       - name: Set up Gradle 9.9.4
-        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           gradle-version: '9.9.4'
       - name: Build the Android APK
         run: gradle -p android :app:assembleDebug --console=plain
       - name: Attach the APK
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: permuse-android-${{ github.sha }}
           path: android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Host JVM photo encoding test
+        if: inputs.simulator_tests
+        run: |
+          mkdir -p .android-sdk/photo-test
+          curl -fsSL -o "$ORG_JSON_JAR" https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar
+          echo "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  $ORG_JSON_JAR" | sha256sum -c -
+          javac -cp "$ORG_JSON_JAR" -d .android-sdk/photo-test \
+            android/app/src/main/java/app/permuse/android/ChatPhoto.java \
+            android/app/src/main/java/app/permuse/android/ChatWire.java \
+            android/tests/ChatPhotoTest.java
+          java -cp ".android-sdk/photo-test:$ORG_JSON_JAR" app.permuse.android.ChatPhotoTest
+      - name: Print storage test (real ProviderStore on the host JVM)
+        if: inputs.simulator_tests
+        run: python3 scripts/test_print_storage.py
+      - name: Set up Python for the interface tests
+        if: inputs.simulator_tests
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Interface tests in Chromium with simulated native insets
+        if: inputs.simulator_tests
+        run: |
+          python -m pip install --quiet playwright==1.66.1
+          python -m playwright install --with-deps chromium
+          python android/tests/test_navigation.py -v
+      - name: Check Android lint, packaging and cross-platform contracts
+        if: inputs.simulator_tests
+        run: |
+          gradle -p android :app:lintDebug --console=plain
+          python -m unittest discover -s scripts -v
+          for test in scripts/*-contract.mjs; do node "$test"; done
+  simulator-tests:
+    if: inputs.simulator_tests
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [native, fallback]
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Initialize Xcode and generate project
+        run: |
+          sudo xcode-select --switch "$DEVELOPER_DIR"
+          xcodebuild -checkFirstLaunchStatus || sudo xcodebuild -runFirstLaunch
+          xcodebuild -version
+          xcrun simctl list runtimes
+          bash scripts/xcodegen.sh
+      - name: Boot pinned iPhone simulator
+        id: simulator
+        run: |
+          device=$(python3 scripts/ci_simulator.py '${{ matrix.profile }}')
+          printf 'device=%s\n' "$device" >> "$GITHUB_OUTPUT"
+      - name: Run app and UI suites
+        env:
+          SIMULATOR_ID: ${{ steps.simulator.outputs.device }}
+        run: |
+          mkdir -p test-results
+          xcodebuild test -project Permuse.xcodeproj -scheme Permuse -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -destination-timeout 60 -parallel-testing-enabled NO \
+            -derivedDataPath build/SimulatorTests \
+            -resultBundlePath 'test-results/${{ matrix.profile }}.xcresult' \
+            CODE_SIGN_IDENTITY="-" CODE_SIGNING_ALLOWED=YES 2>&1 | tee "$RUNNER_TEMP/tests.log" || {
+              awk '/: error: |Test Case .* failed/ && !seen[$0]++ { print "::error::" $0; if (++count == 20) exit }' "$RUNNER_TEMP/tests.log"
+              exit 1
+            }
+      - name: Export screenshots and test attachments for review
+        if: ${{ always() && hashFiles(format('test-results/{0}.xcresult/Info.plist', matrix.profile)) != '' }}
+        run: |
+          xcrun xcresulttool export attachments --path 'test-results/${{ matrix.profile }}.xcresult' --output-path test-results/attachments
+      - name: Attach simulator test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: permuse-tests-${{ github.sha }}-${{ matrix.profile }}
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Delete disposable simulator
+        if: always() && steps.simulator.outputs.device != ''
+        env:
+          SIMULATOR_ID: ${{ steps.simulator.outputs.device }}
+        run: xcrun simctl delete "$SIMULATOR_ID"

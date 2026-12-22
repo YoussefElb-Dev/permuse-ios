@@ -30,6 +30,8 @@ public final class MainActivity extends Activity {
     private int active = -1;
     private boolean foreground;
     private static final int PICK_PHOTO = 82;
+    private static final int EXPORT_PRINT = 83;
+    private String exportingPrint;
     private ChatPhoto photo;
     private String pickerThread, pickerBase, pickerModel;
     private int insetTopPx, insetRightPx, insetBottomPx, insetLeftPx, imeBottomPx;
@@ -70,8 +72,15 @@ public final class MainActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
                 String path = u.getPath();
-                if (ORIGIN.equals(u.getScheme()+"://"+u.getAuthority()) && "GET".equals(request.getMethod()) &&
-                    ("/index.html".equals(path) || "/style.css".equals(path) || "/app.js".equals(path))) {
+                boolean local = ORIGIN.equals(u.getScheme()+"://"+u.getAuthority()) && "GET".equals(request.getMethod());
+                if (local && !request.isForMainFrame() && path != null && path.startsWith("/prints/")) {
+                    String id = path.substring("/prints/".length());
+                    try {
+                        return new WebResourceResponse(store.printMime(id), null, 200, "OK",
+                                java.util.Collections.singletonMap("Cache-Control", "no-store"), store.openPrint(id));
+                    } catch (IOException ignored) { /* Deny missing or unpublished prints. */ }
+                }
+                if (local && ("/index.html".equals(path) || "/style.css".equals(path) || "/app.js".equals(path))) {
                     try {
                         String mime = path.endsWith("html") ? "text/html" : path.endsWith("css") ? "text/css" : "application/javascript";
                         return new WebResourceResponse(mime, "UTF-8", getAssets().open(path.substring(1)));
@@ -275,7 +284,8 @@ public final class MainActivity extends Activity {
                 result(id,true,store.setLocation(args.getBoolean("enabled"))); return;
             case "removePhoto":
                 if (active != -1) throw new IOException("Finish the current request first.");
-                if (photo != null && photo.id.equals(args.optString("photoId"))) photo = null;
+                if (photo != null && !photo.id.equals(args.optString("photoId"))) throw new IOException("The attached photo changed.");
+                photo = null;
                 result(id,true,true); return;
             case "pickPhoto":
                 if (active != -1 || !foreground || photo != null) throw new IOException("Finish the current action or remove the existing photo first.");
@@ -299,11 +309,21 @@ public final class MainActivity extends Activity {
                 active = id;
                 start(id, () -> store.loadPrints());
                 return;
-            case "savePrints":
+            case "clearPrints":
                 if (active != -1) throw new IOException("Finish or stop the current request first.");
                 active = id;
-                final JSONArray prints = args.optJSONArray("prints") == null ? new JSONArray() : args.optJSONArray("prints");
-                start(id, () -> store.savePrints(prints));
+                start(id, store::clearPrints);
+                return;
+            case "exportPrint":
+                if (active != -1) throw new IOException("Finish or stop the current request first.");
+                String printId = args.getString("id");
+                String mime = store.printMime(printId);
+                String extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+                String suffix = (extension == null || extension.isEmpty()) ? "png" : extension;
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType(mime).putExtra(Intent.EXTRA_TITLE, "permuse-print." + suffix), EXPORT_PRINT);
+                exportingPrint = printId;
+                active = id;
                 return;
             case "checkModel":
                 if (active != -1) throw new IOException("Finish or stop the current request first.");
@@ -351,12 +371,15 @@ public final class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        // The system can kill this activity while the document picker is open.
-        if (active != -1 && pickerThread != null) {
+        // The system can kill this activity while a document picker is open.
+        if (active != -1 && (pickerThread != null || exportingPrint != null)) {
             out.putInt("activeRequest", active);
-            out.putString("pickerThread", pickerThread);
-            out.putString("pickerBase", pickerBase);
-            out.putString("pickerModel", pickerModel);
+            if (pickerThread != null) {
+                out.putString("pickerThread", pickerThread);
+                out.putString("pickerBase", pickerBase);
+                out.putString("pickerModel", pickerModel);
+            }
+            if (exportingPrint != null) out.putString("exportingPrint", exportingPrint);
         }
     }
 
@@ -367,11 +390,35 @@ public final class MainActivity extends Activity {
             pickerThread = saved.getString("pickerThread");
             pickerBase = saved.getString("pickerBase");
             pickerModel = saved.getString("pickerModel");
+            exportingPrint = saved.getString("exportingPrint");
         }
     }
 
     @Override protected void onActivityResult(int request, int resultCode, Intent data) {
         super.onActivityResult(request, resultCode, data);
+        if (request == EXPORT_PRINT && active != -1 && exportingPrint != null) {
+            String printId = exportingPrint;
+            exportingPrint = null;
+            Uri target = data == null ? null : data.getData();
+            if (resultCode != RESULT_OK || target == null || !"content".equals(target.getScheme())) {
+                finish(active, true, false);
+                return;
+            }
+            start(active, () -> {
+                try (InputStream input = store.openPrint(printId);
+                     OutputStream output = getContentResolver().openOutputStream(target, "wt")) {
+                    if (output == null) throw new IOException("Cannot open the selected destination.");
+                    byte[] buffer = new byte[32768];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        if (Thread.currentThread().isInterrupted()) throw new IOException("Export stopped.");
+                        output.write(buffer, 0, count);
+                    }
+                }
+                return true;
+            });
+            return;
+        }
         if (request != PICK_PHOTO || active == -1 || pickerThread == null) return;
         final int id = active;
         final String thread = pickerThread, base = pickerBase, model = pickerModel;
@@ -380,7 +427,11 @@ public final class MainActivity extends Activity {
         final List<Uri> uris = new ArrayList<>();
         ClipData clip = data.getClipData();
         if (clip != null) {
-            for (int i = 0; i < clip.getItemCount() && uris.size() < ChatPhoto.MAX_PHOTOS; i++) uris.add(clip.getItemAt(i).getUri());
+            if (clip.getItemCount() > ChatPhoto.MAX_PHOTOS) {
+                finish(id, false, "Select up to four photos.");
+                return;
+            }
+            for (int i = 0; i < clip.getItemCount(); i++) uris.add(clip.getItemAt(i).getUri());
         } else if (data.getData() != null) {
             uris.add(data.getData());
         }
@@ -413,7 +464,7 @@ public final class MainActivity extends Activity {
     }
     private void stopWork() {
         if (active == -1) return;
-        int id = active; active = -1; pickerThread = null;
+        int id = active; active = -1; pickerThread = null; exportingPrint = null;
         weather.cancel(); if (job != null) job.cancel(true); store.cancel(); job = null;
         result(id,false,"Stopped by you.");
     }

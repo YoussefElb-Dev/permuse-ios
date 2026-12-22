@@ -49,6 +49,7 @@
 
   /* Bridge State */
   let nextRequestId = 1;
+  const MAX_BRIDGE_CHARS = 160000; // MainActivity.Bridge.invoke, after JSON escaping
   const pendingCalls = new Map();
 
   function bridgeAvailable() {
@@ -76,14 +77,19 @@
         reject(new Error('Native Android bridge is unavailable in this environment.'));
         return;
       }
-      if (op === 'saveProvider' && (appState.pickingPhoto || appState.photo)) {
+      if (op === 'saveProvider' && (appState.photoAction || appState.photo)) {
         reject(new Error('Remove the attached photo before changing provider settings.'));
         return;
       }
       const id = nextRequestId++;
+      const request = JSON.stringify({ id, op, args: args || {} });
+      if (request.length > MAX_BRIDGE_CHARS) {
+        reject(new Error('Request too large. Shorten your input and try again.'));
+        return;
+      }
       pendingCalls.set(id, { resolve, reject, op });
       try {
-        window.Permuse.invoke(JSON.stringify({ id, op, args: args || {} }));
+        window.Permuse.invoke(request);
       } catch (err) {
         pendingCalls.delete(id);
         reject(err instanceof Error ? err : new Error(String(err)));
@@ -110,9 +116,10 @@
     activeThreadId: '',
     sending: false,
     pendingUserMessage: null,
-    pickingPhoto: false,
+    photoAction: null,
     photo: null,
     generatingImage: false,
+    clearingPrints: false,
     fetchingModels: false,
     checkingModel: false,
     models: [],
@@ -263,8 +270,8 @@
     return 'png';
   }
 
-  function printDataUrl(print) {
-    return 'data:' + sanitizeMime(print.mime) + ';base64,' + print.base64;
+  function printUrl(print) {
+    return '/prints/' + print.id;
   }
 
   function isProviderConfigured() {
@@ -455,52 +462,38 @@
     showToast('Added quote to reply draft', false);
   }
 
-  function loadStoredPrints() {
-    // Prints live in native storage; localStorage only keeps a fallback copy.
+  function validPrint(item) {
+    return item && typeof item.id === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(item.id);
+  }
+
+  async function loadNativePrints() {
+    if (!bridgeAvailable()) return [];
     try {
-      const raw = window.localStorage.getItem(GALLERY_STORAGE_KEY);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      return parsed.filter((item) => item && typeof item.base64 === 'string' && item.base64.length > 0);
-    } catch (_) {
+      const prints = await invokeNative('loadPrints', {});
+      if (!Array.isArray(prints)) throw new Error('Invalid gallery response.');
+      return prints.filter(validPrint).slice(0, MAX_STORED_PRINTS);
+    } catch (error) {
+      showToast(error.message || 'Could not load local prints.', true);
       return [];
     }
   }
 
-  async function loadNativePrints() {
-    if (!bridgeAvailable()) return loadStoredPrints();
-    // The test bridge may only script specific ops; a missing one must not break boot.
+  async function clearGallery() {
+    if (appState.clearingPrints || appState.generatingImage) return;
+    appState.clearingPrints = true;
+    renderImagesView();
     try {
-      const prints = await invokeNative('loadPrints', {});
-      return Array.isArray(prints) ? prints.filter((item) => item && typeof item.base64 === 'string' && item.base64.length > 0) : [];
-    } catch (_) {
-      return loadStoredPrints();
-    }
-  }
-
-  function persistPrints() {
-    const list = appState.prints.slice(0, MAX_STORED_PRINTS);
-    if (bridgeAvailable()) {
-      // Metadata index only, so the gallery survives even if native storage is wiped.
-      try {
-        window.localStorage.setItem(GALLERY_STORAGE_KEY, JSON.stringify(list.map(({ base64, ...meta }) => meta)));
-      } catch (_) { /* ignore storage errors */ }
-      invokeNative('savePrints', { prints: list }).catch(() => {});
-      return;
-    }
-    while (list.length > 0) {
-      try {
-        window.localStorage.setItem(GALLERY_STORAGE_KEY, JSON.stringify(list));
-        return;
-      } catch (_) {
-        list.pop();
-      }
-    }
-    try {
-      window.localStorage.removeItem(GALLERY_STORAGE_KEY);
-    } catch (_) {
-      /* ignore storage errors */
+      await invokeNative('clearPrints', {});
+      appState.prints = [];
+      appState.currentPrintId = '';
+      try { window.localStorage.removeItem(GALLERY_STORAGE_KEY); } catch (_) { /* Legacy cache only. */ }
+      renderLibrary();
+      showToast('Local prints cleared', false);
+    } catch (error) {
+      showToast(error.message || 'Could not clear local prints.', true);
+    } finally {
+      appState.clearingPrints = false;
+      renderImagesView();
     }
   }
 
@@ -901,13 +894,14 @@
       ? 'Default image model: ' + appState.imageModel
       : 'Leave blank to use your saved default image model.';
 
-    dom.imageGenerateBtn.disabled = appState.generatingImage;
+    dom.imageGenerateBtn.disabled = appState.generatingImage || appState.clearingPrints;
+    dom.clearGalleryBtn.disabled = dom.imageGenerateBtn.disabled;
     dom.imageGenerateBtn.textContent = appState.generatingImage ? 'Generating...' : 'Generate print';
     dom.imageStopBtn.hidden = !appState.generatingImage;
 
     const current = appState.prints.find((p) => p.id === appState.currentPrintId) || appState.prints[0] || null;
     if (current) {
-      const dataUrl = printDataUrl(current);
+      const dataUrl = printUrl(current);
       dom.currentPrintCard.hidden = false;
       dom.currentPrintImg.src = dataUrl;
       dom.currentPrintImg.alt = current.prompt || 'Generated image print';
@@ -918,6 +912,12 @@
       dom.currentPrintDownload.download = 'permuse-print.' + extensionForMime(sanitizeMime(current.mime));
     } else {
       dom.currentPrintCard.hidden = true;
+      dom.currentPrintImg.removeAttribute('src');
+      dom.currentPrintImg.alt = '';
+      dom.currentPrintDownload.removeAttribute('href');
+      dom.currentPrintPrompt.textContent = '';
+      dom.currentPrintModel.textContent = '';
+      dom.currentPrintTime.textContent = '';
     }
 
     dom.galleryTitle.textContent = 'Local prints (' + appState.prints.length + ')';
@@ -937,7 +937,7 @@
       });
 
       const img = document.createElement('img');
-      img.src = printDataUrl(print);
+      img.src = printUrl(print);
       img.alt = print.prompt || 'Saved print';
 
       const caption = document.createElement('span');
@@ -1074,7 +1074,7 @@
       if (entry.type === 'print') {
         const thumb = document.createElement('img');
         thumb.className = 'library-thumb';
-        thumb.src = printDataUrl(entry.print);
+        thumb.src = printUrl(entry.print);
         thumb.alt = entry.print.prompt || 'Saved print';
         card.appendChild(thumb);
       }
@@ -1271,26 +1271,27 @@
     const offline = localPattern.test(dom.chatInput.value.trim());
     dom.chatSendBtn.setAttribute('aria-label', offline ? 'Run offline' : 'Send message');
     dom.chatSendBtn.classList.toggle('offline', offline);
-    const {sending, pickingPhoto, photo} = appState;
-    dom.chatSendBtn.disabled = sending || pickingPhoto || (!photo && !dom.chatInput.value.trim());
-    dom.attachPhoto.disabled = sending || pickingPhoto || Boolean(photo);
-    dom.weatherQuickBtn.disabled = sending || pickingPhoto || Boolean(photo);
-    dom.photoDraft.hidden = !photo && !pickingPhoto;
-    // The status text is identity: "preparing" only while the picker runs, never for a finished photo.
+    const {sending, photoAction, photo} = appState;
+    const busy = sending || Boolean(photoAction);
+    dom.chatSendBtn.disabled = busy || (!photo && !dom.chatInput.value.trim());
+    dom.attachPhoto.disabled = busy || Boolean(photo);
+    dom.weatherQuickBtn.disabled = busy || Boolean(photo);
+    dom.photoDraft.hidden = !photo && !photoAction;
     const count = photo && Number(photo.count) > 0 ? Number(photo.count) : 1;
-    dom.photoStatus.hidden = !pickingPhoto;
-    dom.photoStatus.textContent = pickingPhoto ? 'Preparing photo…' : '';
+    dom.photoStatus.hidden = !photoAction;
+    dom.photoStatus.textContent = photoAction === 'pick' ? 'Preparing photo…'
+      : photoAction === 'remove' ? 'Removing photo…' : '';
     if (photo) {
       dom.photoPreview.title = (count > 1 ? count + ' photos · ' : '') + 'kept in this chat · ' + appState.model;
     }
-    dom.photoPreview.setAttribute('aria-label', pickingPhoto ? 'Preparing photo'
+    dom.photoPreview.setAttribute('aria-label', photoAction === 'pick' ? 'Preparing photo'
       : (photo ? (count > 1 ? count + ' photos attached · ' : 'Photo attached · ') + appState.model : 'Attached photo'));
-    dom.removePhoto.disabled = sending || pickingPhoto;
+    dom.removePhoto.disabled = busy;
     dom.photoPreview.hidden = !photo;
   }
 
   function canChangeChat() {
-    if (!appState.photo && !appState.pickingPhoto && !appState.sending) return true;
+    if (!appState.photo && !appState.photoAction && !appState.sending) return true;
     showToast('Finish sending or remove the photo before changing chats.', true);
     return false;
   }
@@ -1307,7 +1308,7 @@
       setActiveView('providers');
       return;
     }
-    appState.pickingPhoto = true;
+    appState.photoAction = 'pick';
     updateComposer();
     try {
       const photo = await invokeNative('pickPhoto', {threadId: appState.activeThreadId});
@@ -1317,7 +1318,7 @@
     } catch (err) {
       showToast(err.message || 'Could not prepare photo.', true);
     } finally {
-      appState.pickingPhoto = false;
+      appState.photoAction = null;
       updateComposer();
     }
   }
@@ -1329,19 +1330,17 @@
   }
 
   async function removePhoto() {
-    if (!appState.photo || appState.sending || appState.pickingPhoto) return;
-    const photo = appState.photo;
+    if (!appState.photo || appState.sending || appState.photoAction) return;
+    appState.photoAction = 'remove';
+    updateComposer();
     try {
-      const pending = invokeNative('removePhoto', {photoId: photo.id});
+      await invokeNative('removePhoto', {photoId: appState.photo.id});
       clearPhoto();
-      await pending;
     } catch (err) {
-      if (!appState.photo) {
-        appState.photo = photo;
-        dom.photoPreview.src = photo.preview;
-        updateComposer();
-      }
       showToast(err.message, true);
+    } finally {
+      appState.photoAction = null;
+      updateComposer();
     }
   }
 
@@ -1368,7 +1367,7 @@
 
   async function sendChatMessage(rawText, fromComposer = false) {
     const text = (rawText || '').trim();
-    if (appState.sending || appState.pickingPhoto) return;
+    if (appState.sending || appState.photoAction) return;
     if (appState.photo && !fromComposer) {
       showToast('Use Send to share your attached photo.', true);
       return;
@@ -1613,7 +1612,7 @@
 
   async function handleGenerateImage(event) {
     event.preventDefault();
-    if (appState.generatingImage) return;
+    if (appState.generatingImage || appState.clearingPrints) return;
 
     const prompt = dom.imagePromptInput.value.trim();
     const model = dom.imageModelInput.value.trim() || appState.imageModel || '';
@@ -1633,21 +1632,10 @@
     renderImagesView();
 
     try {
-      const res = await invokeNative('image', { prompt, model });
-      if (!res || typeof res.base64 !== 'string' || !res.base64.trim()) {
-        throw new Error('Provider returned an empty image.');
-      }
-      const newPrint = {
-        id: 'print-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
-        prompt,
-        model: model || appState.imageModel || '',
-        mime: sanitizeMime(res.mime),
-        base64: res.base64.trim(),
-        at: Date.now()
-      };
-      appState.prints.unshift(newPrint);
-      appState.currentPrintId = newPrint.id;
-      persistPrints();
+      const saved = await invokeNative('image', { prompt, model });
+      if (!validPrint(saved)) throw new Error('Could not confirm the saved print.');
+      appState.prints = [saved, ...appState.prints].slice(0, MAX_STORED_PRINTS);
+      appState.currentPrintId = saved.id;
       showToast('Image print ready', false);
     } catch (err) {
       showToast(err.message || 'Image generation failed', true);
@@ -1761,14 +1749,17 @@
       if (current.model) dom.imageModelInput.value = current.model;
       dom.imagePromptInput.focus();
     });
-    dom.clearGalleryBtn.addEventListener('click', () => {
-      appState.prints = [];
-      appState.currentPrintId = '';
-      persistPrints(); // An empty list also deletes the stored print files.
-      renderImagesView();
-      renderLibrary();
-      showToast('Local prints cleared', false);
+    dom.currentPrintDownload.addEventListener('click', async (event) => {
+      event.preventDefault();
+      const current = appState.prints.find((item) => item.id === appState.currentPrintId) || appState.prints[0];
+      if (!current || appState.clearingPrints) return;
+      try {
+        if (await invokeNative('exportPrint', {id: current.id})) showToast('Image saved', false);
+      } catch (error) {
+        showToast(error.message || 'Could not save this image.', true);
+      }
     });
+    dom.clearGalleryBtn.addEventListener('click', clearGallery);
 
     dom.exploreLocationToggle.addEventListener('click', handleToggleLocation);
     dom.providerLocationToggle.addEventListener('click', handleToggleLocation);

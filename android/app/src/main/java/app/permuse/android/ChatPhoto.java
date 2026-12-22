@@ -1,5 +1,6 @@
 package app.permuse.android;
 
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
@@ -10,16 +11,14 @@ import org.json.JSONObject;
 /** Only the native host holds the prepared JPEGs. The WebView selects them by ID. */
 final class ChatPhoto {
     static final int MAX_PHOTOS = 4;
+    static final int MAX_JPEG_BYTES = 1_000_000;
     final String id = UUID.randomUUID().toString();
     final String thread, base, model;
     private final List<byte[]> jpegs;
 
     ChatPhoto(List<byte[]> jpegs, String thread, String base, String model) {
         if (jpegs == null || jpegs.isEmpty() || jpegs.size() > MAX_PHOTOS) throw new IllegalArgumentException("Attach one to four photos.");
-        for (byte[] jpeg : jpegs) {
-            if (jpeg == null || jpeg.length == 0 || jpeg.length > 1_000_000) throw new IllegalArgumentException("Photo must fit in 1 MB.");
-        }
-        this.jpegs = List.copyOf(jpegs);
+        this.jpegs = snapshot(jpegs);
         this.thread = thread;
         this.base = base;
         this.model = model;
@@ -31,7 +30,18 @@ final class ChatPhoto {
 
     int size() { return jpegs.size(); }
 
-    List<byte[]> jpegBytes() { return jpegs; }
+    private static List<byte[]> snapshot(List<byte[]> images) {
+        List<byte[]> copy = new ArrayList<>(images.size());
+        for (byte[] jpeg : images) {
+            if (jpeg == null || jpeg.length == 0 || jpeg.length > MAX_JPEG_BYTES) {
+                throw new IllegalArgumentException("Photo must fit in 1 MB.");
+            }
+            copy.add(jpeg.clone());
+        }
+        return copy;
+    }
+
+    List<byte[]> jpegBytes() { return snapshot(jpegs); }
 
     /** A stable identity for history: the route plus the exact photo bytes. */
     String signature() {

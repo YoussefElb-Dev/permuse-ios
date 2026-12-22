@@ -88,7 +88,7 @@ struct ChatView: View {
             if let item = studio.pendingToolFromChat { studio.pendingToolFromChat = nil; studio.showAssistant(item) }
             studio.runDeferredSheetAction()
         }) { ConversationTools { jumpTo = $0 }.environmentObject(studio).presentationDragIndicator(.visible) }
-        .fullScreenCover(isPresented: $temporaryChat) { TemporaryRoom(studio: studio.temporary()) }
+        .fullScreenCover(isPresented: $temporaryChat) { NavigationStack { TemporaryRoom(parent: studio) } }
         .sheet(item: $studio.offlineRequest) { OfflineResultView(request: $0).environmentObject(studio) }
         .fullScreenCover(isPresented: $editingDraft) { LongComposer().environmentObject(studio) }
         .sheet(item: $branching, onDismiss: { studio.runDeferredSheetAction() }) { BranchPicker(entry: $0).environmentObject(studio).presentationDragIndicator(.visible) }

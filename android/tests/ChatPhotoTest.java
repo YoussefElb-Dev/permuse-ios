@@ -46,6 +46,13 @@ public final class ChatPhotoTest {
         try { new ChatPhoto(new ArrayList<>(), "", "", ""); } catch (IllegalArgumentException e) { rejected = true; }
         if (!rejected) throw new AssertionError("empty photo set accepted");
 
+        // A picker result must not be able to change the approved bytes later.
+        byte[] source = {1, 2, 3};
+        ChatPhoto snapshot = new ChatPhoto(Arrays.asList(source), "", "", "");
+        source[0] = 0;
+        snapshot.jpegBytes().get(0)[1] = 0;
+        if (!Arrays.equals(snapshot.jpegBytes().get(0), new byte[]{1, 2, 3})) throw new AssertionError("mutable JPEG snapshot");
+
         // SSE parsing: text deltas collected, non-text frames and [DONE] ignored.
         if (!"Hel".equals(ChatWire.parseDelta("data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}"))) throw new AssertionError("delta");
         if (ChatWire.parseDelta("data: [DONE]") != null) throw new AssertionError("done");

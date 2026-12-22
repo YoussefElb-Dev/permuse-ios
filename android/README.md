@@ -10,7 +10,7 @@ Replies stream as they arrive and render light Markdown (headings, lists, quotes
 
 No account or key is required for `/calc 12 * 4`, `/convert 32 F to C`, `/count some text`, `/dedupe` or `/checklist`. For lists, put one item per line. Tap **Run** to see the result, then **Use result** to replace the command without sending. These tools do not use the attached photo. General chat and image generation still need a provider.
 
-The browser tests also support `PLAYWRIGHT_CHANNEL=chrome` with an installed Chrome. `android/tests/ChatPhotoTest.java` runs on a desktop JDK with `org.json` on the classpath alongside `ChatPhoto.java`; it verifies the outgoing JPEG bytes and destination binding without a network call. The GitHub workflow's Android job (Ubuntu, Temurin 17) compiles the app, runs that test, `scripts/test_print_storage.py` and the browser tests.
+The browser tests also support `PLAYWRIGHT_CHANNEL=chrome` with an installed Chrome. `android/tests/ChatPhotoTest.java` runs on a desktop JDK with `org.json` on the classpath alongside `ChatPhoto.java` and `ChatWire.java`; it verifies the outgoing JPEG bytes and destination binding without a network call. The GitHub workflow's Android job (Ubuntu, Temurin 17) builds the APK. Enable `simulator_tests` on a manual run to include JVM, print storage, browser and lint checks.
 
 Version 1.8 extends the workspace beneath the system bars and clears the navigation pill while typing. Choose Standard, Large or Extra large in the drawer or Providers to adjust chat reading size. Use a message’s **Quote** button to add an editable excerpt to the draft.
 

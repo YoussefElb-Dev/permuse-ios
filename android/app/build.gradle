@@ -1,5 +1,10 @@
 plugins { id 'com.android.application' }
 
+dependencies {
+    implementation 'androidx.exifinterface:exifinterface:1.4.2'
+    compileOnly 'androidx.annotation:annotation:1.11.0'
+}
+
 android {
     namespace 'app.permuse.android'
     compileSdk 36

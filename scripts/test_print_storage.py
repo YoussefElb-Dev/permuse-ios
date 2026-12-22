@@ -3,7 +3,7 @@
 
 Runs ProviderStore's real storage code on a desktop JVM with a minimal fake
 android.* runtime (org.json is the only real dependency), so no device or
-Android SDK is needed. Verifies that saving fewer prints deletes the orphaned
+Android SDK is needed. Verifies that pruning the gallery deletes the orphaned
 .bin files, not just their preference keys, and that loadPrints skips entries
 whose bytes are gone.
 """
@@ -117,7 +117,7 @@ public final class PrintStorageCheck {
         public SharedPreferences.Editor putInt(String k, int v) { pending.put(k, v); return this; }
         public SharedPreferences.Editor putBoolean(String k, boolean v) { pending.put(k, v); return this; }
         public SharedPreferences.Editor remove(String k) { removed.add(k); return this; }
-        public boolean commit() { apply(); return true; }
+        public boolean commit() { apply(); boolean ok = !prefs.failNext; prefs.failNext = false; return ok; }
         public void apply() {
             for (String k : removed) prefs.values.remove(k);
             for (Map.Entry<String, Object> e : pending.entrySet()) prefs.values.put(e.getKey(), e.getValue());
@@ -126,6 +126,7 @@ public final class PrintStorageCheck {
     }
 
     static final class FakePrefs implements SharedPreferences {
+        boolean failNext;
         final Map<String, Object> values = new HashMap<>();
         public String getString(String k, String d) { Object v = values.get(k); return v instanceof String ? (String) v : d; }
         public int getInt(String k, int d) { Object v = values.get(k); return v instanceof Integer ? (Integer) v : d; }
@@ -142,10 +143,6 @@ public final class PrintStorageCheck {
         public SharedPreferences getSharedPreferences(String name, int mode) { return prefs; }
     }
 
-    static JSONObject print(String id, String base64) throws Exception {
-        return new JSONObject().put("id", id).put("base64", base64).put("prompt", "p-" + id);
-    }
-
     static void check(boolean condition, String message) {
         if (!condition) throw new AssertionError(message);
     }
@@ -157,29 +154,43 @@ public final class PrintStorageCheck {
         File dir = new File(root, "prints");
         String two = Base64.getEncoder().encodeToString(new byte[]{1, 2, 3});
 
-        // Save two prints: both byte files exist and load back in order.
-        store.savePrints(new JSONArray().put(print("aaa", two)).put(print("bbb", two)));
-        check(new File(dir, "aaa.bin").isFile() && new File(dir, "bbb.bin").isFile(), "both files written");
-        JSONArray loaded = store.loadPrints();
-        check(loaded.length() == 2 && "aaa".equals(loaded.getJSONObject(0).getString("id")), "both prints load");
-
-        // Save only the first: the second file must be deleted, not just its key.
-        store.savePrints(new JSONArray().put(print("aaa", two)));
-        check(new File(dir, "aaa.bin").isFile(), "kept file survives");
-        check(!new File(dir, "bbb.bin").exists(), "orphaned print file deleted");
-        check(store.loadPrints().length() == 1, "only the kept print loads");
-
-        // A stray file with no metadata entry is pruned on the next save.
+        // Simulate the legacy metadata + .bin format, including a stray file.
+        dir.mkdirs();
+        java.nio.file.Files.write(new File(dir, "aaa.bin").toPath(), new byte[]{1, 2, 3});
         File stray = new File(dir, "ccc.bin");
         java.nio.file.Files.write(stray.toPath(), new byte[]{9});
-        store.savePrints(new JSONArray().put(print("aaa", two)));
-        check(!stray.exists(), "stray file pruned");
-
-        // A metadata entry whose bytes vanished is skipped instead of crashing.
-        new File(dir, "aaa.bin").delete();
-        check(store.loadPrints().length() == 0, "missing bytes skipped");
-
-        System.out.println("Pass: print files pruned with their metadata, load skips missing bytes");
+        context.prefs.edit().putString("prints_json", new JSONArray().put(new JSONObject().put("id", "aaa")).toString()).commit();
+        JSONObject saved = store.addPrint("p", "model", "image/png", two);
+        String id = saved.getString("id");
+        check(!stray.exists() && !saved.has("base64"), "prune stray files and return metadata only");
+        JSONArray loaded = new ProviderStore(context).loadPrints();
+        check(loaded.length() == 2 && id.equals(loaded.getJSONObject(0).getString("id")), "newest first after reopening");
+        try (java.io.InputStream bytes = store.openPrint(id)) {
+            check(Arrays.equals(bytes.readAllBytes(), new byte[]{1, 2, 3}), "native bytes round trip");
+        }
+        try { store.openPrint("../aaa"); throw new AssertionError("invalid id accepted"); }
+        catch (java.io.IOException expected) { }
+        for (String bad : new String[]{"!", "AQ!I=", ""}) {
+            try { store.addPrint("p", "model", "image/png", bad); throw new AssertionError("invalid bytes saved"); }
+            catch (IllegalArgumentException | java.io.IOException expected) { }
+            check(store.loadPrints().length() == 2, "failed save preserves existing prints");
+        }
+        context.prefs.failNext = true;
+        try { store.addPrint("p", "model", "image/png", two); throw new AssertionError("commit failure ignored"); }
+        catch (java.io.IOException expected) { }
+        check(store.loadPrints().length() == 2 && dir.list().length == 2, "failed commit rolled back");
+        for (int i = 0; i < 11; i++) store.addPrint("p", "model", "image/png", two);
+        check(store.loadPrints().length() == 12 && dir.list().length == 12, "bounded files and metadata");
+        check(!new File(dir, "aaa.bin").exists() && new File(dir, id + ".bin").isFile(), "only oldest pruned");
+        new File(dir, id + ".bin").delete();
+        check(store.loadPrints().length() == 11, "missing bytes skipped");
+        context.prefs.failNext = true;
+        try { store.clearPrints(); throw new AssertionError("failed clear reported success"); }
+        catch (java.io.IOException expected) { }
+        check(store.loadPrints().length() == 11, "failed clear keeps gallery");
+        store.clearPrints();
+        check(store.loadPrints().length() == 0 && dir.list().length == 0, "clear removes files and metadata");
+        System.out.println("Pass: legacy prints, native streaming, invalid input, rollback, eviction, missing bytes, clear");
     }
 }
 """
@@ -205,8 +216,8 @@ def main():
     java = shutil.which("java")
     json_jar = find_jar("json.jar", "json-2*.jar")
     if not (javac and java and json_jar):
-        print("Skip: needs a JDK on PATH and org.json (json.jar under %LOCALAPPDATA%\\PermuseBuild or ~/.gradle).")
-        return 0
+        print("Print storage check requires a JDK on PATH and ORG_JSON_JAR pointing to org.json.", file=sys.stderr)
+        return 1
     with tempfile.TemporaryDirectory() as work:
         work = Path(work)
         sources = []

@@ -80,6 +80,42 @@ class NavigationLayout(unittest.TestCase):
         page.get_by_role('button', name='Remove photo').click()
         self.assertTrue(page.locator('#chatSendBtn').is_disabled())
         self.assertEqual(page.evaluate('calls.at(-1).op'), 'removePhoto')
+        field.fill('Wait for removal')
+        field.press('Enter')
+        self.assertEqual(page.evaluate('calls.at(-1).op'), 'removePhoto')
+        self.assertTrue(page.locator('#attachPhoto').is_disabled())
+        self.assertTrue(page.locator('#removePhoto').is_disabled())
+        page.evaluate("permuseResult(calls.at(-1).id, false, 'Busy')")
+        self.assertTrue(page.locator('#photoPreview').is_visible())
+        self.assertEqual(field.input_value(), 'Wait for removal')
+        page.locator('#removePhoto').click()
+        self.assertEqual(page.evaluate('calls.at(-1).args.photoId'), 'photo-1')
+        page.evaluate('permuseResult(calls.at(-1).id, true, true)')
+        self.assertTrue(page.locator('#photoDraft').is_hidden())
+        field.press('Enter')
+        self.assertEqual(page.evaluate('calls.at(-1).args'), {'text': 'Wait for removal', 'threadId': ''})
+
+    def test_oversized_bridge_message_preserves_draft_and_allows_retry(self):
+        page = self.browser.new_page()
+        self.addCleanup(page.close)
+        page.add_init_script("""window.calls = [];
+            window.Permuse = { invoke(raw) {
+                const {id, op} = JSON.parse(raw);
+                calls.push(op);
+                if (op === 'loadPrints') queueMicrotask(() => permuseResult(id, true, []));
+                if (op === 'state') queueMicrotask(() => permuseResult(id, true,
+                    {threads: [], base: 'https://fixture.invalid/v1', model: 'fixture'}));
+            }}""")
+        page.goto(PAGE)
+        field = page.locator('#chatInput')
+        field.fill('"' * 81000)  # JSON escaping doubles the request length.
+        field.press('Enter')
+        self.assertEqual(page.evaluate('calls'), ['loadPrints', 'state'])
+        self.assertEqual(len(field.input_value()), 81000)
+        self.assertTrue(page.locator('#chatSendBtn').is_enabled())
+        field.fill('Retry')
+        field.press('Enter')
+        self.assertEqual(page.evaluate('calls.at(-1)'), 'send')
 
     def test_photo_success_does_not_resend_photo_or_erase_next_draft(self):
         page = self.browser.new_page(viewport={'width': 393, 'height': 854}, is_mobile=True)
@@ -108,6 +144,45 @@ class NavigationLayout(unittest.TestCase):
         self.assertEqual(field.input_value(), 'My next question')
         field.press('Enter')
         self.assertEqual(page.evaluate('calls.at(-1).args'), {'threadId':'saved', 'text':'My next question'})
+
+    def test_gallery_uses_native_print_and_waits_for_confirmed_clear(self):
+        page = self.browser.new_page()
+        self.addCleanup(page.close)
+        page.add_init_script("""window.calls = [];
+            window.Permuse = { invoke(raw) {
+                const {id, op, args} = JSON.parse(raw);
+                calls.push({id, op, args});
+                if (op === 'loadPrints') queueMicrotask(() => permuseResult(id, true, []));
+                if (op === 'state') queueMicrotask(() => permuseResult(id, true,
+                    {threads: [], base: 'https://fixture.invalid/v1', imageModel: 'fixture'}));
+                if (op === 'image') queueMicrotask(() => permuseResult(id, true,
+                    {id:'native-id', prompt:args.prompt, model:'fixture', at:1234,
+                     mime:'image/png'}));
+            }}""")
+        page.goto(PAGE)
+        page.locator('[data-nav="images"]').click()
+        page.locator('#imagePromptInput').fill('Test print')
+        page.locator('#imageGenerateBtn').click()
+        self.assertEqual(page.locator('#galleryTitle').inner_text(), 'Local prints (1)')
+        self.assertEqual(page.evaluate('calls.map(c => c.op)'), ['loadPrints', 'state', 'image'])
+        self.assertEqual(page.locator('#currentPrintImg').get_attribute('src'), '/prints/native-id')
+        self.assertEqual(page.locator('#currentPrintDownload').get_attribute('href'), '/prints/native-id')
+        page.locator('#currentPrintDownload').click()
+        self.assertEqual(page.evaluate('calls.at(-1).op'), 'exportPrint')
+        self.assertEqual(page.evaluate('calls.at(-1).args'), {'id': 'native-id'})
+        page.evaluate('permuseResult(calls.at(-1).id, true, false)')  # Cancel the document picker.
+        self.assertTrue(page.locator('#currentPrintCard').is_visible())
+        clear = page.locator('#clearGalleryBtn')
+        clear.click()
+        self.assertEqual(page.evaluate('calls.at(-1).op'), 'clearPrints')
+        self.assertTrue(clear.is_disabled())
+        page.evaluate("permuseResult(calls.at(-1).id, false, 'Busy')")
+        self.assertTrue(page.locator('#currentPrintCard').is_visible())
+        clear.click()
+        page.evaluate('permuseResult(calls.at(-1).id, true, true)')
+        self.assertTrue(page.locator('#currentPrintCard').is_hidden())
+        self.assertIsNone(page.locator('#currentPrintImg').get_attribute('src'))
+        self.assertIsNone(page.locator('#currentPrintDownload').get_attribute('href'))
 
     def test_offline_tools_run_without_provider_and_never_send_input(self):
         page = self.browser.new_page(viewport={'width': 393, 'height': 854}, is_mobile=True)

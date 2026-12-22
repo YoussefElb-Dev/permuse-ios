@@ -25,117 +25,125 @@ struct WorkbenchLinks: View {
     }
 }
 struct TemporaryRoom: View {
-    @StateObject var studio: Studio
+    @StateObject private var studio: Studio
     @FocusState private var composing: Bool
-    @Environment(\.dismiss) var dismiss
+    @Environment(\.dismiss) private var dismiss
     @State private var route = false
+
+    init(parent: Studio) {
+        // StateObject evaluates this autoclosure once per presentation, not on each parent redraw.
+        _studio = StateObject(wrappedValue: Self.makeSession(parent))
+    }
+
+    private static func makeSession(_ parent: Studio) -> Studio {
+        let session = parent.temporary()
+        #if DEBUG
+        ChatPhotoUITestFixture.install(in: session)
+        #endif
+        return session
+    }
+
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 12) {
-                Text("Closing this chat discards it on this phone. Your provider’s retention policy still applies.")
-                    .font(.footnote)
-                    .foregroundStyle(Ink.muted)
-                    .multilineTextAlignment(.center)
-                Button { route = true } label: {
-                    HStack(spacing: 6) {
-                        Text(studio.routeModel.map(ModelName.display) ?? "Select model")
-                        Image(systemName: "chevron.down").font(.caption2)
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Ink.paper)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 40)
-                    .floatingCapsule()
+        VStack(spacing: 12) {
+            Text("Closing this chat discards it on this phone. Your provider’s retention policy still applies.")
+                .font(.footnote)
+                .foregroundStyle(Ink.muted)
+                .multilineTextAlignment(.center)
+            Button { route = true } label: {
+                HStack(spacing: 6) {
+                    Text(studio.routeModel.map(ModelName.display) ?? "Select model")
+                    Image(systemName: "chevron.down").font(.caption2)
                 }
-                .buttonStyle(Press())
-                .disabled(studio.thread != nil)
-
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                        ForEach(studio.thread?.messages ?? []) { e in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(e.role == .user ? "You" : "Assistant").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
-                                if !e.photoIDs.isEmpty { MessagePhotoStrip(ids: e.photoIDs) }
-                                if !e.text.isEmpty { Text(verbatim: e.text).font(.body).foregroundStyle(Ink.paper).textSelection(.enabled) }
-                                if let note = e.note { Text(note).font(.caption).foregroundStyle(Ink.accent) }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .padding(.horizontal, 4)
-                }
-
-                if !studio.draftPhotos.isEmpty {
-                    DraftPhotoStrip(photos: $studio.draftPhotos)
-                }
-                ChatPhotoImportButtons(inline: true)
-                // The fixture attaches draft photos on appear; a real picker import stays pending.
-                if studio.pendingPhotoImports.isEmpty && studio.draftPhotos.count >= ImagePrompt.maxPhotos {
-                    Text("Four photos attached. Remove one to add more.")
-                        .font(.caption).foregroundStyle(Ink.muted)
-                        .accessibilityIdentifier("photo-limit-note")
-                }
-                if UserDefaults.standard.bool(forKey: "privacy.shield") {
-                    NavigationLink("Privacy Shield") { OutgoingReview() }
-                }
-                HStack(alignment: .bottom, spacing: 8) {
-                    ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: "Temporary message…")
-                        .focusedValue(\.permuseSendMessage, (studio.canSend || studio.canRunOffline) ? { studio.send() } : nil)
-                        .padding(.leading, 12)
-                    if studio.working != nil {
-                        Button { studio.stop() } label: {
-                            Image(systemName: "stop.fill").font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Ink.canvas)
-                                .frame(width: 36, height: 36)
-                                .background(Ink.accent, in: Circle())
-                                .frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel("Stop response")
-                        .accessibilityIdentifier("stop")
-                    } else if studio.offlineCommand != nil {
-                        Button { composing = false; studio.send() } label: {
-                            Image(systemName: "cpu").frame(width: 44, height: 44).contentShape(Rectangle())
-                        }
-                        .disabled(!studio.canRunOffline)
-                        .accessibilityLabel("Run on this iPhone")
-                        .accessibilityIdentifier("run-offline")
-                    } else {
-                        Button { studio.send() } label: {
-                            Image(systemName: "arrow.up").font(.subheadline.weight(.semibold))
-                                .foregroundStyle(studio.canSend ? Ink.canvas : Ink.muted)
-                                .frame(width: 36, height: 36)
-                                .background(studio.canSend ? Ink.accent : Color.white.opacity(0.08), in: Circle())
-                                .frame(width: 44, height: 44)
-                        }
-                        .disabled(!studio.canSend)
-                        .accessibilityLabel("Send message")
-                        .accessibilityIdentifier("send")
-                    }
-                }
-                .padding(5)
-                .floating(28, prominent: true)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Ink.paper)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 40)
+                .floatingCapsule()
             }
-            .padding()
-            .canvas()
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("temporary-room-content")
-            .navigationTitle("Temporary chat")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Close") { studio.stop(); dismiss() } }
-            .onAppear {
-                #if DEBUG
-                ChatPhotoUITestFixture.install(in: studio)
-                #endif
+            .buttonStyle(Press())
+            .disabled(studio.thread != nil)
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    ForEach(studio.thread?.messages ?? []) { e in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(e.role == .user ? "You" : "Assistant").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
+                            if !e.photoIDs.isEmpty { MessagePhotoStrip(ids: e.photoIDs) }
+                            if !e.text.isEmpty { Text(verbatim: e.text).font(.body).foregroundStyle(Ink.paper).textSelection(.enabled) }
+                            if let note = e.note { Text(note).font(.caption).foregroundStyle(Ink.accent) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.horizontal, 4)
             }
-            .sheet(isPresented: $route) { RouteSheet().environmentObject(studio) }
-            .sheet(item: $studio.offlineRequest) { OfflineResultView(request: $0).environmentObject(studio) }
-            .onDisappear { studio.stop() }
-            .alert("Temporary chat", isPresented: Binding(get: { studio.notice != nil }, set: { if !$0 { studio.notice = nil } })) { Button("OK") {} } message: { Text(studio.notice ?? "") }
+
+            if !studio.draftPhotos.isEmpty {
+                DraftPhotoStrip(photos: $studio.draftPhotos)
+            }
+            ChatPhotoImportButtons(inline: true)
+            if studio.pendingPhotoImports.isEmpty && studio.draftPhotos.count >= ImagePrompt.maxPhotos {
+                Text("Four photos attached. Remove one to add more.")
+                    .font(.caption).foregroundStyle(Ink.muted)
+                    .accessibilityIdentifier("photo-limit-note")
+            }
+            if UserDefaults.standard.bool(forKey: "privacy.shield") {
+                NavigationLink("Privacy Shield") { OutgoingReview() }
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: "Temporary message…")
+                    .focusedValue(\.permuseSendMessage, (studio.canSend || studio.canRunOffline) ? { studio.send() } : nil)
+                    .padding(.leading, 12)
+                if studio.working != nil {
+                    Button { studio.stop() } label: {
+                        Image(systemName: "stop.fill").font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Ink.canvas)
+                            .frame(width: 36, height: 36)
+                            .background(Ink.accent, in: Circle())
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Stop response")
+                    .accessibilityIdentifier("stop")
+                } else if studio.offlineCommand != nil {
+                    Button { composing = false; studio.send() } label: {
+                        Image(systemName: "cpu").frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .disabled(!studio.canRunOffline)
+                    .accessibilityLabel("Run on this iPhone")
+                    .accessibilityIdentifier("run-offline")
+                } else {
+                    Button { studio.send() } label: {
+                        Image(systemName: "arrow.up").font(.subheadline.weight(.semibold))
+                            .foregroundStyle(studio.canSend ? Ink.canvas : Ink.muted)
+                            .frame(width: 36, height: 36)
+                            .background(studio.canSend ? Ink.accent : Color.white.opacity(0.08), in: Circle())
+                            .frame(width: 44, height: 44)
+                    }
+                    .disabled(!studio.canSend)
+                    .accessibilityLabel("Send message")
+                    .accessibilityIdentifier("send")
+                }
+            }
+            .padding(5)
+            .floating(28, prominent: true)
         }
+        .padding()
+        .canvas()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("temporary-room-content")
+        .navigationTitle("Temporary chat")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden()
+        .toolbar { Button("Close") { studio.stop(); dismiss() } }
+        .sheet(isPresented: $route) { RouteSheet().environmentObject(studio) }
+        .sheet(item: $studio.offlineRequest) { OfflineResultView(request: $0).environmentObject(studio) }
+        .onDisappear { studio.stop() }
+        .alert("Temporary chat", isPresented: Binding(get: { studio.notice != nil }, set: { if !$0 { studio.notice = nil } })) { Button("OK") {} } message: { Text(studio.notice ?? "") }
         .environmentObject(studio)
-        .focusedSceneObject(studio)
+        .focusedObject(studio)
     }
 }
+
 struct DeskList: View {
     @EnvironmentObject var studio: Studio; let close: () -> Void
     @State private var name = ""; @State private var instructions = ""

@@ -11,6 +11,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -169,79 +171,126 @@ public final class ProviderStore {
         }
     }
 
-    /** Store generated prints as private app files, keeping only metadata in preferences. */
-    public JSONArray savePrints(JSONArray prints) throws Exception {
-        if (prints == null) prints = new JSONArray();
-        JSONArray meta = new JSONArray();
-        Set<String> keep = new LinkedHashSet<>();
-        for (int i = 0; i < prints.length() && meta.length() < MAX_PRINTS; i++) {
-            JSONObject item = prints.optJSONObject(i);
-            if (item == null) continue;
-            String id = item.optString("id", "").trim();
-            String base64 = item.optString("base64", "").trim();
-            if (id.isEmpty() || !id.matches("[A-Za-z0-9-]{1,80}") || base64.isEmpty()) continue;
+    // All activity instances share the same gallery. Publish a new ID only after its
+    // bytes are durable; never rewrite a file referenced by the previous index.
+    private static final Object PRINT_LOCK = new Object();
+    private static final Pattern PRINT_ID = Pattern.compile("[A-Za-z0-9-]{1,80}");
+
+    JSONObject addPrint(String prompt, String model, String mime, String encoded) throws IOException, JSONException {
+        byte[] bytes = java.util.Base64.getDecoder().decode(encoded.replace("\r", "").replace("\n", ""));
+        if (bytes.length == 0 || bytes.length > MAX_IMAGE_RESPONSE_BYTES) throw new IOException("Invalid print size.");
+        String id = UUID.randomUUID().toString();
+        JSONObject entry = new JSONObject().put("id", id).put("prompt", prompt).put("model", model)
+                .put("mime", mime).put("at", System.currentTimeMillis());
+        synchronized (PRINT_LOCK) {
+            JSONArray previous = loadPrints();
+            JSONArray next = new JSONArray().put(entry);
+            for (int i = 0; i < previous.length() && next.length() < MAX_PRINTS; i++) next.put(previous.get(i));
+            File file = printFile(id);
+            if (!file.createNewFile()) throw new IOException("Could not create the print.");
             try {
-                byte[] bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT);
-                if (bytes.length == 0 || bytes.length > 20 * 1024 * 1024) continue;
-                try (FileOutputStream out = new FileOutputStream(printFile(id))) { out.write(bytes); }
-            } catch (IllegalArgumentException | IOException e) {
-                continue;
+                try (FileOutputStream stream = new FileOutputStream(file)) {
+                    stream.write(bytes);
+                    stream.getFD().sync();
+                }
+                if (Thread.currentThread().isInterrupted()) throw new IOException("Image generation stopped.");
+                publishPrints(next);
+            } catch (IOException e) {
+                file.delete();
+                throw e;
             }
-            keep.add(PRINT_PREFIX + id);
-            JSONObject entry = new JSONObject(item.toString());
-            entry.remove("base64");
-            entry.put("id", id);
-            meta.put(entry);
+            prunePrintFiles(next);
+            return entry;
         }
-        synchronized (stateLock) {
-            for (String key : new ArrayList<>(prefs.getAll().keySet())) {
-                if (key.startsWith(PRINT_PREFIX) && !keep.contains(key)) prefs.edit().remove(key).apply();
-            }
-            if (!prefs.edit().putString(KEY_PRINTS, meta.toString()).commit()) throw new IOException("Failed to save prints.");
-        }
-        // The metadata index is authoritative: delete every orphaned print file, not just its preference key.
-        prunePrintFiles(keep);
-        return loadPrints();
     }
 
-    /** Remove stored print bytes that no metadata entry references any more. */
-    private void prunePrintFiles(Set<String> keep) {
-        java.io.File dir = new java.io.File(appContext.getFilesDir(), "prints");
-        java.io.File[] files = dir.listFiles();
-        if (files == null) return;
-        for (java.io.File file : files) {
+    boolean clearPrints() throws IOException {
+        synchronized (PRINT_LOCK) {
+            JSONArray empty = new JSONArray();
+            publishPrints(empty);
+            if (!prunePrintFiles(empty)) throw new IOException("Some files could not be removed. Retry clearing prints.");
+            return true;
+        }
+    }
+
+    private void publishPrints(JSONArray next) throws IOException {
+        String previous = prefs.getString(KEY_PRINTS, "[]");
+        SharedPreferences.Editor editor = prefs.edit().putString(KEY_PRINTS, next.toString());
+        for (String key : prefs.getAll().keySet()) if (key.startsWith(PRINT_PREFIX)) editor.remove(key);
+        if (!editor.commit()) {
+            // SharedPreferences can change its in-memory map even if the disk write fails.
+            if (!prefs.edit().putString(KEY_PRINTS, previous).commit()) {
+                throw new IOException("Could not restore the print index. Check available device storage.");
+            }
+            throw new IOException("Could not save the print gallery.");
+        }
+    }
+
+    private boolean prunePrintFiles(JSONArray index) {
+        Set<String> keep = new HashSet<>();
+        for (int i = 0; i < index.length(); i++) keep.add(index.optJSONObject(i).optString("id") + ".bin");
+        File dir = new File(appContext.getFilesDir(), "prints");
+        File[] files = dir.listFiles();
+        if (files == null) return !dir.exists();
+        boolean removed = true;
+        for (File file : files) {
             String name = file.getName();
-            if (!name.endsWith(".bin")) continue;
-            String id = name.substring(0, name.length() - ".bin".length());
-            if (!keep.contains(PRINT_PREFIX + id)) file.delete();
+            if (name.endsWith(".bin") && !keep.contains(name) && !file.delete()) removed = false;
+        }
+        return removed;
+    }
+
+    JSONArray loadPrints() throws IOException {
+        synchronized (PRINT_LOCK) {
+            JSONArray index;
+            try { index = new JSONArray(prefs.getString(KEY_PRINTS, "[]")); }
+            catch (JSONException ignored) { return new JSONArray(); }
+            JSONArray result = new JSONArray();
+            for (int i = 0; i < index.length() && result.length() < MAX_PRINTS; i++) {
+                JSONObject item = index.optJSONObject(i);
+                if (item == null) continue;
+                String id = item.optString("id", "");
+                if (!PRINT_ID.matcher(id).matches() || !printFile(id).isFile()) continue;
+                item.remove("base64");
+                result.put(item);
+            }
+            return result;
         }
     }
 
-    /** Print metadata plus the stored bytes, newest first. */
-    public JSONArray loadPrints() throws Exception {
-        JSONArray out = new JSONArray();
-        JSONArray meta;
-        try { meta = new JSONArray(prefs.getString(KEY_PRINTS, "[]")); }
-        catch (JSONException e) { return out; }
-        for (int i = 0; i < meta.length(); i++) {
-            JSONObject item = meta.optJSONObject(i);
-            if (item == null) continue;
-            String id = item.optString("id", "");
-            if (!id.matches("[A-Za-z0-9-]{1,80}")) continue;
-            byte[] bytes;
-            try { bytes = java.nio.file.Files.readAllBytes(printFile(id).toPath()); }
-            catch (IOException e) { continue; }
-            JSONObject entry = new JSONObject(item.toString());
-            entry.put("base64", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP));
-            out.put(entry);
+    private JSONObject publishedPrint(String id) throws IOException {
+        synchronized (PRINT_LOCK) {
+            try {
+                JSONArray index = loadPrints();
+                for (int i = 0; i < index.length(); i++) {
+                    if (index.getJSONObject(i).getString("id").equals(id)) return index.getJSONObject(i);
+                }
+            } catch (JSONException e) {
+                throw new IOException("Cannot read the print gallery.", e);
+            }
+            throw new IOException("Print unavailable.");
         }
-        return out;
     }
 
-    private java.io.File printFile(String id) {
-        java.io.File dir = new java.io.File(appContext.getFilesDir(), "prints");
-        if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("Could not create the print folder.");
-        return new java.io.File(dir, id + ".bin");
+    String printMime(String id) throws IOException {
+        String mime = publishedPrint(id).optString("mime", "image/png");
+        switch (mime) {
+            case "image/jpeg": case "image/webp": case "image/gif": return mime;
+            default: return "image/png";
+        }
+    }
+
+    InputStream openPrint(String id) throws IOException {
+        synchronized (PRINT_LOCK) {
+            publishedPrint(id);
+            return new FileInputStream(printFile(id));
+        }
+    }
+
+    private File printFile(String id) throws IOException {
+        File dir = new File(appContext.getFilesDir(), "prints");
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Could not create the print folder.");
+        return new File(dir, id + ".bin");
     }
 
     public JSONObject setLocation(boolean enabled) throws Exception {
@@ -441,10 +490,8 @@ public final class ProviderStore {
             }
 
             String mime = detectImageMime(first, json, b64);
-            JSONObject out = new JSONObject();
-            out.put("mime", mime);
-            out.put("base64", b64);
-            return out;
+            token.throwIfCancelled();
+            return addPrint(prompt, effectiveModel, mime, b64);
         } finally {
             unregisterRequest(token);
         }
@@ -591,7 +638,7 @@ public final class ProviderStore {
                 // Keep the photo with its turn so follow-ups about it still reach the model.
                 String saved = cleanText.isEmpty() ? "[Photo]" : cleanText;
                 target.messages.add(new MessageRecord("user", clampString(saved, MAX_STORED_MESSAGE_CHARS),
-                        photo == null ? null : new ArrayList<>(photo.jpegBytes())));
+                        photo == null ? null : photo.jpegBytes()));
                 target.messages.add(new MessageRecord("assistant", clampString(assistantContent, MAX_STORED_MESSAGE_CHARS)));
 
                 // Keep the newest photo turns only: drop photos from older user turns first.
@@ -731,7 +778,7 @@ public final class ProviderStore {
                             for (int k = 0; k < photosArr.length() && photos.size() < ChatPhoto.MAX_PHOTOS; k++) {
                                 try {
                                     byte[] bytes = android.util.Base64.decode(photosArr.optString(k, ""), android.util.Base64.NO_WRAP);
-                                    if (bytes.length > 0 && bytes.length <= 1_000_000) photos.add(bytes);
+                                    if (bytes.length > 0 && bytes.length <= ChatPhoto.MAX_JPEG_BYTES) photos.add(bytes);
                                 } catch (IllegalArgumentException ignored) { }
                             }
                             if (photos.isEmpty()) photos = null;

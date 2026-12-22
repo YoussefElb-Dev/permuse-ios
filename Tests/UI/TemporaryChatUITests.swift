@@ -1,6 +1,11 @@
 import XCTest
 
 final class TemporaryChatUITests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+    }
+
     private func openTemporaryFromTools(_ app: XCUIApplication) {
         app.buttons["chat-tools"].tap()
         let startTemporary = app.buttons["tools-temporary-chat"]
@@ -10,9 +15,7 @@ final class TemporaryChatUITests: XCTestCase {
         }
         XCTAssertTrue(startTemporary.isHittable)
         startTemporary.tap()
-        let wait = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true"), object: app.navigationBars["Temporary chat"])
-        let arrived = XCTWaiter.wait(for: [wait], timeout: 15)
-        XCTAssertEqual(arrived, .completed)
+        XCTAssertTrue(app.navigationBars["Temporary chat"].waitForExistence(timeout: 15))
     }
 
     func testTemporaryRoomOffersPhotoAttachmentsAndShowsDraftPreview() {
@@ -40,8 +43,26 @@ final class TemporaryChatUITests: XCTestCase {
         XCTAssertTrue(room.waitForExistence(timeout: 5))
 
         XCTAssertTrue(room.buttons["draft-photo-3"].waitForExistence(timeout: 3))
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = "Temporary chat with four photos"
+        capture.lifetime = .keepAlways
+        add(capture)
         XCTAssertFalse(room.buttons["chat-photo-menu"].isEnabled)
         XCTAssertTrue(room.buttons["send"].isEnabled)
+        room.buttons["remove-draft-photo-0"].tap()
+        XCTAssertFalse(room.buttons["draft-photo-3"].exists)
+        XCTAssertTrue(room.buttons["chat-photo-menu"].isEnabled)
+        room.buttons["draft-photo-0"].tap()
+        let preview = app.navigationBars["Photo preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        preview.buttons["Done"].tap()
+        XCTAssertTrue(room.buttons["draft-photo-0"].waitForExistence(timeout: 5))
+        XCTAssertFalse(room.buttons["draft-photo-3"].exists)
+        app.navigationBars["Temporary chat"].buttons["Close"].tap()
+        let done = app.navigationBars["Chat tools"].buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
+        XCTAssertTrue(app.buttons["draft-photo-3"].waitForExistence(timeout: 5))
     }
 
     func testClosingTemporaryRoomPreservesCurrentConversationAndDraft() {
