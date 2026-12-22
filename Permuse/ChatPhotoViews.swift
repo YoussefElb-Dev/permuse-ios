@@ -100,7 +100,11 @@ struct DraftPhotoStrip: View {
         guard !studio.locked, studio.library.lastThread == studio.thread?.id, phase == .active else { return }
         var draft = DraftPhotoLayout(photos, text: studio.draft)
         change(&draft)
-        do { studio.draft = try draft.rendered(); photos = draft.photos }
+        do {
+            let rendered = try draft.rendered()
+            if studio.draft != rendered { studio.draft = rendered }
+            photos = draft.photos
+        }
         catch { failure = error.localizedDescription }
     }
 }

@@ -133,14 +133,13 @@ struct TemporaryRoom: View {
         .accessibilityIdentifier("temporary-room-content")
         .navigationTitle("Temporary chat")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden()
         .toolbar { Button("Close") { studio.stop(); dismiss() } }
         .sheet(isPresented: $route) { RouteSheet().environmentObject(studio) }
         .sheet(item: $studio.offlineRequest) { OfflineResultView(request: $0).environmentObject(studio) }
         .onDisappear { studio.stop() }
         .alert("Temporary chat", isPresented: Binding(get: { studio.notice != nil }, set: { if !$0 { studio.notice = nil } })) { Button("OK") {} } message: { Text(studio.notice ?? "") }
         .environmentObject(studio)
-        .focusedObject(studio)
+        .focusedSceneObject(studio)
     }
 }
 
