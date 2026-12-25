@@ -15,7 +15,11 @@ final class TemporaryChatUITests: XCTestCase {
         }
         XCTAssertTrue(startTemporary.isHittable)
         startTemporary.tap()
-        XCTAssertTrue(app.navigationBars["Temporary chat"].waitForExistence(timeout: 15))
+        // iOS 26 does not consistently expose a SwiftUI NavigationStack title as
+        // the navigation bar's accessibility identifier during full-screen-cover
+        // presentation. The room's own identifier is the stable, user-visible
+        // presentation contract and is used by every test below.
+        XCTAssertTrue(app.descendants(matching: .any)["temporary-room-content"].waitForExistence(timeout: 15))
     }
 
     func testTemporaryRoomOffersPhotoAttachmentsAndShowsDraftPreview() {
