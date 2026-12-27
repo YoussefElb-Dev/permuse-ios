@@ -338,6 +338,14 @@ private struct Workspace: View {
                 AnyView(page(for: tab).environmentObject(studio))
             }, chatObscured: drawer != .closed, hideBar: keyboardVisible && studio.tab == .chat, tabs: tabs,
                theme: WorkspaceAppearance.shared.theme, accent: Ink.accent)
+        } else if type.isAccessibilitySize {
+            // Keep the large section switcher outside the scrolling region so
+            // magnified labels never disappear under it.
+            VStack(spacing: 0) {
+                page(for: studio.tab).id(studio.tab).transition(motion.screen)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                if !keyboardVisible { dock }
+            }.background(Ink.canvas)
         } else {
             page(for: studio.tab).id(studio.tab).transition(motion.screen)
                 .safeAreaInset(edge: .bottom, spacing: 0) { if !keyboardVisible { dock } }

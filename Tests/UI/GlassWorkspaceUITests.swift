@@ -36,36 +36,37 @@ final class GlassWorkspaceUITests: XCTestCase {
         menu.tap()
         app.buttons["Photos"].tap()
         XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 8))
-        // The remote Photos view first presents only Cancel and a spinner.
-        // XCTest cannot evaluate frame.size.height in a query predicate.
-        // Wait for the grid to load, then inspect the resolved element frames.
-        var thumbnail: XCUIElement?
-        let screen = app.windows.firstMatch.frame
-        let populated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            let candidates = app.cells.allElementsBoundByIndex
-            for cell in candidates.prefix(20) {
-                let box = cell.frame
-                guard box.width > 60, box.width < screen.width * 0.55,
-                      abs(box.height - box.width) < 24, screen.contains(CGPoint(x: box.midX, y: box.midY)),
-                      cell.isHittable else { continue }
-                thumbnail = cell
-                return true
-            }
-            let labeled = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] 'Photo,'")).firstMatch
-            if labeled.exists && labeled.isHittable { thumbnail = labeled; return true }
-            return false
+        // On iOS 26 the grid and every individual image share the same
+        // "Photo, …" label prefix. Target an image, not its non-tappable parent.
+        // The system picker can present a loading screen before the grid exists.
+        let image = app.images.matching(NSPredicate(format: "identifier == %@ OR label BEGINSWITH[c] %@",
+                                                     "PXGGridLayout-Info", "Photo,")).firstMatch
+        let group = app.otherElements.matching(identifier: "PXGGridLayout-Group").firstMatch
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (image.exists && image.frame.width > 60) || (group.exists && group.frame.height > 60)
         }, object: nil)
-        let result = XCTWaiter.wait(for: [populated], timeout: 25)
-        capture("System photo library")
-        guard result == .completed, let thumbnail else {
+        guard XCTWaiter.wait(for: [loaded], timeout: 90) == .completed else {
+            capture("Photos did not load")
             add(XCTAttachment(string: app.debugDescription))
             return XCTFail("The seeded Photos grid did not appear")
         }
-        thumbnail.tap()
-        let done = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Add' OR label == 'Done' OR label == 'Choose' OR label == 'Confirm'")).firstMatch
-        if done.waitForExistence(timeout: 5), done.isHittable {
-            done.tap()
+        capture("System photo library")
+        let target: CGPoint
+        if image.exists, image.frame.width > 60 {
+            target = CGPoint(x: image.frame.midX, y: image.frame.midY)
+        } else {
+            // Earlier runtimes may expose only the three-column group.
+            let box = group.frame
+            target = CGPoint(x: box.minX + box.width / 6, y: box.minY + min(box.width / 6, box.height / 2))
         }
+        XCTAssertTrue(app.frame.contains(target))
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: target.x, dy: target.y)).tap()
+        let done = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Add' OR label == 'Done' OR label == 'Choose' OR label == 'Confirm'")).firstMatch
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            done.exists && done.isEnabled && done.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 12), .completed)
+        done.tap()
         let photo = app.buttons["draft-photo-0"]
         XCTAssertTrue(photo.waitForExistence(timeout: 15))
         let send = app.buttons["send"]
@@ -74,6 +75,7 @@ final class GlassWorkspaceUITests: XCTestCase {
         send.tap()
         let answers = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "One photo received."))
         XCTAssertTrue(answers.firstMatch.waitForExistence(timeout: 10))
+        capture("Sent photo without a caption")
         let field = app.textViews["composer"]
         enter("Describe the same photo.", in: field)
         send.tap()
