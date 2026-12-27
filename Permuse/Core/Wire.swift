@@ -76,7 +76,14 @@ public enum Wire {
         }
         var r = URLRequest(url: base.appendingPathComponent("chat").appendingPathComponent("completions")); r.httpMethod = "POST"; r.timeoutInterval = 120
         r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.setValue(stream ? "text/event-stream, application/json" : "application/json", forHTTPHeaderField: "Accept")
-        authorize(&r, key); r.httpBody = try JSONEncoder().encode(Body(model: model, messages: messages.map(MessageBody.init), stream: stream, reasoning_effort: effort, stream_options: stream && requestUsage ? ["include_usage":true] : nil)); return r
+        authorize(&r, key)
+        // Avoid expanding base64 data URLs with thousands of escaped slashes.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        r.httpBody = try encoder.encode(Body(model: model, messages: messages.map(MessageBody.init),
+                                            stream: stream, reasoning_effort: effort,
+                                            stream_options: stream && requestUsage ? ["include_usage": true] : nil))
+        return r
     }
     private struct MessageBody: Encodable {
         let turn: Turn

@@ -148,7 +148,10 @@ final class FolioNavigationUITests: XCTestCase {
                 return Array(rgba.prefix(3))
             }
             let canvas = try sample(image.height / 4)
-            XCTAssertGreaterThan(canvas.min() ?? 0, 8, "Missing graphite surface: \(name)")
+            // The #0A0A0C canvas dims under the drawer's 32% black scrim.
+            let expected = name == "Chat edges" ? [10, 10, 12] : [7, 7, 8]
+            XCTAssertTrue(zip(canvas, expected).allSatisfy { abs(Int($0.0) - $0.1) <= 2 },
+                          "Unexpected black glass surface: \(name) \(canvas)")
             for y in [margin, image.height - 1 - margin] {
                 let edge = try sample(y)
                 XCTAssertTrue(zip(edge, canvas).allSatisfy { abs(Int($0.0) - Int($0.1)) <= 1 },

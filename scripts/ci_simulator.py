@@ -1,6 +1,7 @@
 """Create and boot a disposable iPhone; stdout contains only its simctl UDID."""
 import argparse
 import json
+from pathlib import Path
 import subprocess
 import sys
 from uuid import UUID
@@ -36,6 +37,10 @@ def create(profile):
     print(f'Booting {label}: {device}', file=sys.stderr)
     try:
         run('xcrun', 'simctl', 'bootstatus', device, '-b', timeout=420)
+        # Seed only the disposable simulator, never a developer's own photo library.
+        assets = Path(__file__).resolve().parents[1] / 'Permuse' / 'Assets.xcassets'
+        run('xcrun', 'simctl', 'addmedia', device,
+            str(assets / 'Lunar.imageset' / 'Lunar.jpg'), str(assets / 'Bloom.imageset' / 'Bloom.jpg'))
     except (subprocess.SubprocessError, KeyboardInterrupt):
         subprocess.run(['xcrun', 'simctl', 'delete', device], stdout=sys.stderr, check=False)
         raise

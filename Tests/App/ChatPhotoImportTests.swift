@@ -328,6 +328,68 @@ import XCTest
         XCTAssertThrowsError(try LiveVoiceChat.checkReady(studio, for: destination))
     }
 
+    func testUnmatchedProbeDoesNotLockOutAValidPhotoDraft() throws {
+        let studio = try studio()
+        let provider = try XCTUnwrap(studio.routeProvider)
+        let model = try XCTUnwrap(provider.selected)
+        studio.draftPhotos = [try ImagePrompt.prepare(image())]
+        studio.recordVisionCheck(provider: provider.id, model: model, supported: false)
+        XCTAssertNil(studio.routeProvider?.supportsImages(model))
+        XCTAssertEqual(try studio.prepareReviewedSend().turns.last?.images, studio.draftPhotos)
+        studio.recordVisionCheck(provider: provider.id, model: model, supported: true)
+        studio.recordVisionCheck(provider: provider.id, model: model, supported: false)
+        XCTAssertEqual(studio.routeProvider?.supportsImages(model), true)
+        XCTAssertNil(studio.working)
+    }
+
+    func testOriginalImageTakesOneSlotButDocumentDoesNot() throws {
+        let studio = try studio()
+        studio.uploadDraft = UploadContent(name: "diagram.png", mime: "image/png", data: try image())
+        studio.draftPhotos = [Data([1]), Data([2]), Data([3])]
+        let target = try ChatPhotoImportTarget(studio: studio)
+        XCTAssertEqual(target.remaining, 0)
+        XCTAssertEqual(studio.availablePhotoSlots, 0)
+        XCTAssertThrowsError(try target.append([Data([4])], to: studio))
+        studio.uploadDraft = UploadContent(name: "words.txt", mime: "text/plain", data: Data("Notes".utf8))
+        XCTAssertEqual(studio.availablePhotoSlots, 1)
+        try ChatPhotoImportTarget(studio: studio).append([Data([4])], to: studio)
+        XCTAssertEqual(studio.draftPhotos.count, 4)
+    }
+
+    func testDataOnlyPasteboardProviderAndBoundedTransfers() async throws {
+        let raw = try image()
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { callback in
+            callback(raw, nil)
+            return nil
+        }
+        let pasted = try await ChatPhotoImport.pasted([provider])
+        XCTAssertEqual(pasted, [try ImagePrompt.prepare(raw)])
+        XCTAssertThrowsError(try ChatPhotoTransfer(Data()))
+        XCTAssertThrowsError(try ChatPhotoTransfer(Data(count: ImageStudioMedia.photoLimit + 1)))
+    }
+
+    func testTransparentScreenshotGetsReadableWhiteMatte() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let raw = UIGraphicsImageRenderer(size: CGSize(width: 160, height: 80), format: format).image { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 80, height: 80))
+        }.pngData()
+        let jpeg = try ImagePrompt.prepare(XCTUnwrap(raw))
+        let decoded = try XCTUnwrap(UIImage(data: jpeg)?.cgImage)
+        var pixels = [UInt8](repeating: 0, count: 160 * 80)
+        try pixels.withUnsafeMutableBytes { bytes in
+            let bitmap = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 160, height: 80,
+                                                 bitsPerComponent: 8, bytesPerRow: 160,
+                                                 space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+            bitmap.draw(decoded, in: CGRect(x: 0, y: 0, width: 160, height: 80))
+        }
+        XCTAssertLessThan(pixels[40 * 160 + 30], 15)
+        XCTAssertGreaterThan(pixels[40 * 160 + 130], 240)
+    }
+
     private func waitUntil(_ predicate: () -> Bool) async {
         let deadline = Date().addingTimeInterval(3)
         while !predicate(), Date() < deadline { try? await Task.sleep(for: .milliseconds(10)) }

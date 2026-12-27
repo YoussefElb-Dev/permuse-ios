@@ -8,10 +8,40 @@ enum Ink {
     static var surface: Color { WorkspaceAppearance.color(palette.surface) }
     static var raised: Color { WorkspaceAppearance.color(palette.raised) }
     static var paper: Color { WorkspaceAppearance.color(palette.paper) }
-    static var line: Color { paper.opacity(0.14) }
+    static var line: Color { paper.opacity(0.13) }
     static var muted: Color { WorkspaceAppearance.color(palette.muted) }
     static var accent: Color { WorkspaceAppearance.shared.accent }
     static var ember: Color { WorkspaceAppearance.color(palette.ember) }
+}
+
+/// Keep neighboring controls in a single sampling pass and keep their edges separate.
+struct GlassGroup<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    @ViewBuilder var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) {
+            GlassEffectContainer(spacing: 3) { content() }
+        } else { content() }
+        #else
+        content()
+        #endif
+    }
+}
+
+struct ToolSymbol: View {
+    let name: String
+    var size: CGFloat = 36
+    var body: some View {
+        Image(systemName: name)
+            .font(.system(size: size * 0.46, weight: .medium))
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(Ink.paper)
+            .frame(width: size, height: size)
+            .background(Ink.paper.opacity(0.075), in: RoundedRectangle(cornerRadius: size * 0.32, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: size * 0.32, style: .continuous).strokeBorder(Ink.line, lineWidth: 0.6) }
+            .accessibilityHidden(true)
+    }
 }
 
 /// Translucent Apple Liquid Glass surface for floating pills, controls, menus, and sheets.
@@ -20,6 +50,7 @@ private struct FloatingSurface<S: InsettableShape>: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
     let shape: S
     var prominent: Bool = false
+    var interactive: Bool = false
 
     @ViewBuilder func body(content: Content) -> some View {
         let strength = WorkspaceAppearance.shared.glassStrength
@@ -33,7 +64,8 @@ private struct FloatingSurface<S: InsettableShape>: ViewModifier {
         } else {
             #if compiler(>=6.2)
             if #available(iOS 26, *) {
-                content.glassEffect(.regular.tint(Ink.raised.opacity(1 - strength)), in: shape)
+                let glass = Glass.regular.tint(Ink.raised.opacity(1 - strength * (prominent ? 0.82 : 0.92)))
+                content.glassEffect(interactive ? glass.interactive() : glass, in: shape)
             } else { fallback(content) }
             #else
             fallback(content)
@@ -45,13 +77,13 @@ private struct FloatingSurface<S: InsettableShape>: ViewModifier {
         content
             .background {
                 shape.fill(.ultraThinMaterial)
-                    .overlay { shape.fill(Ink.raised.opacity(1 - WorkspaceAppearance.shared.glassStrength)) }
+                    .overlay { shape.fill(Ink.raised.opacity(1 - 0.72 * WorkspaceAppearance.shared.glassStrength)) }
                     .overlay {
                         shape.fill(
                             LinearGradient(
                                 colors: [
-                                    Color.white.opacity(prominent ? 0.12 : 0.08),
-                                    Ink.surface.opacity(prominent ? 0.42 : 0.52)
+                                    Ink.paper.opacity(prominent ? 0.085 : 0.055),
+                                    Ink.surface.opacity(prominent ? 0.46 : 0.54)
                                 ],
                                 startPoint: .top,
                                 endPoint: .bottom
@@ -62,7 +94,7 @@ private struct FloatingSurface<S: InsettableShape>: ViewModifier {
             .overlay {
                 shape.strokeBorder(
                     LinearGradient(
-                        colors: [.white.opacity(0.28), .white.opacity(0.06), .white.opacity(0.16)],
+                        colors: [Ink.paper.opacity(0.32), Ink.paper.opacity(0.07), Ink.paper.opacity(0.19)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
@@ -70,7 +102,7 @@ private struct FloatingSurface<S: InsettableShape>: ViewModifier {
                 )
                 .allowsHitTesting(false)
             }
-            .shadow(color: .black.opacity(0.26), radius: prominent ? 12 : 8, y: prominent ? 5 : 3)
+            .shadow(color: .black.opacity(0.18), radius: prominent ? 9 : 5, y: prominent ? 4 : 2)
     }
 }
 
@@ -94,13 +126,13 @@ struct InsetPanel: ViewModifier {
         } else {
             content
                 .background {
-                    shape.fill(.ultraThinMaterial)
-                        .overlay { shape.fill(fill.opacity(1 - 0.32 * strength)) }
+                    shape.fill(fill)
+                        .overlay { shape.fill(LinearGradient(colors: [Ink.paper.opacity(0.045 * strength), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)) }
                 }
                 .overlay {
                     shape.strokeBorder(
                         LinearGradient(
-                            colors: [.white.opacity(0.18), .white.opacity(0.05), .white.opacity(0.11)],
+                            colors: [Ink.paper.opacity(0.17), Ink.paper.opacity(0.045), Ink.paper.opacity(0.1)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
@@ -117,12 +149,12 @@ extension View {
         modifier(FloatingSurface(shape: RoundedRectangle(cornerRadius: radius, style: .continuous), prominent: prominent))
     }
 
-    func floatingCapsule(prominent: Bool = false) -> some View {
-        modifier(FloatingSurface(shape: Capsule(), prominent: prominent))
+    func floatingCapsule(prominent: Bool = false, interactive: Bool = false) -> some View {
+        modifier(FloatingSurface(shape: Capsule(), prominent: prominent, interactive: interactive))
     }
 
     func floatingCircle(prominent: Bool = false) -> some View {
-        modifier(FloatingSurface(shape: Circle(), prominent: prominent))
+        modifier(FloatingSurface(shape: Circle(), prominent: prominent, interactive: true))
     }
 
     func panel(_ fill: Color = Ink.surface, radius: CGFloat = 18) -> some View {
@@ -145,7 +177,9 @@ extension View {
         scrollContentBackground(.hidden)
             .background(Ink.canvas)
             .tint(Ink.accent)
-            .environment(\.defaultMinListRowHeight, 46)
+            .listSectionSpacing(20)
+            .environment(\.defaultMinListRowHeight, 48)
+            .scrollDismissesKeyboard(.interactively)
     }
 }
 
@@ -153,8 +187,8 @@ extension View {
 struct BurgerGlyph: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Capsule().fill(Ink.paper).frame(width: 17, height: 1.8)
-            Capsule().fill(Ink.paper).frame(width: 11, height: 1.8)
+            Capsule().fill(Ink.paper).frame(width: 19, height: 1.75)
+            Capsule().fill(Ink.paper).frame(width: 13, height: 1.75)
         }
         .accessibilityHidden(true)
     }
@@ -166,7 +200,7 @@ struct Press: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .contentShape(Rectangle())
-            .opacity(enabled ? (configuration.isPressed ? 0.74 : 1) : 0.5)
+            .opacity(enabled ? (configuration.isPressed ? 0.72 : 1) : 0.65)
             .scaleEffect(configuration.isPressed ? motion.policy.pressScale : 1)
             .animation(motion.reduced ? nil : .easeOut(duration: configuration.isPressed ? 0.085 : 0.16), value: configuration.isPressed)
     }
@@ -202,7 +236,7 @@ struct ActionLabel: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 48)
         .foregroundStyle(filled ? Ink.canvas : Ink.paper)
-        .background(filled ? Ink.accent : Ink.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(filled ? Ink.accent : Ink.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 
@@ -210,7 +244,7 @@ struct Intro: View {
     let index: String; let title: String; let detail: String
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(title).font(.system(.largeTitle, design: .serif)).accessibilityAddTraits(.isHeader)
+            Text(title).font(.title2.bold()).tracking(-0.45).accessibilityAddTraits(.isHeader)
             Text(detail).font(.subheadline).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -1,3 +1,4 @@
+import CoreTransferable
 import Foundation
 import ImageIO
 import PhotosUI
@@ -11,11 +12,19 @@ enum ImagePrompt {
     static let maxBytes = 1_000_000
     static let maxSide = 2048
 
+    static func remaining(photos: Int, file: UploadContent?) -> Int {
+        // A supported original image is encoded as an image_url part as well.
+        let original = file.flatMap { UploadContent.imageType($0.mime) } == nil ? 0 : 1
+        return max(0, maxPhotos - photos - original)
+    }
+
     static func prepare(_ data: Data) throws -> Data {
         var side = maxSide
         while side >= 256 {
-            let image = try ImageStudioMedia.raster(data, maxSide: side)
-            for quality in [0.82, 0.68, 0.5, 0.35, 0.2] {
+            let image = try flattened(ImageStudioMedia.raster(data, maxSide: side))
+            // Preserve small text in screenshots. Reduce resolution before trying
+            // aggressive compression, which can smear every character in the image.
+            for quality in [0.88, 0.78, 0.67, 0.55] {
                 try Task.checkCancellation()
                 let output = NSMutableData()
                 guard let destination = CGImageDestinationCreateWithData(output as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil) else {
@@ -24,10 +33,54 @@ enum ImagePrompt {
                 CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
                 if CGImageDestinationFinalize(destination), output.length <= maxBytes { return output as Data }
             }
-            side /= 2
+            side = side * 3 / 4
         }
         throw LocalFailure("Choose a smaller still image. Photos must fit in 1 MB each.")
     }
+
+    private static func flattened(_ image: CGImage) throws -> CGImage {
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: return image
+        default: break
+        }
+        // JPEG has no alpha. Transparent screenshots with dark text would
+        // otherwise be composited over black by some encoders.
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { throw ImageStudioError.invalidImage }
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(bounds)
+        context.draw(image, in: bounds)
+        guard let result = context.makeImage() else { throw ImageStudioError.invalidImage }
+        return result
+    }
+}
+
+/// Some Photos providers only vend a data representation. Prefer a bounded file
+/// read, accept either representation, and never create an intermediate PNG.
+struct ChatPhotoTransfer: Transferable {
+    let bytes: Data
+
+    init(_ bytes: Data) throws {
+        guard !bytes.isEmpty else { throw ImageStudioError.invalidImage }
+        guard bytes.count <= ImageStudioMedia.photoLimit else { throw ImageStudioError.tooLarge }
+        self.bytes = bytes
+    }
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { received in
+            try ChatPhotoTransfer(ImageStudioMedia.read(received.file, limit: ImageStudioMedia.photoLimit))
+        }
+        DataRepresentation(importedContentType: .image) { data in
+            try ChatPhotoTransfer(data)
+        }
+    }
+}
+
+extension Studio {
+    var availablePhotoSlots: Int { ImagePrompt.remaining(photos: draftPhotos.count, file: uploadDraft) }
 }
 
 /// Pin imports to the draft and attachments that were visible when the picker opened.
@@ -42,10 +95,7 @@ enum ImagePrompt {
     private let photos: [Data]
     private let file: UploadContent?
     private let lastEntry: UUID?
-    private let working: UUID?
-    private let preparing: Bool
-
-    var remaining: Int { max(0, ImagePrompt.maxPhotos - photos.count) }
+    var remaining: Int { ImagePrompt.remaining(photos: photos.count, file: file) }
 
     init(studio: Studio) throws {
         guard !studio.locked, studio.library.lastThread == studio.thread?.id else {
@@ -55,7 +105,8 @@ enum ImagePrompt {
         provider = studio.routeProvider?.id; model = studio.routeModel; tab = studio.tab
         owner = ObjectIdentifier(studio); session = studio.draftSession
         photos = studio.draftPhotos; file = studio.uploadDraft
-        lastEntry = studio.thread?.messages.last?.id; working = studio.working; preparing = studio.preparingBrief
+        // Finishing a streaming reply doesn't change the destination draft.
+        lastEntry = studio.thread?.messages.last?.id
     }
 
     func append(_ imported: [Data], to studio: Studio) throws {
@@ -84,7 +135,14 @@ enum ChatPhotoImport {
                 provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, _ in
                     // File access ends when this callback returns.
                     guard let url else {
-                        continuation.resume(throwing: LocalFailure("Copy a screenshot or still image first.")); return
+                        provider.loadDataRepresentation(forTypeIdentifier: identifier) { bytes, _ in
+                            guard let bytes else {
+                                continuation.resume(throwing: LocalFailure("Copy a screenshot or still image first."))
+                                return
+                            }
+                            continuation.resume(with: Result { try ChatPhotoTransfer(bytes).bytes })
+                        }
+                        return
                     }
                     continuation.resume(with: Result {
                         try ImageStudioMedia.read(url, limit: ImageStudioMedia.photoLimit)
@@ -101,11 +159,10 @@ enum ChatPhotoImport {
         var result: [Data] = []
         for item in items {
             try Task.checkCancellation()
-            // Share the bounded file representation used by the Images editor.
-            guard let photo = try await item.loadTransferable(type: ImageStudioPhoto.self) else {
+            guard let photo = try await item.loadTransferable(type: ChatPhotoTransfer.self) else {
                 throw LocalFailure("A selected photo is unavailable. Choose it again after it downloads.")
             }
-            result.append(try ImagePrompt.prepare(photo.png))
+            result.append(try ImagePrompt.prepare(photo.bytes))
         }
         try Task.checkCancellation()
         return result
@@ -137,7 +194,8 @@ enum ChatPhotoImport {
     }
 
     static func isPickerCancellation(_ error: Error) -> Bool {
-        (error as? CocoaError)?.code == .userCancelled
+        error is CancellationError || (error as? CocoaError)?.code == .userCancelled ||
+        (error as? URLError)?.code == .cancelled
     }
 
     private static func validateCount(_ count: Int) throws {
@@ -174,7 +232,9 @@ enum ChatPhotoImport {
                 try target.append(photos, to: studio)
                 finished()
             } catch {
-                if !Task.isCancelled, generation == token { failure = error.localizedDescription }
+                if !Task.isCancelled, generation == token, !ChatPhotoImport.isPickerCancellation(error) {
+                    failure = error.localizedDescription
+                }
             }
         }
     }
@@ -216,6 +276,7 @@ struct ChatPhotoImportButtons: View {
     @State private var photos: [PhotosPickerItem] = []
     @State private var pickingPhotos = false
     @State private var pickingFiles = false
+    @State private var takingPhoto = false
     @State private var target: ChatPhotoImportTarget?
     private let finished: () -> Void
     var inline = false
@@ -227,42 +288,51 @@ struct ChatPhotoImportButtons: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if inline {
+            if importer.busy {
+                Button { importer.cancel() } label: {
+                    if inline {
+                        ZStack {
+                            ProgressView().controlSize(.regular)
+                            Image(systemName: "stop.fill").font(.system(size: 7))
+                        }.frame(width: 44, height: 44).contentShape(Rectangle())
+                    } else { Label("Cancel photo import", systemImage: "stop.circle") }
+                }.accessibilityLabel("Cancel photo import")
+            } else if inline {
                 Menu {
                     Button { choose(files: false) } label: {
-                        Label(importer.busy ? "Preparing photos…" : "Photos", systemImage: "photo.on.rectangle")
+                        Label("Photos", systemImage: "photo.on.rectangle")
+                    }
+                    Button { takingPhoto = true } label: {
+                        Label("Take a photo", systemImage: "camera")
                     }
                     Button { choose(files: true) } label: {
                         Label("Files", systemImage: "folder")
                     }
                     pasteButton
-                } label: {
-                    Group {
-                        if importer.busy { ProgressView().controlSize(.small) }
-                        else { Image(systemName: "photo.badge.plus").font(.system(size: 17, weight: .medium)) }
-                    }
-                        .foregroundStyle(Ink.paper)
-                        .frame(width: 36, height: 36)
-                        .background(Color.white.opacity(0.08), in: Circle())
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel(importer.busy ? "Preparing photos…" : "Attach photo")
+                } label: { ComposerGlyph(name: "photo") }
+                .accessibilityLabel("Attach photo")
+                .accessibilityValue("\(studio.availablePhotoSlots) slots available")
                 .accessibilityIdentifier("chat-photo-menu")
+                .disabled(cannotAdd)
             } else {
-                Button { choose(files: false) } label: {
-                    Label(importer.busy ? "Preparing photos…" : "Attach photos", systemImage: "photo.on.rectangle")
-                }.accessibilityIdentifier("attach-photos")
-                Button { choose(files: true) } label: {
-                    Label("Attach photos from Files", systemImage: "folder")
-                }.accessibilityIdentifier("attach-photo-files")
-                pasteButton
+                Group {
+                    Button { choose(files: false) } label: {
+                        Label("Attach photos", systemImage: "photo.on.rectangle")
+                    }.accessibilityIdentifier("attach-photos")
+                    Button { choose(files: true) } label: {
+                        Label("Attach photos from Files", systemImage: "folder")
+                    }.accessibilityIdentifier("attach-photo-files")
+                    pasteButton
+                }.disabled(cannotAdd)
             }
         }
         .buttonStyle(.borderless)
-        .disabled(importer.busy || studio.draftPhotos.count >= ImagePrompt.maxPhotos || studio.locked)
-        .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: max(1, target?.remaining ?? 4),
-                      selectionBehavior: .ordered, matching: .images)
+        .sheet(isPresented: $takingPhoto) {
+            NavigationStack { MediaCaptureTools(startWithCamera: true) { takingPhoto = false } }
+                .environmentObject(studio)
+        }
+        .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: max(1, studio.availablePhotoSlots),
+                      selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .compatible)
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
             guard phase != .background, let target else { return }
             switch result {
@@ -284,6 +354,10 @@ struct ChatPhotoImportButtons: View {
         .alert("Photo import", isPresented: Binding(get: { importer.failure != nil }, set: { if !$0 { importer.clearFailure() } })) {
             Button("OK") { importer.clearFailure() }
         } message: { Text(importer.failure ?? "") }
+    }
+
+    private var cannotAdd: Bool {
+        studio.availablePhotoSlots == 0 || !studio.pendingPhotoImports.isEmpty || studio.locked
     }
 
     private var pasteButton: some View {
@@ -312,6 +386,6 @@ struct ChatPhotoImportButtons: View {
     }
 
     private func invalidate() {
-        importer.cancel(); target = nil; photos = []; pickingPhotos = false; pickingFiles = false
+        importer.cancel(); target = nil; photos = []; pickingPhotos = false; pickingFiles = false; takingPhoto = false
     }
 }

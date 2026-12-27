@@ -8,7 +8,6 @@ struct AssistantToolEntry: View {
     var command: String? = nil
     @Environment(\.dynamicTypeSize) private var type
     @AppMotion private var motion
-    @ScaledMetric(relativeTo: .body) private var mark: CGFloat = 34
 
     init(title: String, detail: String, icon: String, command: String? = nil) {
         self.title = title
@@ -18,21 +17,17 @@ struct AssistantToolEntry: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            if !type.isAccessibilitySize {
-                Image(systemName: icon).font(.body.weight(.medium)).foregroundStyle(Ink.accent)
-                    .contentTransition(motion.glyph).animation(motion.feedback, value: icon)
-                    .frame(width: mark, height: mark)
-                    .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Ink.line, lineWidth: 0.6) }
-                    .accessibilityHidden(true)
-            }
+        HStack(alignment: .center, spacing: 12) {
+            if !type.isAccessibilitySize { ToolSymbol(name: icon) }
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: title).font(.headline).foregroundStyle(Ink.paper)
+                Text(verbatim: title).font(.body.weight(.semibold)).foregroundStyle(Ink.paper)
                 Text(verbatim: detail).font(.subheadline).foregroundStyle(Ink.muted)
-                if let command { Text(verbatim: command).font(.caption.monospaced()).foregroundStyle(Ink.accent) }
+                if let command {
+                    Text(verbatim: command).font(.caption.monospaced()).foregroundStyle(Ink.muted)
+                }
             }.fixedSize(horizontal: false, vertical: true)
-        }.padding(.vertical, 3).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
+        }.padding(.vertical, 3).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .multilineTextAlignment(.leading)
     }
 }
 
@@ -51,20 +46,23 @@ struct AssistantToolNote: View {
 struct AssistantExploreView: View {
     @EnvironmentObject private var studio: Studio
     @State private var query = ""
+    @Environment(\.dynamicTypeSize) private var type
     var body: some View {
         NavigationStack {
             List {
                 if query.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Explore").font(.system(.largeTitle, design: .serif)).foregroundStyle(Ink.paper).accessibilityAddTraits(.isHeader)
-                        Text("Pick a tool here, or type its /command in chat.").font(.subheadline).foregroundStyle(Ink.muted)
-                    }.padding(.vertical, 4).listRowBackground(Color.clear).listRowSeparator(.hidden)
-                    Section("Create & research") {
-                        localTools
-                        rows([.canvas, .images, .web, .voice])
+                    Section {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10),
+                                                count: type >= .xxLarge ? 1 : 2), spacing: 10) {
+                            ForEach([AssistantDestination.canvas, .images, .web, .voice]) { item in
+                                featured(item)
+                            }
+                        }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                     }
-                    Section("Customize") { rows([.skills, .plugins]) }
-                    Section("Review") { rows([.preview, .capabilities]) }
+                    Section("On this iPhone") { localTools }.listRowBackground(Ink.surface)
+                    Section("Customize") { rows([.skills, .plugins]) }.listRowBackground(Ink.surface)
+                    Section("Review") { rows([.preview, .capabilities]) }.listRowBackground(Ink.surface)
                 } else {
                     let matches = AssistantDestination.allCases.filter { ($0.title + " " + $0.detail + " " + $0.command).localizedCaseInsensitiveContains(query) }
                     let showsLocal = "On-device AI offline Apple Intelligence AI Workflows research summarize translate document".localizedCaseInsensitiveContains(query)
@@ -74,16 +72,37 @@ struct AssistantExploreView: View {
                         Button("Clear search") { query = "" }
                     } else if !matches.isEmpty { Section("Search results") { rows(matches) } }
                 }
-            }.folioForm().navigationTitle("Explore").navigationBarTitleDisplayMode(.inline)
+            }.folioForm().navigationTitle("Explore").navigationBarTitleDisplayMode(.large)
                 .searchable(text:$query,prompt:"Search tools and commands")
         }
+    }
+
+    private func featured(_ item: AssistantDestination) -> some View {
+        Button { studio.showAssistant(item) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 6) {
+                    Image(systemName: item.icon).font(.system(size: 21, weight: .medium))
+                        .frame(height: 26).accessibilityHidden(true)
+                    Spacer()
+                    Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
+                }
+                Text(item.title).font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
+                Text(item.command).font(.caption.monospaced()).foregroundStyle(Ink.muted)
+            }
+            .foregroundStyle(Ink.paper).frame(maxWidth: .infinity, minHeight: 86, alignment: .leading)
+            .padding(14).panel(radius: 21)
+        }
+        .buttonStyle(Press())
+        .accessibilityLabel(item.title).accessibilityHint(item.detail + " " + item.command)
+        .accessibilityIdentifier("explore-" + item.rawValue)
     }
 
     private var localTools: some View {
         NavigationLink {
             LocalIntelligenceView()
         } label: {
-            AssistantToolEntry(title: "On-device AI & Workflows", detail: "Ask offline or build a workflow, review each step and export.", icon: "cpu")
+            AssistantToolEntry(title: "On-device AI & Workflows", detail: "Ask offline or build a step-by-step workflow.", icon: "cpu")
         }.accessibilityIdentifier("explore-local-ai")
     }
 

@@ -9,13 +9,14 @@ struct WorkspacePalette {
 enum WorkspaceTheme: String, CaseIterable {
     case graphite = "Graphite", oled = "OLED", warm = "Warm light", sepia = "Sepia"
 
+    var title: String { self == .graphite ? "Black glass" : rawValue }
     var scheme: ColorScheme { self == .warm || self == .sepia ? .light : .dark }
     var palette: WorkspacePalette {
         switch self {
         case .graphite, .oled:
-            return WorkspacePalette(canvas: self == .oled ? 0 : 0x151515, drawer: self == .oled ? 0 : 0x111111,
-                                    surface: self == .oled ? 0x101010 : 0x1E1E1E, raised: self == .oled ? 0x202020 : 0x2E2E2E,
-                                    paper: 0xF7F6F1, muted: 0xB3B7B3, accent: 0xB8CEB8, ember: 0xE18C6B)
+            return WorkspacePalette(canvas: self == .oled ? 0 : 0x0A0A0C, drawer: self == .oled ? 0 : 0x101013,
+                                    surface: self == .oled ? 0x101012 : 0x17171B, raised: self == .oled ? 0x202024 : 0x242429,
+                                    paper: 0xF7F7FA, muted: 0xAAAAB3, accent: 0xF1F2F7, ember: 0xFF9E8C)
         case .warm:
             return WorkspacePalette(canvas: 0xFFFBF4, drawer: 0xF5F0E6, surface: 0xFAF5EC, raised: 0xEAE4D9,
                                     paper: 0x242520, muted: 0x5C6058, accent: 0x296047, ember: 0x993813)
@@ -92,9 +93,25 @@ struct AppearancePanel: View {
     var body: some View {
         Form {
             Section("Palette") {
-                Picker("Theme", selection: $appearance.theme) {
-                    ForEach(WorkspaceTheme.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 116), spacing: 12)], spacing: 12) {
+                    ForEach(WorkspaceTheme.allCases, id: \.self) { theme in
+                        Button { appearance.theme = theme } label: {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Seal(size: 26, tint: WorkspaceAppearance.color(theme.palette.paper))
+                                    Spacer()
+                                    if theme == appearance.theme {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundStyle(WorkspaceAppearance.color(theme.palette.paper))
+                                    }
+                                }.padding(12).frame(height: 58)
+                                .background(WorkspaceAppearance.color(theme.palette.canvas), in: RoundedRectangle(cornerRadius: 15))
+                                .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(theme == appearance.theme ? Ink.paper : Ink.line, lineWidth: theme == appearance.theme ? 1.5 : 0.6) }
+                                Text(theme.title).font(.subheadline.weight(.medium)).foregroundStyle(Ink.paper)
+                            }
+                        }.buttonStyle(Press()).accessibilityAddTraits(theme == appearance.theme ? .isSelected : [])
+                    }
+                }.padding(.vertical, 6)
                 ColorPicker("Accent", selection: $appearance.accent, supportsOpacity: false)
                 if appearance.accentRGB != nil { Button("Use theme accent") { appearance.accentRGB = nil } }
             }.listRowBackground(Ink.surface)

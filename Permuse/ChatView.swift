@@ -46,7 +46,6 @@ struct ChatView: View {
         VStack(spacing: 0) {
             header.simultaneousGesture(dismissKeyboard)
             if let thread = studio.thread {
-                conversationBar(thread)
                 ChatTranscript(thread: thread, isVisible: transcriptVisible, searchTarget: $jumpTo, sentReply: sentReply,
                                readingSheet: $readingSheet, markStore: markStore, style: readingStyle,
                                read: { reader.read($0) }, branch: { branching = $0 }, quote: { entry in
@@ -133,90 +132,88 @@ struct ChatView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            if drawerObscuresChat {
-                burgerButton.accessibilityHidden(true)
-            } else {
-                Button { composing = false; showDrawer() } label: { burgerButton }
-                    .accessibilityLabel("Open sidebar")
-                    .accessibilityIdentifier("sidebar")
-            }
-
-            if studio.thread != nil {
-                routeButton(compact: true)
-            }
-
-            Spacer(minLength: 4)
-
-            if studio.routeProvider != nil, studio.routeModel != nil {
-                effortButton
-            }
-
-            if studio.thread != nil {
-                Button { composing = false; studio.requestNewChat() } label: {
-                    glassCircleIcon("square.and.pencil")
+        GlassGroup {
+            HStack(spacing: 10) {
+                if drawerObscuresChat {
+                    burgerButton.accessibilityHidden(true)
+                } else {
+                    Button { composing = false; showDrawer() } label: { burgerButton }
+                        .accessibilityLabel("Open sidebar").accessibilityIdentifier("sidebar")
                 }
-                .accessibilityLabel("New conversation")
-                .accessibilityIdentifier("newChat")
-            } else if !studio.ephemeral {
-                Button { composing = false; temporaryChat = true } label: {
-                    glassCircleIcon("theatermasks")
+
+                if let thread = studio.thread {
+                    conversationTitle(thread)
+                    HStack(spacing: 0) {
+                        conversationMenu(thread)
+                        Rectangle().fill(Ink.line).frame(width: 1, height: 18)
+                            .accessibilityHidden(true)
+                        Button { composing = false; studio.requestNewChat() } label: {
+                            ComposerGlyph(name: "square.and.pencil")
+                        }
+                        .accessibilityLabel("New conversation").accessibilityIdentifier("newChat")
+                    }
+                    .padding(.horizontal, 2).floatingCapsule()
+                } else {
+                    Spacer(minLength: 0)
+                    Text("Permuse").font(.headline).tracking(-0.4)
+                        .lineLimit(1).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    Button { composing = false; temporaryChat = true } label: {
+                        glassCircleIcon("theatermasks")
+                    }
+                    .accessibilityLabel("Start temporary chat").accessibilityIdentifier("temporary-chat")
                 }
-                .accessibilityLabel("Start temporary chat")
-                .accessibilityIdentifier("temporary-chat")
             }
         }
-        .buttonStyle(Press())
-        .foregroundStyle(Ink.paper)
+        .buttonStyle(Press()).foregroundStyle(Ink.paper)
         .frame(maxWidth: 680)
-        .padding(.horizontal, 14)
-        .padding(.top, heightClass == .compact ? 2 : 6)
-        .padding(.bottom, heightClass == .compact ? 2 : 4)
+        .padding(.horizontal, 16)
+        .padding(.vertical, heightClass == .compact ? 2 : 7)
     }
 
-    private func conversationBar(_ thread: ChatThread) -> some View {
-        let status = activityStatus(in: thread)
-        return HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
+    private func conversationTitle(_ thread: ChatThread) -> some View {
+        Button { composing = false; routeSheet = true } label: {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: thread.title)
-                    .font(.system(.subheadline, design: .serif).weight(.semibold))
-                    .foregroundStyle(Ink.paper)
-                    .lineLimit(1)
+                    .font(.body.weight(.semibold)).tracking(-0.2).lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
-                if let status { status }
+                if let status = activityStatus(in: thread) { status }
+                else {
+                    HStack(spacing: 4) {
+                        Text(verbatim: ModelName.display(thread.route.model)).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                    }.font(.caption.weight(.medium)).foregroundStyle(Ink.muted)
+                }
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            Menu {
-                Button("Rename conversation", systemImage: "pencil") {
-                    composing = false
-                    renameDraft = thread.title
-                    renameThreadID = thread.id
-                }
-                Button("Conversation timeline", systemImage: "list.number") { readingSheet = .timeline }
-                    .disabled(thread.messages.isEmpty)
-                if !studio.ephemeral {
-                    Button("Model ratings", systemImage: "chart.bar") { readingSheet = .ratings }
-                }
-                Picker("Long-press action", selection: $longPressActionRaw) {
-                    ForEach(ChatLongPressAction.allCases) { action in
-                        Label(action.title, systemImage: action.symbol).tag(action.rawValue)
-                    }
-                }.pickerStyle(.menu)
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Ink.paper)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Conversation options, \(thread.title)")
-            .accessibilityValue(status?.title ?? "")
-            .accessibilityHint("Rename, jump through the timeline, review ratings or choose the long-press action.")
-            .accessibilityIdentifier("conversation-options")
         }
-        .frame(maxWidth: 640, alignment: .leading)
-        .padding(.horizontal, 16)
+        .accessibilityLabel("\(thread.title), provider and model, \(routeTitle)")
+        .accessibilityIdentifier("route")
+    }
+
+    private func conversationMenu(_ thread: ChatThread) -> some View {
+        Menu {
+            Button("Rename conversation", systemImage: "pencil") {
+                composing = false
+                renameDraft = thread.title
+                renameThreadID = thread.id
+            }
+            Button("Conversation timeline", systemImage: "list.number") { readingSheet = .timeline }
+                .disabled(thread.messages.isEmpty)
+            if !studio.ephemeral {
+                Button("Model ratings", systemImage: "chart.bar") { readingSheet = .ratings }
+            }
+            Picker("Long-press action", selection: $longPressActionRaw) {
+                ForEach(ChatLongPressAction.allCases) { action in
+                    Label(action.title, systemImage: action.symbol).tag(action.rawValue)
+                }
+            }.pickerStyle(.menu)
+        } label: { ComposerGlyph(name: "ellipsis") }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Conversation options, \(thread.title)")
+        .accessibilityValue(activityStatus(in: thread)?.title ?? "")
+        .accessibilityHint("Rename, jump through the timeline, review ratings or choose the long-press action.")
+        .accessibilityIdentifier("conversation-options")
     }
 
     private func activityStatus(in thread: ChatThread) -> ChatActivityStatusView? {
@@ -249,19 +246,18 @@ struct ChatView: View {
                 ForEach(ReasoningEffort.allCases, id: \.self) { level in Text(level.title).tag(Optional(level)) }
             }
         } label: {
-            if studio.thread != nil || type.isAccessibilitySize {
-                glassCircleIcon("slider.horizontal.3")
-            } else {
+            ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {
-                    Image(systemName: "slider.horizontal.3").font(.caption.weight(.semibold))
-                    Text("Effort: \(selected)").font(.subheadline.weight(.medium)).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Ink.muted)
+                    Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .medium))
+                    Text(selected).font(.subheadline.weight(.medium)).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
                 }
-                .foregroundStyle(Ink.paper)
-                .padding(.horizontal, 14)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 10).frame(height: 33)
+                .background(Ink.paper.opacity(0.065), in: Capsule())
                 .frame(minHeight: 44)
-                .floatingCapsule()
-            }
+                ComposerGlyph(name: "slider.horizontal.3")
+            }.foregroundStyle(studio.reasoningEffort == nil ? Ink.muted : Ink.accent)
         }
         .accessibilityLabel("Reasoning effort")
         .accessibilityValue(selected)
@@ -272,31 +268,53 @@ struct ChatView: View {
 
     private var welcome: some View {
         GeometryReader { viewport in
+            let compact = viewport.size.height < 270
             ScrollView {
-                VStack(spacing: 20) {
-                    Seal(size: 46, tint: Ink.ember)
-
-                    Text("What’s on your mind?")
-                        .font(.system(.largeTitle, design: .serif))
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(Ink.paper)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-
-                    routeButton(compact: false)
+                VStack(spacing: compact ? 10 : 16) {
+                    if !compact {
+                        PermuseEmblem(width: viewport.size.height > 400 ? 204 : 144)
+                            .padding(.bottom, -6)
+                    }
+                    if !compact || !composing {
+                        Text(studio.draftPhotos.isEmpty ? "What’s on your mind?" : "Ask about your photos")
+                            .font(.title.weight(.semibold)).tracking(-0.8)
+                            .multilineTextAlignment(.center).foregroundStyle(Ink.paper)
+                            .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                    }
+                    routeButton
                     if studio.routeModel == nil {
-                        Button("Offline commands", systemImage: "cpu") { studio.showAssistant(.capabilities) }
-                            .font(.subheadline).foregroundStyle(Ink.muted)
+                        Button("Offline tools", systemImage: "cpu") {
+                            composing = false
+                            studio.showAssistant(.capabilities)
+                        }.font(.subheadline).foregroundStyle(Ink.muted).frame(minHeight: 44)
+                    } else if !studio.draftPhotos.isEmpty && studio.composerText.isEmpty && !compact {
+                        HStack(spacing: 12) {
+                            starter("Describe", "Describe what you see in these photos.")
+                            if studio.draftPhotos.count > 1 {
+                                starter("Compare", "Compare these photos and explain the differences.")
+                            } else {
+                                starter("Read text", "Transcribe the text in this photo.")
+                            }
+                        }
                     }
                 }
-                .frame(maxWidth: 440)
-                .padding(.horizontal, 28)
-                .padding(.vertical, 20)
-                .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .center)
+                .frame(maxWidth: 470)
+                .padding(.horizontal, 20).padding(.vertical, compact ? 6 : 18)
+                .frame(maxWidth: .infinity, minHeight: max(0, viewport.size.height), alignment: .center)
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
-        }
+        }.contentShape(Rectangle())
+    }
+
+    private func starter(_ title: String, _ prompt: String) -> some View {
+        Button {
+            guard studio.composerText.isEmpty else { return }
+            studio.composerText = prompt
+        } label: {
+            Text(title).font(.subheadline.weight(.medium))
+                .padding(.horizontal, 14).frame(minHeight: 44).background(Ink.surface, in: Capsule())
+        }.buttonStyle(Press()).accessibilityHint("Adds a question to the draft for review.")
     }
 
     private var routeTitle: String {
@@ -305,42 +323,30 @@ struct ChatView: View {
         return "Choose a provider"
     }
 
-    private func routeButton(compact: Bool) -> some View {
-        let empty = studio.thread == nil && studio.library.providers.isEmpty
-        return Button {
-            composing = false
-            if empty { studio.tab = .providers } else { routeSheet = true }
-        } label: {
-            if compact {
-                if type.isAccessibilitySize {
-                    glassCircleIcon("point.3.connected.trianglepath.dotted")
-                } else {
-                    HStack(spacing: 5) {
-                        Text(studio.thread.map { ModelName.display($0.route.model) } ?? routeTitle)
-                            .font(.subheadline.weight(.medium))
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(Ink.muted)
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .floatingCapsule()
+    private func chooseRoute() {
+        composing = false
+        if studio.library.providers.isEmpty { studio.tab = .providers }
+        else { routeSheet = true }
+    }
+
+    private var routeButton: some View {
+        let empty = studio.library.providers.isEmpty
+        return Button(action: chooseRoute) {
+            HStack(spacing: 8) {
+                Image(systemName: empty ? "plus" : "point.3.connected.trianglepath.dotted")
+                    .font(.system(size: 15, weight: .medium)).accessibilityHidden(true)
+                Text(empty ? "Connect a provider" : routeTitle)
+                    .font(.subheadline.weight(.semibold)).multilineTextAlignment(.center).lineLimit(type.isAccessibilitySize ? nil : 2)
+                if !empty {
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Ink.muted)
                 }
-            } else {
-                HStack(spacing: 7) {
-                    if empty { Image(systemName: "plus").font(.footnote.weight(.semibold)) }
-                    Text(empty ? "Connect a provider" : routeTitle)
-                        .font(.subheadline.weight(.medium))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                    if !empty { Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Ink.muted) }
-                }
-                .foregroundStyle(empty ? Ink.accent : Ink.paper)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 8)
-                .frame(minHeight: 44)
-                .floatingCapsule()
+            }
+            .foregroundStyle(empty ? Ink.canvas : Ink.paper)
+            .padding(.horizontal, 18).padding(.vertical, 9)
+            .frame(minHeight: 44)
+            .background {
+                if empty { Capsule().fill(Ink.paper) }
+                else { Color.clear.floatingCapsule() }
             }
         }
         .buttonStyle(Press())
@@ -354,89 +360,66 @@ struct ChatView: View {
     }
 
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 6) {
             if reader.active != nil {
                 Button { reader.stop() } label: {
                     Label("Stop reading aloud", systemImage: "stop.circle")
-                        .font(.subheadline)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 40)
-                        .floatingCapsule()
+                        .font(.subheadline).padding(.horizontal, 14).frame(minHeight: 44).floatingCapsule()
                 }
             }
             if studio.thread != nil && studio.routeProvider == nil {
                 Text("Provider removed. Start a new conversation to use another provider.")
-                    .font(.footnote)
-                    .foregroundStyle(Ink.muted)
-                    .padding(.horizontal, 8)
+                    .font(.footnote).foregroundStyle(Ink.muted).padding(.horizontal, 8)
+            }
+            if let id = studio.working, !studio.busyHere {
+                Button("View active reply") { composing = false; studio.requestOpen(id) }
+                    .font(.subheadline).frame(minHeight: 44).padding(.horizontal, 8)
             }
             if let file = studio.uploadDraft {
                 attachment(file.name, icon: "doc", removal: "Remove original file") { studio.uploadDraft = nil }
             }
-            if let id = studio.working, !studio.busyHere {
-                Button("View active reply") { composing = false; studio.requestOpen(id) }
-                    .font(.subheadline)
-                    .frame(minHeight: 40)
-                    .padding(.horizontal, 8)
-            }
-
             if !studio.draftPhotos.isEmpty {
                 DraftPhotoStrip(photos: $studio.draftPhotos)
             }
-            // Keep photo import reachable without first opening Chat tools.
-            HStack(alignment: .bottom, spacing: 6) {
-                ChatPhotoImportButtons(inline: true)
-
-                Button { composing = false; toolsSheet = true } label: {
-                    Image(systemName: studio.sharedDrafts.isEmpty ? "plus" : "tray.full.fill")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(Ink.paper)
-                        .frame(width: 36, height: 36)
-                        .background(Color.white.opacity(0.08), in: Circle())
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Chat tools")
-                .accessibilityIdentifier("chat-tools")
-
-                ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: "Message Permuse…")
+            PhotoRouteHint(selectRoute: chooseRoute)
+            ComposerPanel {
+                ChatDraftEditor(text: $studio.composerText, focused: $composing,
+                                placeholder: studio.draftPhotos.isEmpty ? "Message Permuse" : "Ask about these photos")
                     .focusedValue(\.permuseSendMessage, (studio.canSend || studio.canRunOffline || studio.composerCommand != nil) ? send : nil)
-
-                if !composing && !studio.busyHere && studio.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && studio.draftPhotos.isEmpty && studio.uploadDraft == nil {
-                    Button { composing = false; reader.stop(); studio.assistantSheet = .voice } label: {
-                        Image(systemName: "waveform")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(Ink.canvas)
-                            .frame(width: 36, height: 36)
-                            .background(Ink.paper, in: Circle())
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Voice conversation")
-                    .accessibilityIdentifier("open-voice")
-                } else {
-                    // Same slot as voice: the first keystroke must not reflow the editor.
-                    Button { composing = false; editingDraft = true } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(Ink.paper)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .disabled(!studio.pendingPhotoImports.isEmpty)
-                    .accessibilityLabel("Edit draft full screen")
-                    .accessibilityIdentifier("expand-draft")
+            } actions: {
+                Button { composing = false; toolsSheet = true } label: {
+                    ComposerGlyph(name: studio.sharedDrafts.isEmpty ? "plus" : "tray.full.fill")
                 }
-
+                .accessibilityLabel("Chat tools").accessibilityIdentifier("chat-tools")
+                ChatPhotoImportButtons(inline: true)
+                if studio.routeProvider != nil, studio.routeModel != nil {
+                    effortButton
+                }
+                Spacer(minLength: 2)
+                secondaryAction
                 sendControl
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .floating(28, prominent: true)
         }
         .buttonStyle(Press())
         .bottomPillWidth(nativeDock: usesNativeDock)
-        .padding(.top, 2)
-        .padding(.bottom, 4)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+    }
+
+    @ViewBuilder private var secondaryAction: some View {
+        if !composing && !studio.busyHere && studio.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            studio.draftPhotos.isEmpty && studio.uploadDraft == nil && studio.pendingPhotoImports.isEmpty {
+            Button { composing = false; reader.stop(); studio.assistantSheet = .voice } label: {
+                ComposerGlyph(name: "waveform")
+            }
+            .accessibilityLabel("Voice conversation").accessibilityIdentifier("open-voice")
+        } else {
+            Button { composing = false; editingDraft = true } label: {
+                ComposerGlyph(name: "arrow.up.left.and.arrow.down.right")
+            }
+            .disabled(!studio.pendingPhotoImports.isEmpty)
+            .accessibilityLabel("Edit draft full screen").accessibilityIdentifier("expand-draft")
+        }
     }
 
     private func attachment(_ name: String, icon: String, removal: String, remove: @escaping () -> Void) -> some View {
@@ -474,13 +457,7 @@ struct ChatView: View {
     }
 
     private func actionGlyph(_ name: String, enabled: Bool) -> some View {
-        Image(systemName: name)
-            .font(.system(size: 16, weight: .semibold))
-            .frame(width: 36, height: 36)
-            .foregroundStyle(enabled ? Ink.canvas : Ink.muted)
-            .background(enabled ? Ink.accent : Color.white.opacity(0.08), in: Circle())
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
+        ComposerGlyph(name: name, primary: true)
     }
 
     private func send() {
@@ -683,7 +660,7 @@ private struct ChatTranscript: View {
                 }.buttonStyle(.plain).foregroundStyle(Ink.accent)
                     .accessibilityLabel("Retry")
                     .transaction { $0.disablesAnimations = true; $0.animation = nil }
-                    .disabled(studio.locked || studio.working != nil || studio.preparingBrief)
+                    .disabled(studio.locked || studio.working != nil || studio.preparingBrief || !studio.pendingPhotoImports.isEmpty)
                     .accessibilityHint("Resends the original message and its attachments.")
                     .accessibilityIdentifier("retry-reply")
             }
@@ -822,16 +799,16 @@ struct MessageRow: View, Equatable {
                 }
                 if let file = entry.upload { Label(file.name, systemImage: "doc").font(.caption).foregroundStyle(Ink.muted) }
                 if !entry.photoIDs.isEmpty { MessagePhotoStrip(ids: entry.photoIDs) }
-                plainText
+                if !entry.text.isEmpty { plainText }
             }
             .padding(.horizontal, minimal ? 0 : 15).padding(.vertical, minimal ? 0 : style.blockSpacing)
-            .background(minimal ? Color.clear : Ink.raised, in: RoundedRectangle(cornerRadius: 19))
+            .background(minimal ? Color.clear : Ink.raised, in: RoundedRectangle(cornerRadius: 21, style: .continuous))
             .padding(.leading, type.isAccessibilitySize || minimal ? 0 : 28)
             .frame(maxWidth: .infinity, alignment: minimal ? .leading : .trailing)
         } else {
             VStack(alignment: .leading, spacing: style.blockSpacing) {
                 HStack(spacing: 8) {
-                    if style.avatars { Seal(size: 20, tint: Ink.accent) }
+                    if style.avatars { Seal(size: 18, tint: Ink.paper) }
                     Text(verbatim: model).font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
                 }.accessibilityElement(children: .combine).accessibilityLabel("Assistant, \(model)")
                 if entry.state == .writing {

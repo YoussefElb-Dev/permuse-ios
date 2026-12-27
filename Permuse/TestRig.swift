@@ -47,6 +47,20 @@ struct FixtureService: PortalServing {
     }
     func reply(base:URL,key:String,model:String,context:[Turn],stream:Bool,effort:ReasoningEffort?,requestUsage:Bool,receive:@escaping @Sendable (String) async -> Void) async throws -> ReplyInfo {
         if offline { throw URLError(.notConnectedToInternet) }
+        if CommandLine.arguments.contains("-ValidateImageFixture") {
+            let images = context.flatMap(\.images)
+            guard !images.isEmpty, images.allSatisfy({ $0.starts(with: [0xff, 0xd8]) && UIImage(data: $0) != nil }) else {
+                throw PortalError.status(422)
+            }
+            let request = try Wire.chat(base: base, key: key, model: model, messages: context, stream: stream)
+            guard let data = request.httpBody, let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let messages = payload["messages"] as? [[String: Any]] else { throw PortalError.badReply }
+            let parts = messages.flatMap { $0["content"] as? [[String: Any]] ?? [] }
+            let urls = parts.compactMap { ($0["image_url"] as? [String: String])?["url"] }
+            guard urls == images.map({ "data:image/jpeg;base64," + $0.base64EncodedString() }) else { throw PortalError.badReply }
+            await receive(images.count == 1 ? "One photo received." : "\(images.count) photos received.")
+            return ReplyInfo(model: model)
+        }
         try await Task.sleep(for:.milliseconds(800)); await receive("Start with the question you want to answer. ")
         if limited { return ReplyInfo(model: model, interruption: .length) }
         if hold { try await Task.sleep(for:.seconds(3600)); return ReplyInfo() }

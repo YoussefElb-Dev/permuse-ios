@@ -434,11 +434,13 @@ import UserNotifications
         if info.interruption != nil { throw ProviderSetupDiagnostic.Failure.interrupted }
     }
 
-    /// Remember what an opt-in image test proved, so the composer stops saying "unconfirmed".
+    /// A wrong OCR answer doesn't establish that a model is text-only. Only
+    /// explicit catalog metadata can disable image input.
     func recordVisionCheck(provider id: UUID, model: String, supported: Bool) {
-        guard !locked, let i = library.providers.firstIndex(where: { $0.id == id }) else { return }
+        guard supported, !locked, !ephemeral,
+              let i = library.providers.firstIndex(where: { $0.id == id && $0.selected == model }) else { return }
         var capabilities = library.providers[i].modelCapabilities ?? [:]
-        capabilities[model] = ModelCapabilities(supportsImages: supported, contextWindow: capabilities[model]?.contextWindow)
+        capabilities[model] = ModelCapabilities(supportsImages: true, contextWindow: capabilities[model]?.contextWindow)
         library.providers[i].modelCapabilities = capabilities
         persist()
     }
@@ -728,7 +730,8 @@ import UserNotifications
         if saved && !ephemeral { disk.pruneImages(for: library) }
     }
     @discardableResult func retry(_ entryID: UUID) -> Bool {
-        guard !locked, !preparingBrief, !draftAttachmentsUnavailable, working == nil, let threadID = thread?.id,
+        guard !locked, !preparingBrief, !draftAttachmentsUnavailable, pendingPhotoImports.isEmpty,
+              working == nil, let threadID = thread?.id,
               let threadIndex = library.threads.firstIndex(where: { $0.id == threadID }),
               let failedIndex = library.threads[threadIndex].messages.firstIndex(where: { $0.id == entryID && $0.role == .assistant && $0.state == .failed }),
               failedIndex == library.threads[threadIndex].messages.indices.last,
@@ -1166,7 +1169,9 @@ import UserNotifications
                 if let reason = info.interruption { self.finish(token, .stopped, reason.note, info) }
                 else { self.finish(token, .complete, nil, info) }
             } catch {
-                guard !Task.isCancelled, self.ticket == token else { return }; self.finish(token,.failed,ProviderSetupDiagnostic.message(for: error, operation: .reply))
+                guard !Task.isCancelled, self.ticket == token else { return }
+                let images = context.contains { !$0.images.isEmpty || $0.file.flatMap { UploadContent.imageType($0.mime) } != nil }
+                self.finish(token, .failed, ProviderSetupDiagnostic.message(for: error, operation: .reply, includesImages: images))
             }
         }
     }

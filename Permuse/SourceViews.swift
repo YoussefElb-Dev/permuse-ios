@@ -98,7 +98,7 @@ struct SourceReader: View {
                         Stepper("Page \(page+1)",value:$page,in:0...max(0,pageCount-1))
                     }
                     Button(photoImporter.busy ? "Preparing photo…" : source.kind == "Image" ? "Attach image to draft" : "Attach selected PDF page as image") { attach() }
-                        .disabled(photoImporter.busy || studio.draftPhotos.count >= ImagePrompt.maxPhotos)
+                        .disabled(photoImporter.busy || studio.availablePhotoSlots == 0 || !studio.pendingPhotoImports.isEmpty)
                     Text("For vision, use Attach image to draft. It removes metadata and resizes the photo. An original image can include location and other private metadata.").font(.caption).foregroundStyle(.secondary)
                 }
             }

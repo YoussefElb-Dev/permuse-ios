@@ -12,14 +12,8 @@ struct ProvidersView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Intro(index: "Connections", title: "Providers", detail: studio.library.providers.isEmpty
-                          ? "No providers yet. Choose a connection below to set up your first chat model."
-                          : "Choose where your messages go.")
-                        .padding(.vertical, 4).listRowBackground(Color.clear)
-                }
                 if !studio.library.providers.isEmpty {
-                    Section("Your providers") {
+                    Section("Connected") {
                         ForEach(studio.library.providers) { provider in
                             NavigationLink { ProviderDetail(id: provider.id) } label: {
                                 connection(provider)
@@ -28,14 +22,14 @@ struct ProvidersView: View {
                     }
                 }
                 Section {
-                    addConnection("OpenAI API", "Chat, web search and images with an API key", "bubble.left.and.bubble.right", "addOpenAI", EditorRequest(openAI: true))
-                    addConnection("NVIDIA NIM", "Hosted API preset", "cpu", "addNIM", EditorRequest(nim: true))
+                    addConnection("OpenAI API", "Chat, web search and images", "bubble.left.and.bubble.right", "addOpenAI", EditorRequest(openAI: true))
+                    addConnection("NVIDIA NIM", "Connect with your NVIDIA key", "cpu", "addNIM", EditorRequest(nim: true))
                     addConnection("Custom provider", "Enter an HTTPS API address", "server.rack", "addCustom", EditorRequest())
-                } header: { Text("Add a connection") } footer: {
-                    NoteBox(icon: "lock.shield", text: "No Permuse account or relay. Prompts and conversation context go directly to the selected provider when you send. Its own data policy applies.")
+                } header: { Text(studio.library.providers.isEmpty ? "Connect a provider" : "Add a connection") } footer: {
+                    NoteBox(icon: "lock.shield", text: "Keys stay in your iPhone’s Keychain. Messages and attachments go directly to the provider you choose.")
                 }
             }
-            .folioForm().navigationTitle("Providers").navigationBarTitleDisplayMode(.inline)
+            .folioForm().navigationTitle("Providers").navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     NavigationLink { AppearancePanel() } label: { Label("Appearance", systemImage: "paintpalette") }
@@ -67,33 +61,40 @@ struct ProvidersView: View {
     }
 
     private func connection(_ p: Provider) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            if studio.library.chosen == p.id {
-                Label("Selected provider", systemImage: "checkmark.circle.fill").font(.caption.weight(.semibold)).foregroundStyle(Ink.accent)
+        let chosen = studio.library.chosen == p.id
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 7) {
+                Text(verbatim: p.name).font(.headline).foregroundStyle(Ink.paper)
+                if chosen {
+                    Image(systemName: "checkmark.circle.fill").font(.subheadline).foregroundStyle(Ink.accent)
+                        .accessibilityLabel("Selected provider")
+                }
             }
-            Text(verbatim: p.name).font(.headline).foregroundStyle(Ink.paper)
-            Text(verbatim: p.host).font(.system(.footnote, design: .monospaced)).foregroundStyle(Ink.muted)
-            Text(verbatim: p.selected.map { "Model: " + ModelName.display($0) } ?? "No model selected")
-                .font(.subheadline).foregroundStyle(Ink.paper)
+            Text(verbatim: p.host).font(.footnote.monospaced()).foregroundStyle(Ink.muted)
+            HStack(spacing: 6) {
+                Image(systemName: "bubble.left").font(.caption).accessibilityHidden(true)
+                Text(verbatim: p.selected.map(ModelName.display) ?? "Choose a chat model")
+            }.font(.subheadline.weight(.medium)).foregroundStyle(Ink.paper)
             if studio.scanning.contains(p.id) {
-                Label("Discovering models…", systemImage: "magnifyingglass").font(.footnote).foregroundStyle(Ink.accent)
+                Label("Discovering models…", systemImage: "magnifyingglass").font(.footnote).foregroundStyle(Ink.muted)
             } else if studio.discoveryNotes[p.id] != nil {
-                Label("Discovery needs attention", systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Ink.accent)
-            } else {
-                Text(p.models.count == 1 ? "1 available model" : "\(p.models.count) available models").font(.footnote).foregroundStyle(Ink.muted)
+                Label("Discovery needs attention", systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Ink.ember)
             }
-        }.fixedSize(horizontal: false, vertical: true).padding(.vertical, 4)
+        }.fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
     }
 
     private func addConnection(_ name: String, _ detail: String, _ icon: String, _ testID: String, _ request: EditorRequest) -> some View {
         Button { withAnimation(motion.selection) { editor = request } } label: {
-            Label {
+            HStack(spacing: 12) {
+                ToolSymbol(name: icon)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(name).font(.headline).foregroundStyle(Ink.paper)
+                    Text(name).font(.body.weight(.semibold)).foregroundStyle(Ink.paper)
                     Text(detail).font(.subheadline).foregroundStyle(Ink.muted)
                 }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-            } icon: { Image(systemName: icon).foregroundStyle(Ink.accent) }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                Spacer(minLength: 0)
+                Image(systemName: "plus").font(.subheadline.weight(.medium)).foregroundStyle(Ink.muted)
+            }
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
         }.listRowBackground(Ink.surface).accessibilityIdentifier(testID)
     }
 }
@@ -205,8 +206,8 @@ struct ProviderDetail: View {
         Group { if let p = studio.provider(id) {
             List {
                 Section {
-                    Intro(index: "Provider profile", title: p.name, detail: p.base)
-                        .padding(.vertical, 4).listRowBackground(Color.clear)
+                    Text(verbatim: p.base).font(.footnote.monospaced()).foregroundStyle(Ink.muted)
+                        .textSelection(.enabled).listRowBackground(Color.clear)
                 }
                 Section {
                     ProviderCatalogStatus(provider: p, scanning: studio.scanning.contains(id), note: studio.discoveryNotes[id])
@@ -248,7 +249,7 @@ struct ProviderDetail: View {
             .sheet(isPresented:$selecting) { NavigationStack { ModelList(fixed:id, showManual: studio.discoveryNotes[id] != nil || p.models.isEmpty) { selecting = false }.navigationTitle("Choose model").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement:.cancellationAction) { Button("Close") { selecting = false } } } }.presentationDragIndicator(.visible) }
         } else {
             ContentUnavailableView("Provider removed", systemImage: "server.rack", description: Text("Go back to Providers to choose another connection.")).canvas()
-        } }.navigationTitle("Provider").navigationBarTitleDisplayMode(.inline)
+        } }.navigationTitle(studio.provider(id)?.name ?? "Provider").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Remove this provider and its key?",isPresented:$deleting,titleVisibility:.visible) { Button("Remove provider",role:.destructive) { do { try studio.deleteProvider(id); dismiss() } catch { self.error = error.localizedDescription } }; Button("Cancel",role:.cancel) {} } message:{ Text("Saved conversations remain readable. Permuse will not send them to another provider.") }
         .alert("Could not remove provider",isPresented:Binding(get:{error != nil},set:{if !$0 {error = nil}})) { Button("OK") { error = nil } } message:{ Text(error ?? "") }
     }
@@ -264,32 +265,42 @@ private struct ProviderReplyCheck: View {
     @State private var result: String?
 
     var body: some View {
-        Button { reviewing = true } label: {
-            Label("Review test prompt", systemImage: "bubble.left")
+        VStack(alignment: .leading, spacing: 0) {
+            Button { reviewing = true } label: {
+                Label("Review test prompt", systemImage: "bubble.left")
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            }
+            .disabled(task != nil).accessibilityIdentifier("reviewSetupReply")
+            .alert("Send a test prompt?", isPresented: $reviewing) {
+                Button("Cancel", role: .cancel) {}
+                Button("Send test") { sendConfirmedTest() }
+            } message: {
+                Text("Destination: \(provider.base)\nModel: \(model)\n\nPrompt: “\(ProviderSetupDiagnostic.testPrompt)”\n\nYour provider may charge for this request. No chat history, instructions or attachments are included.")
+            }
+            Divider().overlay(Ink.line)
+            Button { reviewingVision = true } label: {
+                Label("Test image input", systemImage: "photo")
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            }
+            .disabled(task != nil).accessibilityIdentifier("reviewVisionTest")
+            .alert("Send a generated test image?", isPresented: $reviewingVision) {
+                Button("Cancel", role: .cancel) {}
+                Button("Send image test") { sendConfirmedTest(vision: true) }
+            } message: {
+                Text("Destination: \(provider.base)\nModel: \(model)\n\nPrompt: “\(VisionProbe.prompt)”\n\nOne random number image, no personal photos or chat history. Your provider may charge for this request.")
+            }
+            if task != nil {
+                ProgressView("Waiting for test reply…").padding(.vertical, 8)
+            }
+            if let result {
+                Text(verbatim: result).font(.subheadline).foregroundStyle(Ink.paper)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 10).accessibilityIdentifier("setupReplyResult")
+            }
         }
-        .disabled(task != nil).accessibilityIdentifier("reviewSetupReply")
-        .alert("Send a test prompt?", isPresented: $reviewing) {
-            Button("Cancel", role: .cancel) { }
-            Button("Send test") { sendConfirmedTest() }
-        } message: {
-            Text("Destination: \(provider.base)\nModel: \(model)\n\nPrompt: “\(ProviderSetupDiagnostic.testPrompt)”\n\nYour provider may charge for this request. No chat history, instructions or attachments are included.")
-        }
-        Button { reviewingVision = true } label: {
-            Label("Test image input", systemImage: "photo.badge.checkmark")
-        }
-        .disabled(task != nil).accessibilityIdentifier("reviewVisionTest")
-        .alert("Send a generated test image?", isPresented: $reviewingVision) {
-            Button("Cancel", role: .cancel) { }
-            Button("Send image test") { sendConfirmedTest(vision: true) }
-        } message: {
-            Text("Destination: \(provider.base)\nModel: \(model)\n\nPrompt: “\(VisionProbe.prompt)”\n\nOne random number image, no personal photos or chat history. Your provider may charge for this request.")
-        }
-        if task != nil {
-            ProgressView("Waiting for test reply…")
-        }
-        if let result {
-            Text(verbatim: result).font(.subheadline).accessibilityIdentifier("setupReplyResult")
-        }
+        .buttonStyle(.borderless)
+        .listRowBackground(Ink.surface)
+        .onDisappear { task?.cancel(); task = nil }
     }
 
     private func sendConfirmedTest(vision: Bool = false) {

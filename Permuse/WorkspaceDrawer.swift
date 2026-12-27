@@ -31,7 +31,6 @@ private struct DrawerDismissButton: UIViewRepresentable {
 struct WorkspaceDrawer: View {
     @EnvironmentObject private var studio: Studio
     @State private var query = ""
-    @State private var searchExpanded = false
     @FocusState private var searching: Bool
     @AppMotion private var motion
     let interactive: Bool
@@ -47,33 +46,18 @@ struct WorkspaceDrawer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // Top bar modeled on Claude iOS: serif title + glass search circle + glass close button
             HStack(spacing: 10) {
-                Text("Permuse")
-                    .font(.system(.title, design: .serif).weight(.medium))
-                    .foregroundStyle(Ink.paper)
+                Seal(size: 25, tint: WorkspaceAppearance.shared.theme.scheme == .dark ? nil : Ink.paper)
+                Text("Permuse").font(.title3.weight(.semibold)).tracking(-0.5)
+                    .foregroundStyle(Ink.paper).lineLimit(1).minimumScaleFactor(0.7)
                     .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button {
-                    withAnimation(motion.selection) {
-                        searchExpanded.toggle()
-                        if searchExpanded { searching = true } else { searching = false; query = "" }
-                    }
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(Ink.paper)
-                        .frame(width: 44, height: 44)
-                        .floatingCircle()
-                }
-                .accessibilityLabel("Search chats")
+                Spacer(minLength: 4)
                 DrawerDismissButton(close: close)
                     .frame(width: 44, height: 44)
                     .background { Color.clear.floatingCircle().allowsHitTesting(false).accessibilityHidden(true) }
             }
             .padding(.top, 4)
 
-            // Search bar (kept always mounted & reachable for instant typing and UI tests)
             HStack(spacing: 9) {
                 Image(systemName: "magnifyingglass").font(.subheadline).foregroundStyle(Ink.muted)
                 TextField("Search chats", text: $query)
@@ -95,47 +79,29 @@ struct WorkspaceDrawer: View {
             .padding(.leading, 14)
             .padding(.trailing, query.isEmpty ? 12 : 2)
             .frame(minHeight: 44)
-            .floatingCapsule()
+            .background(Ink.paper.opacity(0.07), in: Capsule())
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     let items = matches
+                    if term.isEmpty {
+                        VStack(spacing: 0) {
+                            nav("Images", "photo.on.rectangle", .images).accessibilityIdentifier("drawer-images")
+                            nav("Explore", "square.grid.2x2", .explore).accessibilityIdentifier("drawer-explore")
+                            nav("Library", "books.vertical", .library).accessibilityIdentifier("drawer-library")
+                            nav("Providers", "slider.horizontal.3", .providers).accessibilityIdentifier("drawer-providers")
+                        }
+                        Divider().overlay(Ink.line).padding(.vertical, 8)
+                    }
                     if items.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(term.isEmpty ? "Recents" : "No matching chats")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(Ink.muted)
-                                .padding(.top, 8)
-                            Text(term.isEmpty ? "Start a new chat below. Your conversations will appear here." : "Try a title, model, or phrase from a message.")
-                                .font(.footnote)
-                                .foregroundStyle(Ink.muted.opacity(0.85))
-                        }
-                        .padding(.horizontal, 8)
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(Ink.paper)
+                            Text(term.isEmpty ? "Your conversations will appear here." : "Try another title, model, or message.")
+                                .font(.footnote).foregroundStyle(Ink.muted)
+                        }.padding(8)
                     } else {
                         conversationRows(items)
-                        if term.isEmpty {
-                            Button { navigate(.library) } label: {
-                                HStack(spacing: 4) {
-                                    Text("View all")
-                                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
-                                }
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(Ink.muted)
-                                .padding(.horizontal, 8)
-                                .frame(minHeight: 44, alignment: .leading)
-                            }
-                            .accessibilityIdentifier("drawer-library")
-                        }
-                    }
-
-                    if term.isEmpty {
-                        Divider().overlay(Ink.line).padding(.vertical, 10)
-                        nav("Images", "photo.on.rectangle", .images).accessibilityIdentifier("drawer-images")
-                        nav("Explore tools", "square.grid.2x2", .explore).accessibilityIdentifier("drawer-explore")
-                        if items.isEmpty {
-                            nav("Library", "books.vertical", .library).accessibilityIdentifier("drawer-library")
-                        }
-                        nav("Providers", "slider.horizontal.3", .providers).accessibilityIdentifier("drawer-providers")
                     }
                 }
                 .padding(.horizontal, 2)
@@ -143,32 +109,17 @@ struct WorkspaceDrawer: View {
             }
             .scrollDismissesKeyboard(.interactively)
 
-            // Bottom floating drawer bar modeled on Claude iOS: provider/settings badge + white capsule "+ New chat"
-            HStack(spacing: 12) {
-                Button { navigate(.providers) } label: {
-                    Seal(size: 22)
-                        .frame(width: 46, height: 46)
-                        .floatingCircle()
-                }
-                .accessibilityLabel("Providers and settings")
-
-                Spacer(minLength: 4)
-
+            if !searching {
                 Button { studio.requestNewChat { close() } } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "plus").font(.body.weight(.semibold))
-                        Text("New chat").font(.subheadline.weight(.semibold))
-                    }
-                    .foregroundStyle(Ink.canvas)
-                    .padding(.horizontal, 20)
-                    .frame(minHeight: 46)
-                    .background(Ink.paper, in: Capsule())
-                    .shadow(color: .black.opacity(0.24), radius: 8, y: 3)
+                    Label("New chat", systemImage: "square.and.pencil")
+                        .font(.body.weight(.semibold)).foregroundStyle(Ink.canvas)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .padding(.horizontal, 12)
+                        .background(Ink.paper, in: Capsule())
                 }
                 .accessibilityIdentifier("drawer-new-chat")
+                .padding(.bottom, 6)
             }
-            .padding(.top, 4)
-            .padding(.bottom, 10)
         }
         .padding(.horizontal, 16)
         .padding(.top, 4)
@@ -183,10 +134,9 @@ struct WorkspaceDrawer: View {
     private func nav(_ title: String, _ symbol: String, _ tab: Studio.Tab) -> some View {
         Button { navigate(tab) } label: {
             HStack(spacing: 12) {
-                Image(systemName: symbol).foregroundStyle(Ink.muted).frame(width: 24)
+                Image(systemName: symbol).font(.system(size: 18, weight: .medium)).foregroundStyle(Ink.paper).frame(width: 24)
                 Text(title).font(.body.weight(.medium)).foregroundStyle(Ink.paper)
                 Spacer()
-                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Ink.muted.opacity(0.7))
             }
             .padding(.horizontal, 8)
             .frame(minHeight: 44)
@@ -219,10 +169,7 @@ struct WorkspaceDrawer: View {
         return HStack(spacing: 0) {
             Button { guard interactive else { return }; studio.requestOpen(t.id) { close() } } label: {
                 HStack(spacing: 11) {
-                    Image(systemName: "bubble.left")
-                        .font(.subheadline)
-                        .foregroundStyle(active ? Ink.accent : Ink.muted)
-                        .frame(width: 20)
+                    if active { Circle().fill(Ink.accent).frame(width: 6, height: 6) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(t.title).font(.body.weight(.medium)).foregroundStyle(Ink.paper).lineLimit(1)
                         Text(ModelName.display(t.route.model)).font(.caption).foregroundStyle(Ink.muted).lineLimit(1)
@@ -255,6 +202,6 @@ struct WorkspaceDrawer: View {
             .accessibilityValue(t.title)
         }
         .padding(.leading, 8)
-        .background(active ? Color.white.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(active ? Ink.paper.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }

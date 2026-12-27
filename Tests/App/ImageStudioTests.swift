@@ -88,6 +88,25 @@ import XCTest
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: gallery.directory.path), [existing.id.uuidString])
     }
 
+    func testGalleryAppendKeepsFirstPhotoAndRejectsFullDraft() throws {
+        let (studio, _) = try makeStudio()
+        studio.draftPhotos = [Data([1])]
+        studio.draft = "Describe both"
+        let target = try ImageStudioChatTarget(studio: studio)
+        XCTAssertTrue(target.canAppend)
+        try target.attach(Data([2]), to: studio, confirmed: true, append: true)
+        XCTAssertEqual(studio.draftPhotos, [Data([1]), Data([2])])
+        XCTAssertEqual(studio.draft, "Describe both")
+        XCTAssertEqual(studio.tab, .chat)
+        studio.tab = .images
+        studio.draftPhotos += [Data([3]), Data([4])]
+        let full = try ImageStudioChatTarget(studio: studio)
+        XCTAssertFalse(full.canAppend)
+        XCTAssertThrowsError(try full.attach(Data([5]), to: studio, confirmed: true, append: true))
+        XCTAssertEqual(studio.draftPhotos.count, 4)
+        XCTAssertNil(studio.working)
+    }
+
     func testAttachConfirmsReplacementPreservesFileAndDraftAndNeverSends() throws {
         let (studio, _) = try makeStudio()
         studio.imageDraft = Data([11]); studio.uploadDraft = UploadContent(name: "notes.txt", mime: "text/plain", data: Data([21])); studio.draft = "Keep this question"

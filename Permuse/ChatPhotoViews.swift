@@ -20,40 +20,41 @@ struct DraftPhotoStrip: View {
 
     var body: some View {
         ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(spacing: 8) {
                 ForEach(Array(photos.enumerated()), id: \.offset) { index, data in
-                    VStack(spacing: 0) {
+                    ZStack {
                         Button { preview = ChatPhotoPreview(data: data) } label: {
-                            ChatPhotoThumbnail(data: data)
+                            ChatPhotoThumbnail(data: data, width: 102, height: 82)
                         }
                         .accessibilityLabel("Preview photo \(index + 1)")
                         .accessibilityIdentifier("draft-photo-\(index)")
-                        HStack(spacing: 4) {
-                            controls(index)
-                            Button { update { $0.remove(index) } } label: {
-                                Image(systemName: "xmark.circle").font(.body).frame(width: 44, height: 44).contentShape(Rectangle())
-                            }
-                            .accessibilityLabel("Remove photo \(index + 1)")
-                            .accessibilityIdentifier("remove-draft-photo-\(index)")
+                        Button { update { $0.remove(index) } } label: {
+                            badge("xmark", alignment: .topTrailing)
                         }
-                    }
+                        .accessibilityLabel("Remove photo \(index + 1)")
+                        .accessibilityIdentifier("remove-draft-photo-\(index)")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        controls(index)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    }.frame(width: 102, height: 82)
                 }
                 Button {
                     do { notes = try PhotoNotesTarget(studio: studio) }
                     catch { failure = error.localizedDescription }
                 } label: {
                     VStack(spacing: 6) {
-                        Image(systemName: "text.viewfinder").font(.title2)
-                        Text("Read locally").font(.caption.weight(.medium))
-                    }.frame(minWidth: 84, minHeight: 76).contentShape(Rectangle())
+                        Image(systemName: "text.viewfinder").font(.system(size: 20))
+                        Text("Read locally").font(.caption.weight(.medium)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    }.padding(.horizontal, 10).frame(minWidth: 90, minHeight: 82).panel(radius: 16)
                 }
                 .disabled(!studio.pendingPhotoImports.isEmpty)
                 .accessibilityIdentifier("read-draft-photos")
                 .accessibilityHint("Review text and possible subjects on this iPhone without uploading photos.")
-            }.padding(.horizontal, 8)
+            }.padding(.horizontal, 2)
         }
         .scrollIndicators(.hidden)
-        .frame(height: 124)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .frame(height: 84)
         .buttonStyle(Press())
         .sheet(item: $preview) { ChatPhotoDetail(data: $0.data) }
         .sheet(item: $notes) { PhotoNotesReview(target: $0).environmentObject(studio) }
@@ -74,6 +75,14 @@ struct DraftPhotoStrip: View {
         .onChange(of: phase) { _, next in if next == .background { reset() } }
     }
 
+    private func badge(_ icon: String, alignment: Alignment) -> some View {
+        Image(systemName: icon).font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+            .frame(width: 25, height: 25).background(.black.opacity(0.72), in: Circle())
+            .overlay { Circle().strokeBorder(.white.opacity(0.24), lineWidth: 0.7) }
+            .padding(5).frame(width: 44, height: 44, alignment: alignment)
+            .contentShape(Rectangle())
+    }
+
     private func controls(_ index: Int) -> some View {
         Menu {
             Button("Read photos locally", systemImage: "text.viewfinder") {
@@ -90,7 +99,7 @@ struct DraftPhotoStrip: View {
             Button("Move later", systemImage: "arrow.right") { update { $0.move(index, by: 1) } }
                 .disabled(index >= photos.count - 1)
         } label: {
-            Image(systemName: "ellipsis.circle").frame(width: 44, height: 44).contentShape(Rectangle())
+            badge("ellipsis", alignment: .bottomLeading)
         }.accessibilityLabel("Edit photo \(index + 1)").accessibilityIdentifier("edit-draft-photo-\(index)")
     }
 
@@ -115,15 +124,13 @@ struct MessagePhotoStrip: View {
     @State private var preview: ChatPhotoPreview?
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 10) {
-                ForEach(Array(ids.enumerated()), id: \.element) { index, id in
-                    MessagePhoto(id: id, number: index + 1) { preview = ChatPhotoPreview(data: $0) }
-                }
+        let columns = ids.count == 1 ? 1 : 2
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: columns), spacing: 5) {
+            ForEach(Array(ids.enumerated()), id: \.element) { index, id in
+                MessagePhoto(id: id, number: index + 1, single: ids.count == 1) { preview = ChatPhotoPreview(data: $0) }
             }
         }
-        .scrollIndicators(.hidden)
-        .frame(height: 80)
+        .frame(maxWidth: ids.count == 1 ? 228 : 276)
         .buttonStyle(Press())
         .sheet(item: $preview) { ChatPhotoDetail(data: $0.data) }
         .onChange(of: studio.privacyEpoch) { _, _ in preview = nil }
@@ -133,6 +140,7 @@ struct MessagePhotoStrip: View {
 private struct MessagePhoto: View {
     let id: UUID
     let number: Int
+    let single: Bool
     let open: (Data) -> Void
     @EnvironmentObject private var studio: Studio
     @State private var data: Data?
@@ -140,11 +148,17 @@ private struct MessagePhoto: View {
 
     var body: some View {
         Button { if let data { open(data) } } label: {
-            if let data { ChatPhotoThumbnail(data: data) }
-            else {
-                Label(failed ? "Photo unavailable" : "Loading photo", systemImage: "photo")
-                    .font(.caption).foregroundStyle(Ink.muted).frame(width: 100, height: 80)
-            }
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .fill(Ink.surface)
+                .aspectRatio(single ? 1.4 : 1.24, contentMode: .fit)
+                .overlay {
+                    if let data { ChatPhotoThumbnail(data: data, width: nil, height: nil) }
+                    else {
+                        Label(failed ? "Photo unavailable" : "Loading photo", systemImage: "photo")
+                            .font(.caption).foregroundStyle(Ink.muted).padding(8)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         }
         .disabled(data == nil)
         .accessibilityLabel("Preview attached photo \(number)")
@@ -161,6 +175,8 @@ private struct MessagePhoto: View {
 
 struct ChatPhotoThumbnail: View {
     let data: Data
+    var width: CGFloat? = 100
+    var height: CGFloat? = 80
     @State private var image: CGImage?
 
     var body: some View {
@@ -168,13 +184,14 @@ struct ChatPhotoThumbnail: View {
             if let image { Image(image, scale: 1, label: Text("Attached photo")).resizable().scaledToFill() }
             else { Image(systemName: "photo").foregroundStyle(Ink.muted) }
         }
-        .frame(width: 100, height: 80)
+        .frame(width: width, height: height)
         .background(Ink.raised)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         .task(id: data) {
             image = nil
+            let edge = width == nil ? 720 : 320
             let result = await Task.detached(priority: .userInitiated) {
-                try? ImageStudioMedia.raster(data, maxSide: 240)
+                try? ImageStudioMedia.raster(data, maxSide: edge)
             }.value
             if !Task.isCancelled { image = result }
         }
@@ -191,7 +208,7 @@ struct ChatPhotoDetail: View {
         NavigationStack {
             Group {
                 if let image {
-                    Image(image, scale: 1, label: Text("Attached photo")).resizable().scaledToFit().padding()
+                    ZoomPhoto(image: image).padding(.horizontal, 6)
                 } else if loading { ProgressView("Loading photo…") }
                 else { ContentUnavailableView("Photo unavailable", systemImage: "photo") }
             }
@@ -204,6 +221,59 @@ struct ChatPhotoDetail: View {
                 try? ImageStudioMedia.raster(data, maxSide: ImagePrompt.maxSide)
             }.value
             if !Task.isCancelled { image = result; loading = false }
+        }
+    }
+}
+
+/// Use the native scroll view for pinch, double tap, panning, and edge damping.
+/// The image's actual contents stay aspect-fit even after rotating the phone.
+private struct ZoomPhoto: UIViewRepresentable {
+    let image: CGImage
+
+    final class Coordinator: NSObject, UIScrollViewDelegate {
+        let picture = UIImageView()
+        var size = CGSize.zero
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
+
+        @objc func doubleTap(_ recognizer: UITapGestureRecognizer) {
+            guard let scroll = recognizer.view as? UIScrollView else { return }
+            if scroll.zoomScale > 1.01 { scroll.setZoomScale(1, animated: true); return }
+            let center = recognizer.location(in: picture)
+            let size = CGSize(width: scroll.bounds.width / 2.5, height: scroll.bounds.height / 2.5)
+            scroll.zoom(to: CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
+                                   width: size.width, height: size.height), animated: true)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIView(context: Context) -> UIScrollView {
+        let view = UIScrollView()
+        view.delegate = context.coordinator
+        view.minimumZoomScale = 1
+        view.maximumZoomScale = 6
+        view.showsHorizontalScrollIndicator = false
+        view.showsVerticalScrollIndicator = false
+        view.contentInsetAdjustmentBehavior = .never
+        let picture = context.coordinator.picture
+        picture.image = UIImage(cgImage: image)
+        picture.contentMode = .scaleAspectFit
+        picture.isAccessibilityElement = true
+        picture.accessibilityLabel = "Attached photo"
+        picture.accessibilityTraits = .image
+        picture.frame = view.bounds
+        picture.autoresizingMask = [.flexibleHeight, .flexibleWidth]
+        view.addSubview(picture)
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
+        tap.numberOfTapsRequired = 2
+        view.addGestureRecognizer(tap)
+        return view
+    }
+    func updateUIView(_ view: UIScrollView, context: Context) {
+        if context.coordinator.size != view.bounds.size {
+            context.coordinator.size = view.bounds.size
+            view.setZoomScale(1, animated: false)
+            context.coordinator.picture.frame = view.bounds
+            view.contentSize = view.bounds.size
         }
     }
 }

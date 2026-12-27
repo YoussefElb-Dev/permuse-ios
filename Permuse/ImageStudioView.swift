@@ -1,7 +1,23 @@
 import PhotosUI
 import SwiftUI
 
+/// Tab changes must not discard a paid render or its prompt. Tearing down the
+/// unlocked workspace, entering the background, and explicit Cancel still stop it.
+struct ImageStudioLifetime: ViewModifier {
+    @EnvironmentObject private var studio: Studio
+    @Environment(\.scenePhase) private var phase
+    @ObservedObject var session: ImageStudioSession
+
+    func body(content: Content) -> some View {
+        content
+            .liveStatus(.image, active: session.busy, in: studio)
+            .onChange(of: phase) { _, phase in if phase == .background { session.suspend() } }
+            .onDisappear { session.suspend() }
+    }
+}
+
 @MainActor struct ImageStudioView: View {
+    @ObservedObject var session: ImageStudioSession
     @EnvironmentObject private var studio: Studio
     @Environment(\.scenePhase) private var phase
 
@@ -10,7 +26,7 @@ import SwiftUI
             if phase == .background { Color.black }
             else if studio.locked || studio.ephemeral {
                 ContentUnavailableView("Images unavailable", systemImage: "lock", description: Text("Open your unlocked local library to use Images."))
-            } else { ImageStudioWorkspace(studio: studio).id(studio.disk.folder) }
+            } else { ImageStudioWorkspace(studio: studio, session: session, prompt: $session.prompt).id(studio.disk.folder) }
         }
         .privacySensitive().accessibilityHidden(phase != .active).allowsHitTesting(phase == .active)
         .overlay { if phase != .active { Color.black.ignoresSafeArea() } }
@@ -21,10 +37,11 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
 
 @MainActor private struct ImageStudioWorkspace: View {
     @ObservedObject var studio: Studio
-    @StateObject private var session = ImageStudioSession()
+    @ObservedObject var session: ImageStudioSession
     @AppStorage("images.provider") private var providerID = ""
     @AppStorage("images.model") private var model = "gpt-image-1"
-    @State private var prompt = ""
+    @Binding var prompt: String
+    @State private var proposedPrompt: String?
     @State private var aspect: ImageStudioAspect = .automatic
     @State private var quality: ImageStudioQuality = .automatic
     @State private var showingTree = false
@@ -64,6 +81,9 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
                     LazyVStack(alignment: .leading, spacing: 20) {
                         header
                         composer.id(Field.prompt)
+                        if !editing && !session.busy && session.items.isEmpty {
+                            inspiration
+                        }
                         gallerySection
                     }
                     .padding(.horizontal, 18)
@@ -73,8 +93,11 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
                     .frame(maxWidth: .infinity)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .onAppear {
-                    if returnToPrompt { reader.scrollTo(Field.prompt, anchor: .top); returnToPrompt = false }
+                .onChange(of: selectedPrint?.id) { _, current in
+                    if returnToPrompt && current == nil {
+                        reader.scrollTo(Field.prompt, anchor: .top)
+                        returnToPrompt = false
+                    }
                 }
         }
         .background(Ink.canvas)
@@ -87,7 +110,9 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
         .foregroundStyle(Ink.paper)
         .tint(Ink.accent)
         .onAppear {
-            if let seed = session.consumePromptSeed(from: studio) { prompt = seed }
+            if let seed = session.consumePromptSeed(from: studio) {
+                editing = false; variationID = nil; prompt = seed
+            }
         }
         .task { if provider == nil { providerID = "" }; await session.reload(gallery) }
         .task(id: source) { await prepareSource() }
@@ -97,25 +122,59 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
             if case .gallery(let id)? = source, !ids.contains(id) { choose(nil) }
         }
         .onChange(of: studio.library.providers.map(\.id)) { _, _ in if provider == nil { providerID = ""; session.cancel() } }
-        .liveStatus(.image, active: session.busy, in: studio)
-        .onDisappear { session.suspend() }
+        .alert("Replace this prompt?", isPresented: Binding(get: { proposedPrompt != nil }, set: { if !$0 { proposedPrompt = nil } }), presenting: proposedPrompt) { replacement in
+            Button("Replace") { prompt = replacement; variationID = nil }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("The example will replace the current prompt. You can edit it before generating.") }
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("Images")
-                .font(.system(.largeTitle, design: .serif))
-                .foregroundStyle(Ink.paper)
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
+        let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                                     : AnyLayout(HStackLayout(alignment: .center, spacing: 10))
+        return layout {
+            Text("Images").font(.largeTitle.bold()).tracking(-0.8)
+                .foregroundStyle(Ink.paper).accessibilityAddTraits(.isHeader)
+            if type < .xxLarge { Spacer(minLength: 0) }
             Picker("Mode", selection: $editing) {
                 Text("Generate").tag(false)
                 Text("Edit").tag(true)
             }
             .pickerStyle(.segmented)
-            .frame(maxWidth: 190)
+            .frame(maxWidth: type >= .xxLarge ? .infinity : 172)
             .disabled(session.busy)
+        }.padding(.top, 2)
+    }
+
+    private var inspiration: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Try a prompt").font(.title3.weight(.semibold)).tracking(-0.4).accessibilityAddTraits(.isHeader)
+            let columns = type.isAccessibilitySize ? 1 : 3
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 12) {
+                example("Prism", prompt: "A sculptural loop of clear glass ribbon twisting into a knot. Crisp silver reflections against a pure black studio backdrop.")
+                example("Lunar", prompt: "A silver moon rising above snowcapped mountains and a sea of midnight-blue clouds. A quiet telephoto landscape on film.")
+                example("Bloom", prompt: "A close-up of a single white parrot tulip against deep black. Light shines through the ruffled petals like champagne silk.")
+            }
         }
+    }
+
+    private func example(_ name: String, prompt sample: String) -> some View {
+        Button {
+            if prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { prompt = sample; variationID = nil }
+            else if prompt != sample { proposedPrompt = sample }
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Image(name).resizable().scaledToFit().aspectRatio(1, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Ink.line, lineWidth: 0.7) }
+                HStack(spacing: 4) {
+                    Text(name).font(.subheadline.weight(.medium))
+                    Image(systemName: "arrow.up.left").font(.system(size: 10, weight: .semibold))
+                }.foregroundStyle(Ink.muted).padding(.leading, 4)
+            }
+        }
+        .buttonStyle(Press()).accessibilityLabel("Try " + name)
+        .accessibilityValue(sample).accessibilityHint("Fills your prompt without sending it.")
+        .accessibilityIdentifier("prompt-" + name)
     }
 
     private var composer: some View {
@@ -151,8 +210,8 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
             settings.disabled(session.busy)
             requestControls
         }
-        .padding(16)
-        .floating(24)
+        .padding(14)
+        .floating(26, prominent: true)
     }
 
     private var settings: some View {
@@ -255,9 +314,11 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
                 .accessibilityIdentifier("image-submit")
 
                 if studio.library.providers.isEmpty {
-                    Text("Add a provider in Providers to get started.").font(.footnote).foregroundStyle(Ink.muted)
+                    Button("Connect an image provider", systemImage: "plus.circle") { focused = nil; studio.tab = .providers }
+                        .font(.subheadline.weight(.medium)).frame(minHeight: 44).frame(maxWidth: .infinity)
                 } else if !prompt.isEmpty, (provider == nil || recipe.model.isEmpty) {
-                    Text("Choose a provider and model in Settings.").font(.footnote).foregroundStyle(Ink.muted)
+                    Button("Choose a provider and model") { optionsOpen = true; focused = nil }
+                        .font(.subheadline.weight(.medium)).frame(minHeight: 44).frame(maxWidth: .infinity)
                 } else if prompt.utf8.count > ImageStudioWire.maxPromptBytes {
                     Text("Shorten the prompt to 32 KB or less.").font(.footnote).foregroundStyle(Ink.muted)
                 }
@@ -278,7 +339,7 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Saved")
-                    .font(.system(.title2, design: .serif))
+                    .font(.title3.weight(.semibold)).tracking(-0.4)
                     .foregroundStyle(Ink.paper)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
@@ -395,7 +456,7 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
             layout {
                 PhotosPicker(selection: Binding(get: {
                     if case .photo(let item) = source { return item }; return nil
-                }, set: { item in if let item { choose(.photo(item)) } }), matching: .images) {
+                }, set: { item in if let item { choose(.photo(item)) } }), matching: .images, preferredItemEncoding: .compatible) {
                     ImageStudioActionFace(title: source == nil ? "Choose a photo" : "Change photo", symbol: "photo")
                 }
                 if source != nil {
@@ -506,10 +567,17 @@ private struct ImageStudioPicture: View {
         .navigationTitle("Saved image")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .alert(pending?.replacesImage == true ? "Replace the chat’s image attachment?" : "Add an image alongside the attached file?", isPresented: $confirming, presenting: pending) { target in
+        .alert("Attach to chat?", isPresented: $confirming, presenting: pending) { target in
+            if target.canAppend {
+                Button("Add image") { pending = nil; attach(to: target, confirmed: true, append: true) }
+            }
+            if target.replacesImage {
+                Button("Replace first photo", role: .destructive) { pending = nil; attach(to: target, confirmed: true) }
+            }
             Button("Cancel", role: .cancel) { pending = nil }
-            Button(target.replacesImage ? "Replace image" : "Add image") { pending = nil; attach(to: target, confirmed: true) }
-        } message: { _ in Text("The draft text and any attached file will be kept. Review the chat before sending.") }
+        } message: { target in
+            Text(target.canAppend ? "Your draft text and original file will stay in place. Review the chat before sending." : "All four photo slots are full. Replace the first photo or remove a photo in Chat.")
+        }
         .onDisappear { attaching?.cancel(); attaching = nil; pending = nil }
         .confirmationDialog("Delete this image from this device?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete image", role: .destructive) {
@@ -543,7 +611,7 @@ private struct ImageStudioPicture: View {
 
     private var recipeDetails: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Details").font(.system(.title3, design: .serif)).accessibilityAddTraits(.isHeader)
+            Text("Details").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 2) {
                 ImageStudioFact(title: "Provider", value: item.providerName)
                 ImageStudioFact(title: "Model", value: item.recipe.model)
@@ -564,7 +632,7 @@ private struct ImageStudioPicture: View {
         }.buttonStyle(Press()).disabled(attaching != nil)
     }
 
-    private func attach(to target: ImageStudioChatTarget, confirmed: Bool) {
+    private func attach(to target: ImageStudioChatTarget, confirmed: Bool, append: Bool = false) {
         attachmentError = nil
         attaching = Task {
             defer { attaching = nil }
@@ -572,7 +640,8 @@ private struct ImageStudioPicture: View {
                 let jpeg = try await gallery.chatJPEG(item.id)
                 try Task.checkCancellation()
                 guard phase == .active else { throw LocalFailure("Return to Images and try attaching again.") }
-                try target.attach(jpeg, to: studio, confirmed: confirmed)
+                try target.attach(jpeg, to: studio, confirmed: confirmed, append: append)
+                dismiss()
             } catch {
                 if !Task.isCancelled { attachmentError = (error as? LocalFailure)?.localizedDescription ?? "Could not prepare this image for chat." }
             }

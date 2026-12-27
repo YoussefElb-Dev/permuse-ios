@@ -44,7 +44,16 @@ struct ConversationTools: View {
 
     var body: some View {
         NavigationStack { List {
-            DeviceToolLinks(close: { dismiss() })
+            Section {
+                Button("Start temporary chat", systemImage: "theatermasks") { temporary = true }
+                    .accessibilityIdentifier("tools-temporary-chat")
+                Button("Edit draft full screen", systemImage: "arrow.up.left.and.arrow.down.right") { editingDraft = true }
+                    .disabled(!studio.pendingPhotoImports.isEmpty)
+                    .fullScreenCover(isPresented: $editingDraft) { LongComposer().environmentObject(studio) }
+                ChatPhotoImportButtons(finished: { dismiss() })
+            } header: { Text("Compose") } footer: {
+                Text("Up to four photos. Permuse removes metadata and prepares each photo for a model with image input.")
+            }.listRowBackground(Ink.surface)
             Section("Reading") {
                 Picker("Chat reading size", selection: $readingSizeRaw) {
                     ForEach(ChatReadingSize.allCases) { size in Text(size.title).tag(size.rawValue) }
@@ -55,8 +64,10 @@ struct ConversationTools: View {
                 Text("Change message text size without changing the rest of your iPhone.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            DeviceToolLinks(close: { dismiss() })
             Section("Workspace tools") {
-                NavigationLink("Reading options") { ReadingOptions() }
+                NavigationLink { presets } label: { Label("Model presets", systemImage: "slider.horizontal.3") }
+                NavigationLink { ReadingOptions() } label: { Label("Reading options", systemImage: "textformat.size") }
                 NavigationLink { MediaLab() } label: { Label("Media lab", systemImage: "photo.stack") }.accessibilityIdentifier("media-lab")
                 if !studio.ephemeral { NavigationLink("Documents & knowledge") { DocumentLab() } }
             }
@@ -87,15 +98,7 @@ struct ConversationTools: View {
                 }
             } } }
             SharedFileInboxView()
-            WorkbenchLinks(close:{ dismiss() }, openTemporary: { temporary = true })
-            Section("Compose") {
-                Button("Edit draft full screen", systemImage: "arrow.up.left.and.arrow.down.right") { editingDraft = true }
-                    .fullScreenCover(isPresented: $editingDraft) { LongComposer().environmentObject(studio) }
-                ChatPhotoImportButtons(finished: { dismiss() })
-                if !studio.draftPhotos.isEmpty { DraftPhotoStrip(photos: $studio.draftPhotos) }
-                Text("Attach up to four photos, prepared as JPEGs up to 1 MB and 2048 pixels each. Choose a vision-capable model. Photos are sent when you tap Send.").font(.caption).foregroundStyle(.secondary)
-                NavigationLink { presets } label: { Label("Model presets",systemImage:"slider.horizontal.3") }
-            }
+            WorkbenchLinks(close: { dismiss() })
             if let t = studio.thread { Section("This conversation") {
                 NavigationLink("Compare prompt versions") {
                     RevisionPages(current:t,threads:studio.visibleThreads.filter { $0.project == t.project }) { id in
@@ -112,7 +115,7 @@ struct ConversationTools: View {
                     } label: { Label("Open original chat",systemImage:"arrow.triangle.branch") }
                 }
             } }
-        }.folioForm().navigationTitle("Chat tools").toolbar { Button("Done") { dismiss() } }
+        }.folioForm().navigationTitle("Chat tools").navigationBarTitleDisplayMode(.inline).toolbar { Button("Done") { dismiss() } }
         }
         .fullScreenCover(isPresented: $temporary) { NavigationStack { TemporaryRoom(parent: studio) } }
         .fileExporter(isPresented:$exporting,document:document,contentType:MarkdownDocument.readableContentTypes[0],defaultFilename:"Permuse conversation.md") { if case .failure(let error) = $0 { failure = error.localizedDescription } }

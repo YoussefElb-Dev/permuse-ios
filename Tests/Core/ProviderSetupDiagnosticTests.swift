@@ -40,6 +40,14 @@ final class ProviderSetupDiagnosticTests: XCTestCase {
         }
     }
 
+    func testImageGuidanceIsSpecificToImageRequests() {
+        let status = PortalError.status(413)
+        XCTAssertTrue(ProviderSetupDiagnostic.message(for: status, operation: .reply, includesImages: true).contains("fewer photos"))
+        XCTAssertFalse(ProviderSetupDiagnostic.message(for: status, operation: .reply).contains("photos"))
+        XCTAssertTrue(ProviderSetupDiagnostic.message(for: PortalError.status(422), operation: .reply, includesImages: true).contains("image input"))
+        XCTAssertTrue(ProviderSetupDiagnostic.message(for: PortalError.status(401), operation: .reply, includesImages: true).contains("key"))
+    }
+
     func testTransportErrorsRespectOperationAndDoNotEchoURLs() {
         let error = URLError(.cannotConnectToHost, userInfo: [NSLocalizedDescriptionKey: "PRIVATE_HOST"])
         let offline = ProviderSetupDiagnostic.message(for: error, operation: .catalog)

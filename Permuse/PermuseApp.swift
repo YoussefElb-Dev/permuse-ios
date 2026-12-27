@@ -168,6 +168,8 @@ private struct Workspace: View {
     @Environment(\.layoutDirection) private var direction
     @AppMotion private var motion
     @Namespace private var dockSelection
+    @StateObject private var imageSession = ImageStudioSession()
+    @State private var keyboardVisible = false
     @State private var drawer: DrawerPhase = .closed
     @State private var drawerProgress: CGFloat = 0
     @GestureState private var touching = false
@@ -271,6 +273,9 @@ private struct Workspace: View {
             }
         }
         .modifier(WorkspaceSurfaces(closeDrawer: { setDrawer(false) }))
+        .modifier(ImageStudioLifetime(session: imageSession))
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardVisible = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardVisible = false }
         .sensoryFeedback(.selection, trigger: studio.tab)
         .focusedSceneObject(studio)
     }
@@ -331,14 +336,14 @@ private struct Workspace: View {
                theme: WorkspaceAppearance.shared.theme, accent: Ink.accent)
         } else {
             page(for: studio.tab).id(studio.tab).transition(motion.screen)
-                .safeAreaInset(edge: .bottom, spacing: 0) { dock }
+                .safeAreaInset(edge: .bottom, spacing: 0) { if !keyboardVisible { dock } }
         }
     }
 
     @ViewBuilder private func page(for tab: Studio.Tab) -> some View {
         switch tab {
         case .chat: LandscapeChatLibrary(drawerObscuresChat: drawer != .closed) { setDrawer(true) }
-        case .images: ImageStudioView()
+        case .images: ImageStudioView(session: imageSession)
         case .explore: AssistantExploreView()
         case .library: NavigationStack { HistoryView() }
         case .providers: ProvidersView()
@@ -367,7 +372,7 @@ private struct Workspace: View {
                         Spacer()
                         Image(systemName: "chevron.up.chevron.down").foregroundStyle(Ink.muted)
                     }
-                    .padding(.horizontal, 18).padding(.vertical, 6).frame(minHeight: 48)
+                    .padding(.horizontal, 18).padding(.vertical, 6).frame(minHeight: 52)
                     .floatingCapsule(prominent: true)
                 }
                 .accessibilityLabel("Switch section")
@@ -393,22 +398,22 @@ private struct Workspace: View {
         return Button { go(tab) } label: {
             VStack(spacing: 3) {
                 Image(systemName: icon)
-                    .font(.system(size: 16, weight: selected ? .semibold : .regular))
+                    .font(.system(size: 18, weight: selected ? .semibold : .regular))
                     .symbolVariant(selected ? .fill : .none)
                 Text(name)
-                    .font(.system(size: 10.5, weight: selected ? .semibold : .medium))
-                    .lineLimit(1)
+                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                    .lineLimit(1).minimumScaleFactor(0.85)
             }
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 43)
+            .frame(minHeight: 49)
             .foregroundStyle(selected ? Ink.paper : Ink.muted)
             .background {
                 if selected {
                     if motion.reduced {
-                        Capsule().fill(Ink.paper.opacity(0.14))
+                        Capsule().fill(Ink.paper.opacity(0.12))
                     } else {
                         Capsule()
-                            .fill(Ink.paper.opacity(0.14))
+                            .fill(Ink.paper.opacity(0.12))
                             .overlay {
                                 Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.7)
                             }

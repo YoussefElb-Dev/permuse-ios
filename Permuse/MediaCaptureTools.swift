@@ -13,7 +13,11 @@ import VisionKit
     @State private var confirmReplace = false
     let close: () -> Void
 
-    init(close: @escaping () -> Void) { self.close = close }
+    @State private var openCameraOnAppear: Bool
+    init(startWithCamera: Bool = false, close: @escaping () -> Void) {
+        self.close = close
+        _openCameraOnAppear = State(initialValue: startWithCamera)
+    }
 
     var body: some View {
         List {
@@ -34,6 +38,11 @@ import VisionKit
                 Section { Label { Text(verbatim: message) } icon: { Image(systemName: "info.circle") } }
             }
         }.folioForm()
+        .onAppear {
+            guard openCameraOnAppear else { return }
+            openCameraOnAppear = false
+            images.open(.photo)
+        }
         .navigationTitle("Camera, scan & voice")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { discard(); close() } } }
@@ -88,8 +97,8 @@ import VisionKit
             if let image = UIImage(data: jpeg) {
                 Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 360)
                     .accessibilityLabel("Captured photo")
-                Button(studio.imageDraft == nil ? "Add photo to draft" : "Replace first draft photo…") {
-                    if studio.imageDraft == nil { attachPhoto() } else { confirmReplace = true }
+                Button(studio.availablePhotoSlots > 0 ? "Add photo to draft" : "Replace first draft photo…") {
+                    if studio.availablePhotoSlots > 0 { attachPhoto() } else { confirmReplace = true }
                 }
             } else { Text("The photo preview could not be opened.") }
             Button("Discard photo", role: .destructive) { discard() }
@@ -156,8 +165,13 @@ import VisionKit
             draftError = "Unlock the conversation before adding to this draft."
             return
         }
-        // Camera review replaces the first photo while keeping any remaining attachments.
-        do { try DraftPhotoLayout.replaceFirst(with: photo, in: studio) }
+        do {
+            if studio.availablePhotoSlots > 0 {
+                try ChatPhotoImportTarget(studio: studio).append([photo], to: studio)
+            } else {
+                try DraftPhotoLayout.replaceFirst(with: photo, in: studio)
+            }
+        }
         catch { draftError = error.localizedDescription; return }
         discard(); close()
     }

@@ -7,7 +7,6 @@ import UIKit
     @EnvironmentObject private var studio: Studio
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var type
-    @ScaledMetric(relativeTo: .title2) private var markSize: CGFloat = 44
     @AppMotion private var motion
     @StateObject private var session = LiveVoiceSession()
     @FocusState private var typing: Bool
@@ -61,18 +60,23 @@ import UIKit
     }
 
     private var phaseHeader: some View {
-        HStack(alignment: .top, spacing: 12) {
+        VStack(spacing: 9) {
             if !type.isAccessibilitySize {
-                Image(systemName: statusIcon).font(.title3.weight(.medium)).foregroundStyle(Ink.accent)
-                    .frame(width: markSize, height: markSize).background(Ink.accent.opacity(0.10), in: Circle())
-                    .contentTransition(motion.glyph).animation(motion.feedback, value: statusIcon).accessibilityHidden(true)
+                ZStack {
+                    Ink.paper.mask { Image("Halo").resizable().scaledToFit().luminanceToAlpha() }
+                        .opacity(0.84)
+                    Image(systemName: statusIcon).font(.system(size: 32, weight: .medium))
+                        .foregroundStyle(Ink.accent).contentTransition(motion.glyph)
+                        .animation(motion.feedback, value: statusIcon)
+                }.frame(width: 176, height: 114).accessibilityHidden(true)
             }
-            VStack(alignment: .leading, spacing: 5) {
-                Text(status).font(.system(.title2, design: .serif).weight(.semibold)).foregroundStyle(Ink.paper)
-                    .contentTransition(.opacity).animation(motion.feedback, value: status).accessibilityAddTraits(.isHeader)
-                Text(verbatim: route).font(.subheadline).foregroundStyle(Ink.muted)
-            }.fixedSize(horizontal: false, vertical: true)
-        }.padding(.vertical, 4).accessibilityElement(children: .combine)
+            Text(status).font(.title2.weight(.semibold)).tracking(-0.5).foregroundStyle(Ink.paper)
+                .contentTransition(.opacity).animation(motion.feedback, value: status).accessibilityAddTraits(.isHeader)
+            Text(verbatim: route).font(.subheadline).foregroundStyle(Ink.muted).textSelection(.enabled)
+        }
+        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 12).frame(maxWidth: .infinity)
+        .listRowBackground(Color.clear).accessibilityElement(children: .combine)
     }
 
     private var route: String {

@@ -1,0 +1,101 @@
+import SwiftUI
+
+/// The mark stays legible if the user switches to a light theme or hides effects.
+struct PermuseEmblem: View {
+    var width: CGFloat = 194
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        ZStack {
+            if !solid && contrast != .increased {
+                Ink.paper.mask { Image("Halo").resizable().scaledToFit().luminanceToAlpha() }
+                    .opacity(scheme == .dark ? 0.88 : 0.52)
+                    .rotationEffect(.degrees(-12))
+            }
+            Seal(size: width * 0.28, tint: scheme == .dark ? nil : Ink.paper)
+        }
+        .frame(width: width, height: width * 2 / 3)
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+struct ComposerGlyph: View {
+    let name: String
+    var primary = false
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        Image(systemName: name)
+            .font(.system(size: primary ? 18 : 19, weight: primary ? .semibold : .medium))
+            .foregroundStyle(primary && enabled ? Ink.canvas : (enabled ? Ink.paper : Ink.muted))
+            .frame(width: 36, height: 36)
+            .background(primary ? (enabled ? Ink.accent : Ink.paper.opacity(0.11)) : .clear, in: Circle())
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+}
+
+struct ComposerPanel<Editor: View, Actions: View>: View {
+    @ViewBuilder let editor: () -> Editor
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        VStack(spacing: 0) {
+            editor().padding(.horizontal, 11)
+            HStack(spacing: 2) { actions() }
+                .foregroundStyle(Ink.paper)
+                .frame(minHeight: 44)
+        }
+        .padding(.horizontal, 6)
+        .padding(.top, 5)
+        .padding(.bottom, 6)
+        .floating(28, prominent: true)
+        .buttonStyle(Press())
+    }
+}
+
+/// Keep a single route hint adjacent to the attachments. Unknown support is
+/// explicitly allowed. We never silently switch the provider or drop an image.
+struct PhotoRouteHint: View {
+    @EnvironmentObject private var studio: Studio
+    let selectRoute: () -> Void
+    @AppStorage("privacy.shield") private var shield = false
+    @State private var showShield = false
+    private var model: String? { studio.routeModel }
+    private var support: Bool? { model.flatMap { studio.routeProvider?.supportsImages($0) } }
+
+    @ViewBuilder var body: some View {
+        if !studio.pendingPhotoImports.isEmpty {
+            Label("Preparing photos…", systemImage: "photo.stack").font(.footnote).foregroundStyle(Ink.muted)
+                .padding(.horizontal, 10).frame(minHeight: 32)
+        } else if !studio.draftPhotos.isEmpty || studio.uploadDraft.flatMap({ UploadContent.imageType($0.mime) }) != nil {
+            if studio.routeProvider == nil || model == nil || support == false {
+                Button(action: selectRoute) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.circle").accessibilityHidden(true)
+                        Text(support == false ? "Text-only model. Choose a model with vision." : "Choose a model to send photos.")
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.caption2.bold())
+                    }
+                    .font(.footnote.weight(.medium)).foregroundStyle(Ink.paper)
+                    .padding(.horizontal, 12).frame(minHeight: 44)
+                    .background(Ink.raised, in: RoundedRectangle(cornerRadius: 16))
+                }.accessibilityIdentifier("photo-route-action")
+            } else if shield {
+                Button { showShield = true } label: {
+                    Label("Review in Privacy Shield", systemImage: "checkmark.shield")
+                        .font(.footnote.weight(.medium)).frame(minHeight: 44).padding(.horizontal, 10)
+                }
+                .sheet(isPresented: $showShield) {
+                    NavigationStack {
+                        OutgoingReview().toolbar {
+                            ToolbarItem(placement: .confirmationAction) { Button("Done") { showShield = false } }
+                        }
+                    }.environmentObject(studio)
+                }
+            }
+        }
+    }
+}

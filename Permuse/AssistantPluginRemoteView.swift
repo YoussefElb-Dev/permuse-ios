@@ -29,7 +29,7 @@ struct AssistantPluginRemoteView: View {
                             AssistantPluginArgumentsView(client: client, tool: tool, append: append)
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: tool.name).font(.system(.headline, design: .serif)).foregroundStyle(Ink.paper)
+                                Text(verbatim: tool.name).font(.system(.headline, design: .default)).foregroundStyle(Ink.paper)
                                 if !tool.detail.isEmpty { Text(verbatim: tool.detail).lineLimit(type.isAccessibilitySize ? nil : 3).font(.subheadline).foregroundStyle(Ink.muted) }
                             }.padding(.vertical, 3)
                         }
@@ -138,7 +138,7 @@ private struct AssistantPluginArgumentsView: View {
     var body: some View {
         Form {
             Section("Tool") {
-                Text(verbatim: tool.name).font(.system(.title3, design: .serif).weight(.semibold))
+                Text(verbatim: tool.name).font(.system(.title3, design: .default).weight(.semibold))
                 if !tool.detail.isEmpty { Text(verbatim: tool.detail).font(.subheadline).foregroundStyle(Ink.muted) }
                 DisclosureGroup("Input schema") { Text(verbatim: tool.schema).font(.footnote.monospaced()).textSelection(.enabled) }
             }
@@ -226,7 +226,7 @@ private struct AssistantPluginConfirmView: View {
                         Text(verbatim: call.endpoint.url.absoluteString).font(.callout.monospaced()).textSelection(.enabled)
                         Text(client.usesToken ? "Uses the connection’s bearer token." : "No bearer token.").font(.footnote).foregroundStyle(Ink.muted)
                     }
-                    Section("Tool") { Text(verbatim: call.name).font(.system(.headline, design: .serif)) }
+                    Section("Tool") { Text(verbatim: call.name).font(.system(.headline, design: .default)) }
                     Section("Arguments to send") { Text(verbatim: call.arguments).font(.callout.monospaced()).textSelection(.enabled).privacySensitive() }
                     Section {
                         if job != nil { ProgressView("Waiting for the server…") }

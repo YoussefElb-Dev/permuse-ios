@@ -31,7 +31,7 @@ struct RevisionPages: View {
                 ForEach(cards) { page in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            Text(page.title).font(.system(.title, design: .serif)).accessibilityAddTraits(.isHeader)
+                            Text(page.title).font(.system(.title, design: .default)).accessibilityAddTraits(.isHeader)
                             VStack(alignment: .leading, spacing: 5) {
                                 Kicker("Question")
                                 Text(verbatim: page.prompt)

@@ -1,6 +1,7 @@
 import SwiftUI
 
 @MainActor final class ImageStudioSession: ObservableObject {
+    @Published var prompt = ""
     @Published private(set) var items: [ImageStudioItem] = []
     @Published private(set) var ready = false
     @Published private(set) var busy = false
@@ -19,6 +20,7 @@ import SwiftUI
     }
 
     func reload(_ gallery: ImageStudioGallery) async {
+        guard !busy else { return }
         let token = generation
         do {
             let entries = try await gallery.items()
@@ -69,7 +71,7 @@ import SwiftUI
     }
 
     func suspend() {
-        cancel(); generation = UUID(); items = []; ready = false; status = ""; error = nil
+        cancel(); generation = UUID(); items = []; ready = false; status = ""; error = nil; prompt = ""
     }
 
     func remove(_ item: ImageStudioItem, from gallery: ImageStudioGallery) async {
@@ -83,7 +85,8 @@ import SwiftUI
 
     func report(_ failure: Error) {
         status = ""
-        if let issue = failure as? ImageStudioError { error = issue.localizedDescription }
+        if let issue = failure as? RequestPolicy.Offline { error = issue.localizedDescription }
+        else if let issue = failure as? ImageStudioError { error = issue.localizedDescription }
         else if let issue = failure as? PortalError {
             switch issue {
             case .status(400), .status(422): error = "The provider rejected these settings. Check image model support, size, quality and edit compatibility."

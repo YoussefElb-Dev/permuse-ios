@@ -31,13 +31,22 @@ enum ProviderSetupDiagnostic {
         }
     }
 
-    static func message(for error: Error, operation: ProviderSetupOperation) -> String {
+    static func message(for error: Error, operation: ProviderSetupOperation, includesImages: Bool = false) -> String {
+        if includesImages, let portal = error as? PortalError {
+            switch portal {
+            case .status(413):
+                return "The provider’s upload limit was exceeded. Use fewer photos, or exclude earlier photos in Send preview."
+            case .status(400), .status(415), .status(422):
+                return "The provider rejected this request with images. Check image input in Providers, or try a single photo with a short question. Your photos are still in this chat."
+            default: break
+            }
+        }
         if let failure = error as? Failure { return failure.localizedDescription }
         if let transport = error as? URLError {
             switch transport.code {
             case .timedOut, .networkConnectionLost:
                 return operation == .catalog ? "The catalog connection ended without a result. Check your connection or enter a model ID manually." : "No complete reply arrived. The provider may have processed and charged for this request. Check its usage before sending again."
-            case .notConnectedToInternet: return "You’re offline. Reconnect before checking the provider."
+            case .notConnectedToInternet: return operation == .reply ? "You’re offline. Reconnect and try again." : "You’re offline. Reconnect before checking the provider."
             default: return "Could not reach the provider securely. Verify its HTTPS address, your connection, and the service status."
             }
         }

@@ -60,44 +60,55 @@ struct HistoryView: View {
 
     var body: some View {
         let matches = items
-        let shelves = Dictionary(grouping: matches) { Shelf($0.updated) }
+        let pinned = matches.filter { $0.pinned == true }
+        let rest = matches.filter { $0.pinned != true }
+        let shelves = Dictionary(grouping: rest) { Shelf($0.updated) }
         List {
-            masthead(count: matches.count)
-                .listRowBackground(Color.clear).listRowSeparator(.hidden)
-            DisclosureGroup("Manage conversations") {
-                NavigationLink("Archive") { ConversationShelfView(shelf: .archive) }
-                NavigationLink("Recently Deleted") { ConversationShelfView(shelf: .trash) }
-                NavigationLink("Storage") { ConversationStorageView() }
-            }.listRowBackground(Ink.surface)
-            filterBar.listRowBackground(Color.clear).listRowSeparator(.hidden)
+            Section {
+                filterBar.listRowBackground(Color.clear).listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+            }
             if matches.isEmpty {
                 emptyShelf.listRowBackground(Ink.surface).listRowSeparator(.hidden)
-            } else if order != .recent {
-                ForEach(matches) { thread in conversation(thread) }
             } else {
-                ForEach(Shelf.allCases, id: \.self) { shelf in
-                    if let rows = shelves[shelf] {
-                        Section {
-                            ForEach(rows) { thread in conversation(thread) }
-                        } header: {
-                            Text(shelf.rawValue).font(.subheadline.weight(.semibold)).foregroundStyle(Ink.paper).textCase(nil)
+                if !pinned.isEmpty {
+                    Section("Pinned") { ForEach(pinned) { thread in conversation(thread) } }
+                }
+                if order != .recent {
+                    if !rest.isEmpty {
+                        Section(order.rawValue) { ForEach(rest) { thread in conversation(thread) } }
+                    }
+                } else {
+                    ForEach(Shelf.allCases, id: \.self) { shelf in
+                        if let rows = shelves[shelf] {
+                            Section(shelf.rawValue) { ForEach(rows) { thread in conversation(thread) } }
                         }
                     }
                 }
             }
         }
         .folioForm()
-        .navigationTitle("Library").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Conversations").navigationBarTitleDisplayMode(.large)
         .searchable(text: $query, isPresented: $searchPresented, prompt: "Search conversations")
         .onAppear { presentRequestedSearch() }
         .onChange(of: studio.focusLibrarySearch) { _, _ in presentRequestedSearch() }
         .onChange(of: studio.tab) { _, _ in presentRequestedSearch() }
         .accessibilityIdentifier("conversation-library")
-        .toolbar { ToolbarItem(placement: .topBarTrailing) {
-            Button { withAnimation(motion.selection) { studio.requestNewChat() } } label: {
-                Image(systemName: "square.and.pencil").foregroundStyle(Ink.accent)
-            }.accessibilityLabel("New conversation")
-        } }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Menu {
+                    NavigationLink { ConversationShelfView(shelf: .archive) } label: { Label("Archive", systemImage: "archivebox") }
+                    NavigationLink { ConversationShelfView(shelf: .trash) } label: { Label("Recently Deleted", systemImage: "trash") }
+                    NavigationLink { ConversationStorageView() } label: { Label("Storage", systemImage: "internaldrive") }
+                } label: { Image(systemName: "ellipsis") }
+                    .accessibilityLabel("Manage conversations").accessibilityIdentifier("manage-conversations")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { withAnimation(motion.selection) { studio.requestNewChat() } } label: {
+                    Image(systemName: "square.and.pencil").foregroundStyle(Ink.accent)
+                }.accessibilityLabel("New conversation")
+            }
+        }
         .alert("Rename conversation", isPresented: Binding(get: { renameID != nil }, set: { if !$0 { renameID = nil } })) {
             TextField("Title", text: $title)
             Button("Save") { if let id = renameID { studio.rename(id, to: title) } }
@@ -137,10 +148,16 @@ struct HistoryView: View {
                         ForEach(availableLabels, id: \.self) { Text($0).tag(Optional($0)) }
                     }
                 } label: {
-                    Label(hasFilters ? "Filters applied" : "Filter", systemImage: "line.3.horizontal.decrease.circle")
-                        .font(.subheadline.weight(.medium)).frame(minHeight: 44).padding(.horizontal, 10)
-                        .background(Ink.surface, in: Capsule())
+                    Label(hasFilters ? "Filters applied" : "Filter", systemImage: "line.3.horizontal.decrease")
+                        .font(.subheadline.weight(.medium)).frame(minHeight: 44).padding(.horizontal, 16)
+                        .floatingCapsule(interactive: true)
                 }.accessibilityIdentifier("library-filters")
+                quickFilter("Today", selected: selectedDate == "Today") {
+                    selectedDate = selectedDate == "Today" ? "Any time" : "Today"
+                }
+                quickFilter("This week", selected: selectedDate == "This week") {
+                    selectedDate = selectedDate == "This week" ? "Any time" : "This week"
+                }
                 if hasFilters {
                     Button("Clear filters") {
                         selectedDate = "Any time"; selectedProvider = nil
@@ -151,17 +168,14 @@ struct HistoryView: View {
         }.scrollIndicators(.hidden)
     }
 
-    private func masthead(count: Int) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Conversations").font(.system(.largeTitle, design: .serif)).foregroundStyle(Ink.paper).accessibilityAddTraits(.isHeader)
-            if !studio.locked {
-                if query.isEmpty {
-                    Text(count == 1 ? "1 conversation" : "\(count) conversations").foregroundStyle(Ink.muted)
-                } else {
-                    Text(count == 1 ? "1 search result" : "\(count) search results").foregroundStyle(Ink.muted)
-                }
-            }
-        }.font(.subheadline).fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
+    private func quickFilter(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(selected ? Ink.canvas : Ink.muted)
+                .padding(.horizontal, 14).frame(minHeight: 40)
+                .background(selected ? Ink.paper : Ink.surface, in: Capsule())
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(Press()).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var emptyShelf: some View {
@@ -169,7 +183,7 @@ struct HistoryView: View {
             Image(systemName: studio.locked ? "lock" : (query.isEmpty ? "book.closed" : "magnifyingglass"))
                 .font(.title2).foregroundStyle(Ink.accent).accessibilityHidden(true)
             Text(studio.locked ? "Library unavailable" : (query.isEmpty && !hasFilters ? "No conversations yet" : "No matches"))
-                .font(.system(.title2, design: .serif)).foregroundStyle(Ink.paper)
+                .font(.title3.weight(.semibold)).foregroundStyle(Ink.paper)
             Text(studio.locked ? "Unlock this iPhone and reopen Permuse to read your conversations." :
                     (hasFilters ? "Try changing or clearing your conversation filters." : query.isEmpty ? "Send a message and the conversation will appear here." : "Try another title, model, or phrase."))
                 .font(.body).foregroundStyle(Ink.muted)
@@ -191,14 +205,23 @@ struct HistoryView: View {
         return Button { withAnimation(motion.selection) { studio.requestOpen(thread.id) } } label: {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 VStack(alignment: .leading, spacing: 5) {
-                    if isCurrent {
-                        Label("Current conversation", systemImage: "bookmark.fill").font(.caption.weight(.semibold)).foregroundStyle(Ink.accent)
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        if isCurrent {
+                            Circle().fill(Ink.accent).frame(width: 7, height: 7).accessibilityLabel("Current conversation")
+                        }
+                        Text(verbatim: thread.title).font(.body.weight(.semibold)).foregroundStyle(Ink.paper)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                        if !typeSize.isAccessibilitySize {
+                            Spacer(minLength: 4)
+                            Text(thread.updated, format: .dateTime.month(.abbreviated).day())
+                                .font(.caption).foregroundStyle(Ink.muted).fixedSize()
+                        }
                     }
-                    Text(verbatim: thread.title).font(.headline).foregroundStyle(Ink.paper)
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                     Text(verbatim: "\(thread.route.providerName) · \(ModelName.display(thread.route.model))")
                         .font(.subheadline).foregroundStyle(Ink.muted)
-                    Text(thread.updated.formatted(date: .abbreviated, time: .shortened)).font(.footnote).foregroundStyle(Ink.muted)
+                    if typeSize.isAccessibilitySize {
+                        Text(thread.updated.formatted(date: .abbreviated, time: .shortened)).font(.footnote).foregroundStyle(Ink.muted)
+                    }
                     if studio.hasUnsentDraft(in: thread.id) {
                         Label("Unsent draft", systemImage: "pencil").font(.caption.weight(.semibold))
                     }
@@ -222,6 +245,7 @@ struct HistoryView: View {
             Button { beginRename(thread) } label: { Label("Rename", systemImage: "pencil") }.tint(Ink.raised)
         }
         .contextMenu {
+            Button(thread.pinned == true ? "Unpin" : "Pin") { studio.togglePin(thread.id) }
             Button("Rename") { beginRename(thread) }
             Button("Archive") { studio.archiveConversation(thread.id) }
             if !studio.isProtectedConversation(thread) {

@@ -131,7 +131,7 @@ struct AnswerContent: View, Equatable {
                         .accessibilityLabel(Text(verbatim: String(content.characters)))
                         .accessibilityAddTraits(.isStaticText)
                 case .heading(let title, let level):
-                    Text(inline(title)).font(.system(level < 3 ? .title3 : .headline, design: .serif, weight: .semibold))
+                    Text(inline(title)).font(.system(level < 3 ? .title3 : .headline, design: .default, weight: .semibold))
                         .textSelection(.enabled).accessibilityAddTraits(.isHeader).fixedSize(horizontal: false, vertical: true)
                 case .code(let language, let code):
                     if imageMode {

@@ -46,7 +46,7 @@ private struct QuickAccess: Widget {
         AppIntentConfiguration(kind: "PermuseShortcuts", intent: ShortcutIntent.self, provider: ShortcutProvider()) { entry in
             ShortcutView(route: entry.route)
                 .containerBackground(for: .widget) {
-                    LinearGradient(colors: [Color(red: 0.09, green: 0.12, blue: 0.11), .black],
+                    LinearGradient(colors: [Color(red: 0.12, green: 0.12, blue: 0.14), .black],
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
                 }
         }
@@ -59,7 +59,7 @@ private struct QuickAccess: Widget {
 private struct ShortcutView: View {
     @Environment(\.widgetFamily) private var family
     let route: WidgetRoute
-    private let mint = Color(red: 0.72, green: 0.88, blue: 0.77)
+    private let silver = Color(red: 0.93, green: 0.94, blue: 0.97)
     var body: some View {
         switch family {
         case .systemMedium:
@@ -67,10 +67,11 @@ private struct ShortcutView: View {
                 ForEach(WidgetRoute.shortcuts, id: \.self) { item in
                     Link(destination: item.url) {
                         VStack(spacing: 4) {
-                            Image(systemName: item.symbol).font(.title3).foregroundStyle(mint).widgetAccentable()
+                            Image(systemName: item.symbol).font(.title3).foregroundStyle(silver).widgetAccentable()
                             Text(item.label).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.72)
                         }.frame(maxWidth: .infinity, minHeight: 52)
-                            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                            .background(.white.opacity(0.072), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.13), lineWidth: 0.7) }
                     }.accessibilityLabel(item.label)
                 }
             }.foregroundStyle(.white)
@@ -86,9 +87,9 @@ private struct ShortcutView: View {
             }.widgetURL(route.url)
         default:
             VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: route.symbol).font(.title).foregroundStyle(mint).widgetAccentable()
+                Image(systemName: route.symbol).font(.title).foregroundStyle(silver).widgetAccentable()
                 Spacer()
-                Text("Permuse").font(.caption).foregroundStyle(mint)
+                Text("Permuse").font(.caption).foregroundStyle(silver)
                 Text(route.label).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
             }.frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(.white).widgetURL(route.url)
         }
