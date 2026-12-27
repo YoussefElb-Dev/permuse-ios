@@ -212,7 +212,8 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
                 }
             }
 
-            TextField(editing ? "Describe what to change…" : "Describe the image you want…", text: $draft.prompt, axis: .vertical)
+            let hint = editing ? "Describe what to change…" : "Describe the image you want…"
+            TextField("Image prompt", text: $draft.prompt, prompt: Text(hint).foregroundColor(Ink.muted), axis: .vertical)
                 .font(.body)
                 .lineLimit(3...8)
                 .focused($focused, equals: .prompt)
@@ -245,8 +246,9 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
                 HStack(spacing: 10) {
                     Image(systemName: "slider.horizontal.3").foregroundStyle(Ink.muted).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Settings").font(.subheadline.weight(.medium)).foregroundStyle(Ink.paper)
-                        Text(provider.map { $0.name + " · " + (model.isEmpty ? "Choose model" : model) } ?? "Choose provider")
+                        Text(provider == nil ? "Choose provider" : "Image settings")
+                            .font(.body.weight(.medium)).foregroundStyle(Ink.paper)
+                        Text(provider.map { $0.name + " · " + (model.isEmpty ? "Choose model" : model) } ?? "Model, aspect and quality")
                             .font(.caption).foregroundStyle(Ink.muted).lineLimit(type.isAccessibilitySize ? nil : 1)
                     }
                     Spacer(minLength: 0)
@@ -260,6 +262,7 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
                 .contentShape(Rectangle())
             }
             .buttonStyle(Press())
+            .accessibilityIdentifier("image-settings")
             .accessibilityHint(optionsOpen ? "Collapses image settings" : "Expands provider, model, aspect and quality options")
 
             if optionsOpen {
@@ -337,9 +340,6 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
 
                 if studio.library.providers.isEmpty {
                     Button("Connect an image provider", systemImage: "plus.circle") { focused = nil; studio.tab = .providers }
-                        .font(.subheadline.weight(.medium)).frame(minHeight: 44).frame(maxWidth: .infinity)
-                } else if !prompt.isEmpty, (provider == nil || recipe.model.isEmpty) {
-                    Button("Choose a provider and model") { optionsOpen = true; focused = nil }
                         .font(.subheadline.weight(.medium)).frame(minHeight: 44).frame(maxWidth: .infinity)
                 } else if prompt.utf8.count > ImageStudioWire.maxPromptBytes {
                     Text("Shorten the prompt to 32 KB or less.").font(.footnote).foregroundStyle(Ink.muted)
@@ -476,8 +476,9 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
             }
             let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
             layout {
+                let pickerTitle = source == nil ? "Choose a photo" : "Change photo"
                 PhotosPicker(selection: $pickedEditImage, matching: .images, preferredItemEncoding: .compatible) {
-                    ImageStudioActionFace(title: source == nil ? "Choose a photo" : "Change photo", symbol: "photo")
+                    ImageStudioActionFace(title: pickerTitle, symbol: "photo")
                 }
                 .onChange(of: pickedEditImage) { _, item in
                     guard let item else { return }

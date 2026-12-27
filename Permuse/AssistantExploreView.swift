@@ -191,6 +191,7 @@ private struct AssistantCapabilitiesView: View {
 private struct AssistantSendPreview: View {
     @EnvironmentObject private var studio: Studio
     @State private var reviewed: Studio.ReviewedSend?
+    @State private var confirmed = false
     @State private var issue: String?
     @AppStorage("chat.replyReserve") private var reserve = 1024
     var body: some View {
@@ -235,15 +236,27 @@ private struct AssistantSendPreview: View {
                 if !studio.draftPhotos.isEmpty { DraftPhotoStrip(photos: $studio.draftPhotos) }
                 if let file = studio.uploadDraft { Button("Remove " + file.name,role:.destructive) { studio.uploadDraft = nil } }
             }
-            Section {
-                Button("Review exact request") {
+        }.folioForm().navigationTitle("Send preview").navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let issue { Text(verbatim: issue).font(.footnote).foregroundStyle(Ink.ember) }
+                Text("No automatic location or weather will be added.").font(.footnote).foregroundStyle(Ink.muted)
+                Button {
                     do { reviewed = try studio.prepareReviewedSend(); issue = nil }
                     catch { issue = error.localizedDescription }
-                }.disabled(!studio.canSend)
-                if let issue { Text(verbatim: issue) }
-            } footer: { Text("Sending from this preview does not add automatic location or weather.") }
-        }.folioForm().navigationTitle("Send preview").navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $reviewed) { request in
+                } label: {
+                    ActionLabel(title: "Review exact request", icon: "arrow.right", filled: true)
+                }.buttonStyle(Press()).disabled(!studio.canSend).accessibilityIdentifier("review-exact-request")
+            }.padding(16).background(Ink.canvas)
+        }
+        .sheet(item: $reviewed, onDismiss: {
+            // Only a deliberate confirmation returns to the transcript. Back
+            // and swipe dismissal keep the current exclusions open for editing.
+            guard confirmed else { return }
+            confirmed = false
+            studio.tab = .chat
+            studio.assistantSheet = nil
+        }) { request in
             NavigationStack {
                 List {
                     Section("Destination") { Text(verbatim: request.provider.base); Text(verbatim: request.model) }
@@ -252,18 +265,29 @@ private struct AssistantSendPreview: View {
                         Section(turn.role.rawValue.capitalized) {
                             if !turn.content.isEmpty { Text(verbatim: turn.content).textSelection(.enabled) }
                             ForEach(turn.images.indices, id: \.self) { n in
-                                if let image = UIImage(data: turn.images[n]) {
-                                    Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 140)
-                                        .accessibilityLabel("Photo \(n + 1), \(turn.images[n].count) bytes")
-                                }
+                                RequestPhotoRow(data: turn.images[n], name: "Photo \(n + 1)")
                             }
-                            if let file = turn.file { LabeledContent(file.name, value: file.data.count.formatted() + " bytes") }
+                            if let photo = turn.imageUpload {
+                                RequestPhotoRow(data: photo.data, name: photo.name, original: true)
+                            } else if let file = turn.file {
+                                LabeledContent(file.name, value: file.data.count.formatted() + " bytes")
+                            }
                         }
                     }
-                    Section {
-                        Button("Send this request") { reviewed = nil; studio.send(reviewed: request) }
-                    } footer: { Text("The provider may charge for this request. No live location or weather lookup will be added.") }
                 }.folioForm().navigationTitle("Confirm request").navigationBarTitleDisplayMode(.inline)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Your provider may charge for this request.").font(.footnote).foregroundStyle(Ink.muted)
+                        Button {
+                            guard !confirmed else { return }
+                            confirmed = true
+                            studio.send(reviewed: request)
+                            reviewed = nil
+                        } label: {
+                            ActionLabel(title: "Send this request", icon: "arrow.up", filled: true)
+                        }.buttonStyle(Press()).disabled(confirmed).accessibilityIdentifier("confirm-reviewed-send")
+                    }.padding(16).background(Ink.canvas)
+                }
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Back") { reviewed = nil } } }
             }
         }.onChange(of: studio.privacyEpoch) { _, _ in reviewed = nil }
@@ -287,8 +311,10 @@ private struct AssistantSendPreview: View {
             }
             if !plan.older.isEmpty { CompressionReview(plan: plan).id(plan.older.map(\.id)) }
             if hasMedia {
-                let photoCount = studio.draftPhotos.count + included.reduce(0) { $0 + $1.photoIDs.count }
-                Text("\(photoCount) photo\(photoCount == 1 ? "" : "s") included. Photo and file token costs are unknown; total fit cannot be predicted.")
+                let originals = included.filter { $0.upload.flatMap { UploadContent.imageType($0.mime) } != nil }.count
+                let current = studio.draftPhotos.count + (studio.uploadDraft.flatMap { UploadContent.imageType($0.mime) } == nil ? 0 : 1)
+                let photoCount = current + originals + included.reduce(0) { $0 + $1.photoIDs.count }
+                Text("\(photoCount) photo\(photoCount == 1 ? "" : "s") included. Token estimates exclude photos and files.")
             }
             if let window, estimate + reserve > window {
                 Label("Estimated text and reply reserve exceed the reported window. Omit earlier messages or shorten your draft.", systemImage: "exclamationmark.triangle")

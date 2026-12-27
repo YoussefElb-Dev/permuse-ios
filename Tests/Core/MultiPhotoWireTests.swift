@@ -42,6 +42,18 @@ final class MultiPhotoWireTests: XCTestCase {
         XCTAssertNil(parts.last?["file"])
     }
 
+    func testReviewCountsMatchTheImagePartsSentIncludingOriginalFiles() {
+        let original = UploadContent(name: "proof.png", mime: "image/png", data: Data([1, 2, 3]))
+        let combined = Turn(role: .user, content: "Compare", images: [Data([4, 5])], file: original)
+        XCTAssertEqual(combined.imageCount, 2)
+        XCTAssertEqual(combined.imageBytes, 5)
+        XCTAssertEqual(combined.imageUpload, original)
+        let other = Turn(role: .user, content: "", file: UploadContent(name: "report.pdf", mime: "application/pdf", data: Data([6])))
+        XCTAssertNil(other.imageUpload)
+        XCTAssertEqual(other.imageCount, 0)
+        XCTAssertEqual(other.imageBytes, 0)
+    }
+
     func testLegacyImageIDMigratesToTheFirstPhotoID() throws {
         let id = UUID()
         let json = """

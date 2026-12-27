@@ -19,42 +19,26 @@ struct DraftPhotoStrip: View {
     @State private var failure: String?
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(Array(photos.enumerated()), id: \.offset) { index, data in
-                    ZStack {
-                        Button { preview = ChatPhotoPreview(data: data) } label: {
-                            ChatPhotoThumbnail(data: data, width: 102, height: 82)
-                        }
-                        .accessibilityLabel("Preview photo \(index + 1)")
-                        .accessibilityIdentifier("draft-photo-\(index)")
-                        Button { update { $0.remove(index) } } label: {
-                            badge("xmark", alignment: .topTrailing)
-                        }
-                        .accessibilityLabel("Remove photo \(index + 1)")
-                        .accessibilityIdentifier("remove-draft-photo-\(index)")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                        controls(index)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                    }.frame(width: 102, height: 82)
-                }
-                Button {
-                    do { notes = try PhotoNotesTarget(studio: studio) }
-                    catch { failure = error.localizedDescription }
-                } label: {
-                    VStack(spacing: 6) {
-                        Image(systemName: "text.viewfinder").font(.system(size: 20))
-                        Text("Read locally").font(.caption.weight(.medium)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    }.padding(.horizontal, 10).frame(minWidth: 90, minHeight: 82).panel(radius: 16)
-                }
-                .disabled(!studio.pendingPhotoImports.isEmpty)
-                .accessibilityIdentifier("read-draft-photos")
-                .accessibilityHint("Review text and possible subjects on this iPhone without uploading photos.")
-            }.padding(.horizontal, 2)
+        GeometryReader { frame in
+            let count = CGFloat(max(1, photos.count))
+            let gap: CGFloat = 6
+            let available = frame.size.width - 4 - gap * (count - 1)
+            // Keep every thumbnail visible when the phone is wide enough.
+            // The photo menu always offers local reading on narrower screens.
+            let showReader = available >= count * 72 + 100
+            let tile = min(102, max(62, floor((available - (showReader ? 100 : 0)) / count)))
+            ScrollView(.horizontal) {
+                HStack(spacing: gap) {
+                    ForEach(Array(photos.enumerated()), id: \.offset) { index, data in
+                        photoTile(data, at: index, width: tile)
+                    }
+                    if showReader { readButton }
+                }.padding(.horizontal, 2)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .frame(height: 84)
+        .frame(height: 92)
         .buttonStyle(Press())
         .sheet(item: $preview) { ChatPhotoDetail(data: $0.data) }
         .sheet(item: $notes) { PhotoNotesReview(target: $0).environmentObject(studio) }
@@ -75,6 +59,44 @@ struct DraftPhotoStrip: View {
         .onChange(of: phase) { _, next in if next == .background { reset() } }
     }
 
+    private func photoTile(_ data: Data, at index: Int, width: CGFloat) -> some View {
+        ZStack {
+            Button { preview = ChatPhotoPreview(data: data) } label: {
+                ChatPhotoThumbnail(data: data, width: width, height: 92)
+            }
+            .accessibilityLabel("Preview photo \(index + 1)")
+            .accessibilityIdentifier("draft-photo-\(index)")
+            .accessibilityAction(named: "Read photos locally") { readPhotos() }
+
+            Button { update { $0.remove(index) } } label: { badge("xmark", alignment: .topTrailing) }
+                .accessibilityLabel("Remove photo \(index + 1)")
+                .accessibilityIdentifier("remove-draft-photo-\(index)")
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            controls(index)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        }
+        // Leave the center outside both 44-point controls even with four photos.
+        .frame(width: width, height: 92)
+    }
+
+    private var readButton: some View {
+        Button(action: readPhotos) {
+            VStack(spacing: 6) {
+                Image(systemName: "text.viewfinder").font(.system(size: 20))
+                Text("Read locally").font(.caption.weight(.medium)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .multilineTextAlignment(.center)
+            }.frame(width: 94, height: 92).panel(radius: 16)
+        }
+        .disabled(!studio.pendingPhotoImports.isEmpty)
+        .accessibilityIdentifier("read-draft-photos")
+        .accessibilityHint("Review text and possible subjects on this iPhone without uploading photos.")
+    }
+
+    private func readPhotos() {
+        do { notes = try PhotoNotesTarget(studio: studio) }
+        catch { failure = error.localizedDescription }
+    }
+
     private func badge(_ icon: String, alignment: Alignment) -> some View {
         Image(systemName: icon).font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
             .frame(width: 25, height: 25).background(.black.opacity(0.72), in: Circle())
@@ -85,10 +107,8 @@ struct DraftPhotoStrip: View {
 
     private func controls(_ index: Int) -> some View {
         Menu {
-            Button("Read photos locally", systemImage: "text.viewfinder") {
-                do { notes = try PhotoNotesTarget(studio: studio) }
-                catch { failure = error.localizedDescription }
-            }.disabled(!studio.pendingPhotoImports.isEmpty)
+            Button("Read photos locally", systemImage: "text.viewfinder", action: readPhotos)
+                .disabled(!studio.pendingPhotoImports.isEmpty)
             Button("Photo caption", systemImage: "text.bubble") {
                 guard photos.indices.contains(index) else { return }
                 caption = DraftPhotoLayout(photos, text: studio.draft).items[index].caption
@@ -292,3 +312,32 @@ private struct ZoomPhoto: UIViewRepresentable {
     }
 }
 #endif
+
+/// Decode only a thumbnail until a reviewer explicitly opens a photo.
+struct RequestPhotoRow: View {
+    let data: Data
+    let name: String
+    var original = false
+    @State private var inspecting = false
+    @Environment(\.dynamicTypeSize) private var type
+    var body: some View {
+        Button { inspecting = true } label: {
+            let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                                 : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                ChatPhotoThumbnail(data: data, width: 68, height: 68)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: name).font(.body.weight(.medium)).foregroundStyle(Ink.paper)
+                    Text((original ? "Original · " : "JPEG · ") + ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file))
+                        .font(.footnote).foregroundStyle(Ink.muted)
+                }
+                if !type.isAccessibilitySize {
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.left.and.arrow.down.right").font(.footnote).foregroundStyle(Ink.muted)
+                }
+            }.multilineTextAlignment(.leading)
+        }
+        .buttonStyle(Press()).accessibilityHint("Preview at full size")
+        .sheet(isPresented: $inspecting) { ChatPhotoDetail(data: data) }
+    }
+}

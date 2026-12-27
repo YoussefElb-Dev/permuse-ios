@@ -1008,8 +1008,8 @@ import UserNotifications
         let provider: Provider, model: String, threadID: UUID?, epoch: Int, temporary: Bool
         let effort: ReasoningEffort?, history: [Entry], instructions: String, turns: [Turn]
         /// Photos included from earlier turns, distinct from the draft's own photos.
-        var historyPhotos: Int { max(0, turns.reduce(0) { $0 + $1.images.count } - (turns.last?.images.count ?? 0)) }
-        var imageBytes: Int { turns.reduce(0) { $0 + $1.images.reduce(0) { $0 + $1.count } } }
+        var historyPhotos: Int { turns.dropLast().reduce(0) { $0 + $1.imageCount } }
+        var imageBytes: Int { turns.reduce(0) { $0 + $1.imageBytes } }
     }
     private func prepareTurns(provider p: Provider, model: String, question: String) throws -> [Turn] {
         var context: [Turn] = []
@@ -1206,7 +1206,8 @@ import UserNotifications
                 try RequestPolicy.checkNetwork()
                 if !self.ephemeral {
                     self.inFlightDisclosure = SendDisclosure(host: p.host, messages: requestContext.count,
-                        photos: requestContext.reduce(0) { $0 + $1.images.count }, files: requestContext.filter { $0.file != nil }.count,
+                        photos: requestContext.reduce(0) { $0 + $1.imageCount },
+                        files: requestContext.filter { $0.file != nil && $0.imageUpload == nil }.count,
                         instructions: requestContext.contains { $0.role == .system }, location: wantsLiveLocation)
                 }
                 let info = try await client.reply(base:base,key:key,model:model,context:requestContext,stream:p.stream,effort:effort,requestUsage:p.requestUsage == true) { [weak self] text in await self?.accept(text,token:token) }
@@ -1215,7 +1216,7 @@ import UserNotifications
                 else { self.finish(token, .complete, nil, info) }
             } catch {
                 guard !Task.isCancelled, self.ticket == token else { return }
-                let images = context.contains { !$0.images.isEmpty || $0.file.flatMap { UploadContent.imageType($0.mime) } != nil }
+                let images = context.contains { $0.imageCount > 0 }
                 self.finish(token, .failed, ProviderSetupDiagnostic.message(for: error, operation: .reply, includesImages: images))
             }
         }

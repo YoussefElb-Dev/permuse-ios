@@ -460,28 +460,24 @@ struct ChatView: View {
 
     @ViewBuilder private var sendControl: some View {
         if studio.busyHere {
-            Button { if studio.busyHere { studio.stop(); stops += 1 } } label: { actionGlyph("stop.fill", enabled: true) }
+            Button { if studio.busyHere { studio.stop(); stops += 1 } } label: { ComposerGlyph(name: "stop.fill", primary: true) }
                 .accessibilityLabel("Stop response")
                 .accessibilityIdentifier("stop")
         } else if studio.offlineCommand != nil {
-            Button(action: send) { actionGlyph("cpu", enabled: studio.canRunOffline) }
+            Button(action: send) { ComposerGlyph(name: "cpu", primary: true) }
                 .disabled(!studio.canRunOffline)
                 .accessibilityLabel("Run on this iPhone")
                 .accessibilityIdentifier("run-offline")
         } else if let command = studio.composerCommand {
-            Button(action: send) { actionGlyph(command.destination.icon, enabled: true) }
+            Button(action: send) { ComposerGlyph(name: command.destination.icon, primary: true) }
                 .accessibilityLabel("Open " + command.destination.title)
                 .accessibilityIdentifier("run-command")
         } else {
-            Button(action: send) { actionGlyph("arrow.up", enabled: studio.canSend) }
+            Button(action: send) { ComposerGlyph(name: "arrow.up", primary: true) }
                 .disabled(!studio.canSend)
                 .accessibilityLabel("Send message")
                 .accessibilityIdentifier("send")
         }
-    }
-
-    private func actionGlyph(_ name: String, enabled: Bool) -> some View {
-        ComposerGlyph(name: name, primary: true)
     }
 
     private func send() {
@@ -804,6 +800,7 @@ struct MessageRow: View, Equatable {
     let quote: () -> Void
     let askAside: () -> Void
     let canAsk: Bool
+    @State private var selectedAttachment: ConversationAttachment?
     @AppMotion private var motion
     @Environment(\.dynamicTypeSize) private var type
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -821,7 +818,17 @@ struct MessageRow: View, Equatable {
                         Text("You")
                     }.font(.caption.bold()).foregroundStyle(Ink.muted)
                 }
-                if let file = entry.upload { Label(file.name, systemImage: "doc").font(.caption).foregroundStyle(Ink.muted) }
+                if let file = entry.upload {
+                    Button {
+                        selectedAttachment = ConversationAttachment(entryID: entry.id, turn: 0, offset: entry.photoIDs.count, kind: .file(file))
+                    } label: {
+                        Label(file.name, systemImage: UploadContent.imageType(file.mime) == nil ? "doc" : "photo")
+                            .font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+                            .frame(minHeight: 44).foregroundStyle(Ink.paper)
+                    }
+                    .buttonStyle(Press()).accessibilityHint("Preview original attachment")
+                    .sheet(item: $selectedAttachment) { AttachmentPreview(item: $0) }
+                }
                 if !entry.photoIDs.isEmpty { MessagePhotoStrip(ids: entry.photoIDs) }
                 if !entry.text.isEmpty { plainText }
             }

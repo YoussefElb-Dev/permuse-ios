@@ -25,16 +25,36 @@ final class GlassWorkspaceUITests: XCTestCase {
         menu.tap()
         app.buttons["Photos"].tap()
         XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 8))
-        let cell = app.collectionViews.cells.matching(NSPredicate(format: "label CONTAINS[c] 'photo' AND label != 'Photos'")).firstMatch
-        let grid = app.collectionViews.cells.matching(NSPredicate(format: "frame.size.height >= 70 AND frame.size.width >= 70 AND frame.size.width < 210")).firstMatch
+        // The remote Photos view first presents only Cancel and a spinner.
+        // XCTest cannot evaluate frame.size.height in a query predicate.
+        // Wait for the grid to load, then inspect the resolved element frames.
+        var thumbnail: XCUIElement?
+        let screen = app.windows.firstMatch.frame
+        let populated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let candidates = app.cells.allElementsBoundByIndex
+            for cell in candidates.prefix(20) {
+                let box = cell.frame
+                guard box.width > 60, box.width < screen.width * 0.55,
+                      abs(box.height - box.width) < 24, screen.contains(CGPoint(x: box.midX, y: box.midY)),
+                      cell.isHittable else { continue }
+                thumbnail = cell
+                return true
+            }
+            let labeled = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH[c] 'Photo,'")).firstMatch
+            if labeled.exists && labeled.isHittable { thumbnail = labeled; return true }
+            return false
+        }, object: nil)
+        let result = XCTWaiter.wait(for: [populated], timeout: 25)
         capture("System photo library")
-        if cell.waitForExistence(timeout: 4) { cell.tap() }
-        else {
-            XCTAssertTrue(grid.waitForExistence(timeout: 5))
-            grid.tap()
+        guard result == .completed, let thumbnail else {
+            add(XCTAttachment(string: app.debugDescription))
+            return XCTFail("The seeded Photos grid did not appear")
         }
-        let add = app.buttons["Add"]
-        if add.waitForExistence(timeout: 3) { add.tap() }
+        thumbnail.tap()
+        let done = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Add' OR label == 'Done' OR label == 'Choose' OR label == 'Confirm'")).firstMatch
+        if done.waitForExistence(timeout: 5), done.isHittable {
+            done.tap()
+        }
         let photo = app.buttons["draft-photo-0"]
         XCTAssertTrue(photo.waitForExistence(timeout: 15))
         let send = app.buttons["send"]
@@ -61,6 +81,14 @@ final class GlassWorkspaceUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(tools.frame.width, 44)
         XCTAssertGreaterThanOrEqual(send.frame.width, 44)
         XCTAssertGreaterThanOrEqual(tools.frame.minY, editor.frame.maxY - 1)
+        let screen = app.windows.firstMatch.frame
+        for index in 0..<4 {
+            let preview = app.buttons["draft-photo-\(index)"]
+            XCTAssertTrue(screen.contains(preview.frame))
+            XCTAssertTrue(preview.isHittable)
+            XCTAssertGreaterThanOrEqual(app.buttons["remove-draft-photo-\(index)"].frame.height, 44)
+            XCTAssertGreaterThanOrEqual(app.buttons["edit-draft-photo-\(index)"].frame.height, 44)
+        }
         capture("Four photo draft")
         editor.tap(); editor.typeText("Compare these pictures.")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
@@ -70,6 +98,32 @@ final class GlassWorkspaceUITests: XCTestCase {
         let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "4 photos received.")).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 8))
         capture("Sent four photos")
+    }
+
+    func testReviewBackAndConfirmPhotoRequestReturnsToTranscript() {
+        let app = launch(["-ChatPhotosFixture"])
+        app.buttons["tab-Explore"].tap()
+        let preview = app.buttons["explore-preview"]
+        for _ in 0..<6 where !preview.isHittable { app.swipeUp() }
+        XCTAssertTrue(preview.isHittable)
+        preview.tap()
+        let review = app.buttons["review-exact-request"]
+        XCTAssertTrue(review.waitForExistence(timeout: 8))
+        review.tap()
+        let confirm = app.buttons["confirm-reviewed-send"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        capture("Photo request confirmation")
+        app.buttons["Back"].tap()
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        XCTAssertTrue(review.isEnabled)
+        review.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        let reply = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "4 photos received.")).firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["chat-tools"].isHittable)
+        XCTAssertFalse(confirm.exists)
+        XCTAssertFalse(review.exists)
     }
 
     func testLandscapePhotoDraftAndKeyboardKeepSendVisible() {

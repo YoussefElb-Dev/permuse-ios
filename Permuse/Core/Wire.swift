@@ -24,6 +24,14 @@ public struct Turn: Codable, Equatable, Sendable {
     public let content: String
     public var file: UploadContent?
     public var images: [Data]
+    var imageUpload: UploadContent? {
+        guard let file, UploadContent.imageType(file.mime) != nil else { return nil }
+        return file
+    }
+
+    var imageCount: Int { images.count + (imageUpload == nil ? 0 : 1) }
+    var imageBytes: Int { images.reduce(imageUpload?.data.count ?? 0) { $0 + $1.count } }
+
     public var image: Data? {
         get { images.first }
         set { images = newValue.map { [$0] } ?? [] }

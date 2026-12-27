@@ -140,7 +140,7 @@ private struct AttachmentTile: View {
     }
 }
 
-@MainActor private struct AttachmentPreview: View {
+@MainActor struct AttachmentPreview: View {
     let item: ConversationAttachment
     @EnvironmentObject private var studio: Studio
     @Environment(\.dismiss) private var dismiss
@@ -153,6 +153,8 @@ private struct AttachmentTile: View {
             if let data {
                 switch item.kind {
                 case .photo: ChatPhotoDetail(data: data)
+                case .file(let file) where UploadContent.imageType(file.mime) != nil:
+                    ChatPhotoDetail(data: data)
                 case .file(let file):
                     NavigationStack {
                         Group {
@@ -168,9 +170,12 @@ private struct AttachmentTile: View {
             } else if failed { ContentUnavailableView("Attachment unavailable", systemImage: "doc") }
             else { ProgressView() }
         }.privacySensitive().overlay { if phase != .active { Color.black.ignoresSafeArea() } }
+        .onChange(of: studio.library.lastThread) { _, _ in data = nil; dismiss() }
+        .onChange(of: studio.privacyEpoch) { _, _ in data = nil; dismiss() }
+        .onChange(of: phase) { _, next in if next == .background { data = nil; dismiss() } }
         .task {
             do {
-                guard !studio.locked, let entry = studio.thread?.messages.first(where: { $0.id == item.entryID }) else {
+                guard let scope = MediaScope(studio), let entry = studio.thread?.messages.first(where: { $0.id == item.entryID }) else {
                     throw LocalFailure("Attachment unavailable.")
                 }
                 switch item.kind {
@@ -180,6 +185,9 @@ private struct AttachmentTile: View {
                     let url = studio.disk.uploadURL(file.id)
                     let bytes = try await Self.read(url)
                     try Task.checkCancellation()
+                    guard MediaScope(studio) == scope, studio.thread?.messages.contains(where: { $0.id == entry.id && $0.upload == file }) == true else {
+                        throw LocalFailure("Attachment unavailable.")
+                    }
                     data = bytes
                 }
             } catch { failed = true }

@@ -4,9 +4,22 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 
 There is also an [Android edition](android/README.md). The two apps have different feature sets; the list below describes the iPhone app.
 
+## Permuse 2.3.0 for iPhone
+
+The default **Black glass** theme uses a near-black canvas, silver controls and a new version of the Permuse mark. Open **Providers → Appearance** to choose OLED black, a light theme, a custom accent or less transparency. iOS 26 uses native Liquid Glass. iOS 17 and 18 use material controls with the same layout.
+
+### Send photos in Chat
+
+1. Connect a provider and select a chat model with image input. The Images tab has separate settings for generating and editing pictures.
+2. Tap the photo icon beside **+**. Choose **Photos**, **Take a photo**, **Files** or **Paste screenshot**. You can attach up to four still images. A supported original image file also uses one slot.
+3. Check the thumbnails. Tap one to zoom, use its menu to caption or reorder it, or tap **×** to remove it. Type a question or send just the photos. A pending import blocks Send until the images are ready.
+4. If the model is text-only, tap the model picker. In an existing conversation, choose **Copy photo draft to a new chat** to keep your text and attachments without taking earlier messages to the new provider. Review the destination before sending.
+
+Follow-up messages include earlier photos unless you exclude their turns in **Chat tools → Send preview**. With Privacy Shield on, review attachments under **Privacy Shield & limits**. Monthly caps block requests with unmetered images or file attachments.
+
 ## Chat and offline tools
 
-The composer scrolls inside its existing frame. On iPhone, tap the expand icon for a full-screen editor. You can keep typing while a photo loads. Wait for its thumbnail, then tap Send. Changing draft, destination, or privacy session invalidates the old import.
+The message field grows upward to three lines in portrait. Tap the expand icon for a full-screen editor, including attachment previews. You can keep typing while a photo loads. Replacing the draft, changing the destination or locking the workspace cancels pending imports.
 
 - **Check vision:** Open **Providers → your provider → Test image input**. Confirm the exact model ID and destination. This optional, potentially billable test sends a generated four-digit image and its fixed question, never a personal photo or conversation. A mismatch is inconclusive. Existing chats stay pinned to their original model, even if the default changes.
 - **No vision or no connection:** Attach photos and tap **Read locally** (also in each photo’s menu). Review the recognized text and possible subjects. Keep the photos or replace the draft photos with notes for a text-only model. Check **Send preview** for earlier photos and original files. This is not full visual reasoning.
@@ -16,7 +29,7 @@ The composer scrolls inside its existing frame. On iPhone, tap the expand icon f
 
 ## Included
 
-- Graphite reading surfaces, warm paper text, translucent controls, native Dynamic Type, VoiceOver labels and Reduce Motion support.
+- A black reading surface, adaptive translucent controls, Dynamic Type, VoiceOver labels and Reduce Motion support.
 - Chat, Images, Explore, Library, and Providers.
 - Custom HTTPS provider profiles and an NVIDIA NIM preset (`https://integrate.api.nvidia.com/v1`).
 - Per-provider model discovery from `/models`, searchable models, and an explicit exact-ID manual fallback.
@@ -39,25 +52,19 @@ The composer scrolls inside its existing frame. On iPhone, tap the expand icon f
 - **Chat tools → Send preview** shows how much text the next request includes. **Keep only the last 3 exchanges** omits older turns from that send without deleting history or restoring manually excluded messages. Above 1 MB of selected text, Permuse keeps your draft and asks you to trim it before contacting the provider. Model token limits may be lower.
 - For a signed TestFlight or App Store build, follow the [distribution guide](DEPLOYMENT.md). The [release status and feature priorities](STATUS.md) distinguish implemented work from checks that require Apple or a live provider.
 
-## The 1.8 design foundation
+## Reading and navigation
 
-The workspace extends its graphite background under the system bars, and tapping outside the chat composer dismisses the keyboard. Choose **Chat tools → Chat reading size** for Standard, Large or Extra large text. Tap **Quote** below a reply, or long-press a sent message and choose **Quote in reply**, to append an editable excerpt to your draft. These controls are also available in the Android edition.
-
-## New in 1.7
-
-Chat, the side menu and Images use the graphite glass theme. On iOS 26 the floating tab bar is Apple’s native Liquid Glass control. Earlier iOS versions use a material pill; accessibility text sizes use a section picker.
+Tap outside the composer to dismiss the keyboard. Choose **Chat tools → Chat reading size** for Standard, Large or Extra large text. Tap **Quote** below a reply, or long-press a sent message and choose **Quote in reply**, to append an editable excerpt to your draft. These controls are also available in the Android edition.
 
 With a provider and model selected, ask **“What’s the weather?”**. The first local request prompts for iOS location access. Permuse uses approximate coordinates for Open-Meteo and supplies the current conditions to the selected chat provider. Use **Chat tools → Live location** to control automatic lookups, or change the iOS permission in Settings.
-
-## New in 1.6
 
 Chat puts the model in the conversation header and keeps the composer close to the keyboard. While a reply streams, scroll back to read earlier messages; use the jump button to return to the latest reply. Images puts the prompt and image first, with provider and output options under **Image settings**. Explore groups tools by task, and Library and Providers use the same reading layout as the rest of the workspace.
 
 The drawer follows your finger from the leading edge, including in right-to-left layouts. Transitions keep text at full scale. Reduce Motion switches moving controls to immediate changes or short fades, and accessibility text sizes use a full-width section picker.
 
-## New in 1.5
+## Creating and editing images
 
-Open **Images** from the sidebar or tap **Create image** in a new chat. Select a saved provider, enter an image model ID that it supports, and describe the result. **Edit** accepts a photo or a gallery image. Open a finished image to share it, reuse its prompt, edit it, or attach it to a chat draft. The local gallery is separate from conversations. Generation and editing require the corresponding OpenAI-compatible image endpoints; the image model can differ from your chat model.
+Open **Images** from the sidebar or tab bar. Tap an example to fill the prompt locally. Select a saved provider, enter an image model ID that it supports, and describe the result. **Edit** accepts a photo or a gallery image. Switching tabs keeps an active render and edit session in the unlocked workspace. Moving the app to the background clears that session. Open a finished image to share it, reuse its prompt, edit it, or add it to a chat draft. If all four slots are occupied, you can replace the first photo after confirmation. The local gallery is separate from conversations. Generation and editing require the corresponding OpenAI-compatible image endpoints; the image model can differ from your chat model.
 
 Open **Explore**, or type a command in the composer:
 
@@ -97,7 +104,7 @@ Long-press a question to **Edit and resend**, then swipe between versions under 
 
 ### File compatibility
 
-Use the Files picker under **+ → Projects and files**, or share a file to Permuse and import it from the shared inbox. Permuse keeps the original locally. It accepts individual regular files up to **32 MB**, including unknown extensions.
+Use the Files picker under **+ → Projects and files**, or share a file to Permuse and import it from the shared inbox. For a shared photo, choose **Attach to chat** to add a resized copy directly to your draft. Permuse keeps the original locally. It accepts individual regular files up to **32 MB**, including unknown extensions.
 
 | Input | Options |
 | --- | --- |
@@ -124,13 +131,15 @@ To send original bytes, enable **Accept original file attachments** for a provid
 
 Pushes to `main` build the unsigned IPA and debug APK. For full validation, dispatch **Build Permuse IPA and APK** with **simulator_tests** enabled. This also runs Swift Core, Android lint, JVM, Chromium and contract checks, and the app and UI suites on iPhone 17 (iOS 26.2) and iPhone 16 Pro (iOS 18.5).
 
-For local testing with Xcode 26.2 and the iOS 26.2 runtime, run these commands from the root of a Git checkout.
+For local testing with Xcode 26.2, run these commands from the root of a clean Git checkout. The simulator helper creates a disposable iPhone and adds sample photos for the real Photos picker test.
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer
 bash scripts/xcodegen.sh  # downloads XcodeGen 2.44.1 and checks its SHA-256
 swift test
-xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.2' -parallel-testing-enabled NO
+device=$(python3 scripts/ci_simulator.py native)
+xcodebuild test -project Permuse.xcodeproj -scheme Permuse -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO
+xcrun simctl delete "$device"
 bash scripts/package.sh   # creates the unsigned arm64 iPhoneOS IPA and source ZIP in dist/
 (cd dist && shasum -a 256 -c SHA256SUMS)
 ```

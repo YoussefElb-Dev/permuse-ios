@@ -51,8 +51,9 @@ struct TabLayout {
 @Observable final class WorkspaceAppearance {
     static let shared = WorkspaceAppearance()
     private let defaults: UserDefaults
-    var theme: WorkspaceTheme { didSet { defaults.set(theme.rawValue, forKey: "appearance.theme") } }
-    var accentRGB: Int? { didSet { defaults.set(accentRGB, forKey: "appearance.accent") } }
+    private var adjustedAccent: Int?
+    var theme: WorkspaceTheme { didSet { defaults.set(theme.rawValue, forKey: "appearance.theme"); updateAccent() } }
+    var accentRGB: Int? { didSet { defaults.set(accentRGB, forKey: "appearance.accent"); updateAccent() } }
     var glassStrength: Double { didSet { defaults.set(glassStrength, forKey: "appearance.glass") } }
     var order: String { didSet { defaults.set(order, forKey: "appearance.order") } }
     var hidden: String { didSet { defaults.set(hidden, forKey: "appearance.hidden") } }
@@ -66,6 +67,7 @@ struct TabLayout {
         glassStrength = Self.clamp(defaults.object(forKey: "appearance.glass") as? Double ?? 1)
         order = defaults.string(forKey: "appearance.order") ?? ""
         hidden = defaults.string(forKey: "appearance.hidden") ?? ""
+        updateAccent()
     }
 
     static func clamp(_ value: Double) -> Double { value.isFinite ? min(1, max(0, value)) : 1 }
@@ -103,10 +105,11 @@ struct TabLayout {
         return light ? 0 : 0xFFFFFF
     }
 
-    var controlAccent: Color {
-        guard let accentRGB else { return Self.color(palette.accent) }
-        return Self.color(Self.readableAccent(accentRGB, on: palette.raised, light: theme.scheme == .light))
+    private func updateAccent() {
+        adjustedAccent = accentRGB.map { Self.readableAccent($0, on: palette.raised, light: theme.scheme == .light) }
     }
+
+    var controlAccent: Color { Self.color(adjustedAccent ?? palette.accent) }
 
     var accent: Color {
         get { Self.color(accentRGB ?? palette.accent) }

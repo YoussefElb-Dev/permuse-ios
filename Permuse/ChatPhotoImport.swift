@@ -297,7 +297,7 @@ struct ChatPhotoImportButtons: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             if importer.busy {
                 Button { importer.cancel() } label: {
                     if inline {
@@ -328,11 +328,13 @@ struct ChatPhotoImportButtons: View {
                 Group {
                     Button { choose(files: false) } label: {
                         Label("Attach photos", systemImage: "photo.on.rectangle")
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }.accessibilityIdentifier("attach-photos")
                     Button { choose(files: true) } label: {
                         Label("Attach photos from Files", systemImage: "folder")
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }.accessibilityIdentifier("attach-photo-files")
-                    pasteButton
+                    pasteButton.frame(minHeight: 44, alignment: .leading)
                 }.disabled(cannotAdd)
             }
         }

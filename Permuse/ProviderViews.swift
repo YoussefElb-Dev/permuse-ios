@@ -13,7 +13,7 @@ struct ProvidersView: View {
         NavigationStack {
             List {
                 if !studio.library.providers.isEmpty {
-                    Section("Connected") {
+                    Section("Saved providers") {
                         ForEach(studio.library.providers) { provider in
                             NavigationLink { ProviderDetail(id: provider.id) } label: {
                                 connection(provider)
@@ -377,7 +377,7 @@ struct ModelList: View {
                         Label("Image input first. Unconfirmed models can still be tried.", systemImage: "photo")
                             .font(.footnote).foregroundStyle(Ink.muted)
                     } else {
-                        Toggle("Prioritize image input", isOn: $preferVision)
+                        Toggle("Hide text-only models", isOn: $preferVision)
                             .accessibilityIdentifier("prioritize-vision")
                     }
                     if scanning || studio.discoveryNotes[p.id] != nil {

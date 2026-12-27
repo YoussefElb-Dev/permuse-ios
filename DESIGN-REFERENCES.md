@@ -12,9 +12,15 @@ The official listing metadata and iPhone screenshot sources above were retrieved
 
 The design brief translated the three references into choices a person can inspect in Permuse: keep the chat transcript central (ChatGPT reference), favor readable text over controls (Claude reference), and provide a direct dark entry screen (Grok reference). These are design goals, not claims about a particular screenshot. Our implementation adds a visible provider/model route, a graphite and paper palette, an original page-fold mark, and a waiting signal that stops at the first token.
 
-## Deliberate differences
+## Black glass for iPhone 2.3
 
-The supplied 1.8.0 iPhone build and its corresponding source define the current design baseline. The workspace keeps Chat, Images, Explore, Library and Providers inside a searchable side drawer. The graphite canvas, translucent composer, serif welcome title, original seal and sage accent work together across those screens. On iOS 26 the native Liquid Glass tab bar is used. Earlier iOS versions use the material dock and the large-text section picker. The 1.9 work keeps these screens and navigation while adding image attachments to the existing chat composer.
+The default canvas is #0A0A0C, with a pure-black OLED option. Silver text and controls replace the old sage and orange accents. The original three-stroke mark keeps its silhouette in the polished app icon, the in-app seal and the plain high-contrast template. A separate glass ripple frames the mark on the welcome screen and the voice state during a conversation.
+
+The editor and action row share one surface. Portrait drafts grow upward to three lines and then scroll. In landscape, the composer uses a compact row. A 44-point minimum hit area keeps the photo menu, tools and send controls usable. Open the full-screen editor to work on longer messages.
+
+On iOS 26 the tab bar uses UIKit, and the header and composer use [SwiftUI Liquid Glass](https://developer.apple.com/documentation/swiftui/applying-liquid-glass-to-custom-views). On iOS 17 and 18 the same components use a material surface. Reduce Transparency and Increase Contrast use opaque custom controls. Accessibility text sizes replace the tab bar with a section selector.
+
+The photo menu keeps library, camera, Files and paste together. An import belongs to the selected draft. A changed route or privacy session invalidates the import. The user can inspect thumbnails, change their order and zoom in before sending. Generated examples in Images only fill the editable prompt.
 
 Motion belongs to a change a person can point to: switch sections, open a drawer, reveal image options or confirm an action. Direct drags follow the finger, and the drawer settles without a bounce. Reduce Motion removes press scaling and panel travel. A streaming reply should never animate every word or pull someone away from an earlier passage.
 
