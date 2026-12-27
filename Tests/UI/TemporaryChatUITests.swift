@@ -69,6 +69,21 @@ final class TemporaryChatUITests: XCTestCase {
         XCTAssertTrue(app.buttons["draft-photo-3"].waitForExistence(timeout: 5))
     }
 
+    func testTemporaryRoomStartsEmptyEvenWhenTheParentHasFourPhotos() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PermuseUITest", "-MotionFixture", "-ChatPhotosFixture", "-EmptyTemporaryDraft"]
+        app.launch()
+        XCTAssertTrue(app.buttons["draft-photo-3"].waitForExistence(timeout: 6))
+        app.buttons["temporary-chat"].tap()
+        let room = app.descendants(matching: .any)["temporary-room-content"]
+        XCTAssertTrue(room.waitForExistence(timeout: 10))
+        XCTAssertFalse(room.buttons["draft-photo-0"].exists)
+        XCTAssertFalse(room.buttons["send"].isEnabled)
+        XCTAssertTrue(room.buttons["chat-photo-menu"].isEnabled)
+        app.navigationBars["Temporary chat"].buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["draft-photo-3"].waitForExistence(timeout: 8))
+    }
+
     func testClosingTemporaryRoomPreservesCurrentConversationAndDraft() {
         let app = XCUIApplication()
         app.launchArguments = ["-PermuseUITest", "-MotionFixture"]

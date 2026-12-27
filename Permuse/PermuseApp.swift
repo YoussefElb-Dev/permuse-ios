@@ -96,6 +96,7 @@ private struct NativeSections: UIViewControllerRepresentable {
     @Binding var selection: Studio.Tab
     let content: (Studio.Tab) -> AnyView
     let chatObscured: Bool
+    let hideBar: Bool
     let tabs: [Studio.Tab]
     let theme: WorkspaceTheme
     let accent: Color
@@ -145,6 +146,9 @@ private struct NativeSections: UIViewControllerRepresentable {
         controller.view.backgroundColor = UIColor(Ink.canvas)
         controller.tabBar.tintColor = UIColor(accent)
         controller.overrideUserInterfaceStyle = theme.scheme == .dark ? .dark : .light
+        if controller.isTabBarHidden != hideBar {
+            controller.setTabBarHidden(hideBar, animated: false)
+        }
         if let index = tabs.firstIndex(of: selection), controller.selectedIndex != index {
             controller.selectedIndex = index
         }
@@ -332,7 +336,7 @@ private struct Workspace: View {
         if #available(iOS 26, *), nativeTabBar {
             NativeSections(selection: $studio.tab, content: { tab in
                 AnyView(page(for: tab).environmentObject(studio))
-            }, chatObscured: drawer != .closed, tabs: tabs,
+            }, chatObscured: drawer != .closed, hideBar: keyboardVisible && studio.tab == .chat, tabs: tabs,
                theme: WorkspaceAppearance.shared.theme, accent: Ink.accent)
         } else {
             page(for: studio.tab).id(studio.tab).transition(motion.screen)

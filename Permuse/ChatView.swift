@@ -11,7 +11,7 @@ struct ChatView: View {
     @FocusState private var composing: Bool
     @State private var editingDraft = false
     @State private var toolsSheet = false
-    @State private var temporaryChat = false
+    @State private var temporaryChat: TemporarySession?
     @State private var branching: Entry?
     @State private var renameThreadID: UUID?
     @State private var renameDraft = ""
@@ -33,7 +33,7 @@ struct ChatView: View {
     private var longPressAction: ChatLongPressAction { ChatLongPressAction(rawValue: longPressActionRaw) ?? .menu }
     private var transcriptVisible: Bool {
         scenePhase == .active && studio.tab == .chat && !drawerObscuresChat && !studio.locked &&
-        readingSheet == nil && !toolsSheet && !temporaryChat && !routeSheet && branching == nil && renameThreadID == nil &&
+        readingSheet == nil && !toolsSheet && temporaryChat == nil && !routeSheet && branching == nil && renameThreadID == nil &&
         studio.assistantSheet == nil && !studio.showDraftSwitchConfirmation && studio.notice == nil
     }
 
@@ -70,7 +70,7 @@ struct ChatView: View {
             if !photoFixtureInstalled { photoFixtureInstalled = true; ChatPhotoUITestFixture.install(in: studio) }
         }
         #endif
-        .accessibilityHidden(toolsSheet || temporaryChat || readingSheet != nil)
+        .accessibilityHidden(toolsSheet || temporaryChat != nil || readingSheet != nil)
         .sheet(item: $readingSheet) { destination in
             if let thread = studio.thread, !studio.locked {
                 readingDestination(destination, in: thread)
@@ -87,7 +87,9 @@ struct ChatView: View {
             if let item = studio.pendingToolFromChat { studio.pendingToolFromChat = nil; studio.showAssistant(item) }
             studio.runDeferredSheetAction()
         }) { ConversationTools { jumpTo = $0 }.environmentObject(studio).presentationDragIndicator(.visible) }
-        .fullScreenCover(isPresented: $temporaryChat) { NavigationStack { TemporaryRoom(parent: studio) } }
+        .fullScreenCover(item: $temporaryChat) { session in
+            NavigationStack { TemporaryRoom(studio: session.studio) { temporaryChat = nil } }
+        }
         .sheet(item: $studio.offlineRequest) { OfflineResultView(request: $0).environmentObject(studio) }
         .fullScreenCover(isPresented: $editingDraft) { LongComposer().environmentObject(studio) }
         .sheet(item: $branching, onDismiss: { studio.runDeferredSheetAction() }) { BranchPicker(entry: $0).environmentObject(studio).presentationDragIndicator(.visible) }
@@ -158,7 +160,7 @@ struct ChatView: View {
                     Text("Permuse").font(.headline).tracking(-0.4)
                         .lineLimit(1).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
-                    Button { composing = false; temporaryChat = true } label: {
+                    Button { composing = false; temporaryChat = TemporarySession(parent: studio) } label: {
                         glassCircleIcon("theatermasks")
                     }
                     .accessibilityLabel("Start temporary chat").accessibilityIdentifier("temporary-chat")
@@ -366,7 +368,7 @@ struct ChatView: View {
             if !compactEditing { composerContext }
             ComposerPanel {
                 ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: placeholder)
-                    .focusedValue(\.permuseSendMessage, (studio.canSend || studio.canRunOffline || studio.composerCommand != nil) ? send : nil)
+                    .focusedValue(\.permuseSendMessage, composing && (studio.canSend || studio.canRunOffline || studio.composerCommand != nil) ? send : nil)
             } actions: {
                 Button { composing = false; toolsSheet = true } label: {
                     ComposerGlyph(name: studio.inboxHasItems ? "tray.full.fill" : "plus")

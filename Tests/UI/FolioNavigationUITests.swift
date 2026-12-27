@@ -123,7 +123,13 @@ final class FolioNavigationUITests: XCTestCase {
         composer.tap(); composer.typeText("Tap outside to dismiss")
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)).tap()
+        // Tap in actual content space, never at a fixed percentage that may
+        // now be inside the taller editor or a provider button.
+        let sidebar = app.buttons["sidebar"]
+        let outsideY = (sidebar.frame.maxY + composer.frame.minY) / 2
+        let outsideX = app.windows.firstMatch.frame.minX + 34
+        XCTAssertLessThan(outsideY, composer.frame.minY)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: outsideX, dy: outsideY)).tap()
 
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !keyboard.exists }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)

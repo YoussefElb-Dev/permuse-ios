@@ -22,7 +22,7 @@ struct WorkspaceSurfaces: ViewModifier {
     @EnvironmentObject private var inbox: ShortcutInbox
     @Environment(\.scenePhase) private var phase
     @State private var panel: WidgetRoute?
-    @State private var temporary = false
+    @State private var temporary: TemporarySession?
     @State private var choice: Choice?
     let closeDrawer: () -> Void
 
@@ -35,7 +35,7 @@ struct WorkspaceSurfaces: ViewModifier {
             .onChange(of: phase == .active ? inbox.pending : nil, initial: true) { _, action in
                 guard let action else { return }
                 inbox.pending = nil
-                guard available, panel == nil, !temporary, studio.assistantSheet == nil else { return }
+                guard available, panel == nil, temporary == nil, studio.assistantSheet == nil else { return }
                 closeDrawer()
                 switch action {
                 case .generation:
@@ -45,7 +45,7 @@ struct WorkspaceSurfaces: ViewModifier {
                     guard studio.library.lastThread == nil || chats(false).contains(where: { $0.id == studio.library.lastThread }) else { return }
                     studio.tab = .chat
                     if action == .voice { studio.showAssistant(.voice) } else { panel = .camera }
-                case .temporary: temporary = true
+                case .temporary: temporary = TemporarySession(parent: studio)
                 case .favorite, .recent, .prompt: panel = action
                 }
             }
@@ -60,7 +60,9 @@ struct WorkspaceSurfaces: ViewModifier {
                     }
                 }.privacySensitive()
             }
-            .fullScreenCover(isPresented: $temporary) { NavigationStack { TemporaryRoom(parent: studio) } }
+            .fullScreenCover(item: $temporary) { session in
+                NavigationStack { TemporaryRoom(studio: session.studio) { temporary = nil } }
+            }
     }
 
     private var available: Bool {

@@ -21,26 +21,26 @@ struct WorkbenchLinks: View {
         }
     }
 }
+
+/// Create the isolated store in the initiating action, before SwiftUI starts
+/// resolving the presentation. No composer or images are copied from the parent.
+@MainActor struct TemporarySession: Identifiable {
+    let id = UUID()
+    let studio: Studio
+
+    init(parent: Studio) { studio = parent.temporary() }
+}
+
 struct TemporaryRoom: View {
-    @StateObject private var studio: Studio
+    @ObservedObject var studio: Studio
+    let close: () -> Void
     @FocusState private var composing: Bool
-    @Environment(\.dismiss) private var dismiss
+    #if DEBUG
+    @State private var installedFixture = false
+    #endif
     @State private var route = false
     @Environment(\.verticalSizeClass) private var heightClass
     private var compactEditing: Bool { composing && heightClass == .compact }
-
-    init(parent: Studio) {
-        // StateObject evaluates this autoclosure once per presentation, not on each parent redraw.
-        _studio = StateObject(wrappedValue: Self.makeSession(parent))
-    }
-
-    private static func makeSession(_ parent: Studio) -> Studio {
-        let session = parent.temporary()
-        #if DEBUG
-        ChatPhotoUITestFixture.install(in: session)
-        #endif
-        return session
-    }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -89,7 +89,7 @@ struct TemporaryRoom: View {
             }
             ComposerPanel {
                 ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: "Temporary message")
-                    .focusedValue(\.permuseSendMessage, (studio.canSend || studio.canRunOffline) ? submit : nil)
+                    .focusedValue(\.permuseSendMessage, composing && (studio.canSend || studio.canRunOffline) ? submit : nil)
             } actions: {
                 ChatPhotoImportButtons(inline: true)
                 if !studio.draftPhotos.isEmpty {
@@ -127,7 +127,16 @@ struct TemporaryRoom: View {
         .accessibilityIdentifier("temporary-room-content")
         .navigationTitle("Temporary chat")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("Close") { studio.stop(); dismiss() } }
+        .toolbar { Button("Close") { composing = false; studio.stop(); close() } }
+        #if DEBUG
+        .task {
+            guard !installedFixture else { return }
+            installedFixture = true
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            ChatPhotoUITestFixture.install(in: studio)
+        }
+        #endif
         .sheet(isPresented: $route) { RouteSheet().environmentObject(studio) }
         .sheet(item: $studio.offlineRequest) { OfflineResultView(request: $0).environmentObject(studio) }
         .onDisappear { studio.stop() }

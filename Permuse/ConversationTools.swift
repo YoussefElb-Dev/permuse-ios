@@ -35,7 +35,7 @@ struct ConversationTools: View {
     @State private var name = ""
     @State private var instructions = ""
     @State private var editingDraft = false
-    @State private var temporary = false
+    @State private var temporary: TemporarySession?
     @State private var exporting = false
     @State private var document = MarkdownDocument(text:"")
     @State private var failure: String?
@@ -43,7 +43,29 @@ struct ConversationTools: View {
     @AppStorage("chat.readingSize") private var readingSizeRaw = ChatReadingSize.standard.rawValue
 
     var body: some View {
-        NavigationStack { List {
+        // One sheet owns the entire flow. Swap its content instead of stacking
+        // a second presentation over three picker and editor presenters.
+        Group {
+            if let session = temporary {
+                NavigationStack {
+                    TemporaryRoom(studio: session.studio) { temporary = nil }
+                }.id(session.id)
+            } else {
+                NavigationStack { tools }
+            }
+        }
+        .interactiveDismissDisabled(temporary != nil)
+        .fileExporter(isPresented: $exporting, document: document, contentType: MarkdownDocument.readableContentTypes[0],
+                      defaultFilename: "Permuse conversation.md") { result in
+            if case .failure(let error) = result { failure = error.localizedDescription }
+        }
+        .alert("Chat tools", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK") {}
+        } message: { Text(failure ?? "") }
+    }
+
+    private var tools: some View {
+        List {
             if !studio.sharedDrafts.isEmpty {
                 Section("Shared inbox") {
                     ForEach(Array(studio.sharedDrafts.enumerated()), id: \.element) { index, url in
@@ -56,7 +78,7 @@ struct ConversationTools: View {
             }
             if studio.hasSharedFiles { SharedFileInboxView(close: { dismiss() }) }
             Section {
-                Button("Start temporary chat", systemImage: "theatermasks") { temporary = true }
+                Button("Start temporary chat", systemImage: "theatermasks") { temporary = TemporarySession(parent: studio) }
                     .accessibilityIdentifier("tools-temporary-chat")
                 Button("Edit draft full screen", systemImage: "arrow.up.left.and.arrow.down.right") { editingDraft = true }
                     .disabled(!studio.pendingPhotoImports.isEmpty)
@@ -120,11 +142,8 @@ struct ConversationTools: View {
                 }
             } }
         }.folioForm().navigationTitle("Chat tools").navigationBarTitleDisplayMode(.inline).toolbar { Button("Done") { dismiss() } }
-        }
-        .fullScreenCover(isPresented: $temporary) { NavigationStack { TemporaryRoom(parent: studio) } }
-        .fileExporter(isPresented:$exporting,document:document,contentType:MarkdownDocument.readableContentTypes[0],defaultFilename:"Permuse conversation.md") { if case .failure(let error) = $0 { failure = error.localizedDescription } }
-        .alert("Chat tools",isPresented:Binding(get:{ failure != nil },set:{ if !$0 { failure = nil } })) { Button("OK") {} } message: { Text(failure ?? "") }
     }
+
     private var presets: some View {
         List { presetList; presetEditor }.folioForm().navigationTitle("Model presets").onChange(of:name) { _,v in if !v.isEmpty { saved = false } }
     }

@@ -303,13 +303,20 @@ private struct ZoomPhoto: UIViewRepresentable {
     static func install(in studio: Studio) {
         guard CommandLine.arguments.contains("-PermuseUITest"), CommandLine.arguments.contains("-ChatPhotosFixture"),
               studio.draftPhotos.isEmpty, studio.thread == nil else { return }
+        if studio.ephemeral && CommandLine.arguments.contains("-EmptyTemporaryDraft") { return }
+        studio.draftPhotos = samples
+    }
+
+    // Cache synthetic JPEGs once. Entering a sheet never synchronously redraws
+    // four UIImages while the presenting view is being laid out.
+    private static let samples: [Data] = {
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
-        studio.draftPhotos = [UIColor.systemRed, .systemGreen, .systemBlue, .systemYellow].compactMap { color in
+        return [UIColor.systemRed, .systemGreen, .systemBlue, .systemYellow].compactMap { color in
             UIGraphicsImageRenderer(size: CGSize(width: 80, height: 60), format: format).image { context in
                 color.setFill(); context.fill(CGRect(x: 0, y: 0, width: 80, height: 60))
             }.jpegData(compressionQuality: 0.8)
         }
-    }
+    }()
 }
 #endif
 

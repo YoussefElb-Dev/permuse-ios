@@ -18,6 +18,17 @@ final class GlassWorkspaceUITests: XCTestCase {
         item.name = name; item.lifetime = .keepAlways; add(item)
     }
 
+    private func enter(_ content: String, in field: XCUIElement) {
+        field.tap()
+        field.typeText(content)
+        // Wait until the last UIKit text event is committed. Key synthesis
+        // and the next button tap run on different processes on iOS 26.
+        let complete = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (field.value as? String) == content
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [complete], timeout: 10), .completed)
+    }
+
     func testSystemPickerPhotoOnlySendAndTextFollowUp() {
         let app = launch()
         let menu = app.buttons["chat-photo-menu"]
@@ -64,7 +75,7 @@ final class GlassWorkspaceUITests: XCTestCase {
         let answers = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "One photo received."))
         XCTAssertTrue(answers.firstMatch.waitForExistence(timeout: 10))
         let field = app.textViews["composer"]
-        field.tap(); field.typeText("Describe the same photo.")
+        enter("Describe the same photo.", in: field)
         send.tap()
         let two = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in answers.count == 2 }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [two], timeout: 10), .completed)
@@ -90,13 +101,15 @@ final class GlassWorkspaceUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(app.buttons["edit-draft-photo-\(index)"].frame.height, 44)
         }
         capture("Four photo draft")
-        editor.tap(); editor.typeText("Compare these pictures.")
+        enter("Compare these pictures.", in: editor)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
         XCTAssertLessThanOrEqual(send.frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
         capture("Photo composer above keyboard")
         send.tap()
         let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "4 photos received.")).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.scrollViews["chat-transcript"].staticTexts["Compare these pictures."].exists)
+        XCTAssertEqual(editor.value as? String ?? "", "")
         capture("Sent four photos")
     }
 
@@ -134,8 +147,7 @@ final class GlassWorkspaceUITests: XCTestCase {
         device.orientation = .landscapeLeft
         let editor = app.textViews["composer"]
         XCTAssertTrue(editor.waitForExistence(timeout: 8))
-        editor.tap()
-        editor.typeText("Photo question")
+        enter("Photo question", in: editor)
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
         let send = app.buttons["send"]
