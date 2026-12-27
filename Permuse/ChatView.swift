@@ -44,7 +44,7 @@ struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header.simultaneousGesture(dismissKeyboard)
+            if !compactEditing { header.simultaneousGesture(dismissKeyboard) }
             if let thread = studio.thread {
                 ChatTranscript(thread: thread, isVisible: transcriptVisible, searchTarget: $jumpTo, sentReply: sentReply,
                                readingSheet: $readingSheet, markStore: markStore, style: readingStyle,
@@ -289,7 +289,7 @@ struct ChatView: View {
                         }.font(.subheadline).foregroundStyle(Ink.muted).frame(minHeight: 44)
                     } else if !studio.draftPhotos.isEmpty && studio.composerText.isEmpty && !compact {
                         HStack(spacing: 12) {
-                            starter("Describe", "Describe what you see in these photos.")
+                            starter("Describe", studio.draftPhotos.count == 1 ? "Describe what you see in this photo." : "Describe what you see in these photos.")
                             if studio.draftPhotos.count > 1 {
                                 starter("Compare", "Compare these photos and explain the differences.")
                             } else {
@@ -359,51 +359,75 @@ struct ChatView: View {
         return false
     }
 
+    private var compactEditing: Bool { composing && heightClass == .compact }
+
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if reader.active != nil {
-                Button { reader.stop() } label: {
-                    Label("Stop reading aloud", systemImage: "stop.circle")
-                        .font(.subheadline).padding(.horizontal, 14).frame(minHeight: 44).floatingCapsule()
-                }
-            }
-            if studio.thread != nil && studio.routeProvider == nil {
-                Text("Provider removed. Start a new conversation to use another provider.")
-                    .font(.footnote).foregroundStyle(Ink.muted).padding(.horizontal, 8)
-            }
-            if let id = studio.working, !studio.busyHere {
-                Button("View active reply") { composing = false; studio.requestOpen(id) }
-                    .font(.subheadline).frame(minHeight: 44).padding(.horizontal, 8)
-            }
-            if let file = studio.uploadDraft {
-                attachment(file.name, icon: "doc", removal: "Remove original file") { studio.uploadDraft = nil }
-            }
-            if !studio.draftPhotos.isEmpty {
-                DraftPhotoStrip(photos: $studio.draftPhotos)
-            }
-            PhotoRouteHint(selectRoute: chooseRoute)
+            if !compactEditing { composerContext }
             ComposerPanel {
-                ChatDraftEditor(text: $studio.composerText, focused: $composing,
-                                placeholder: studio.draftPhotos.isEmpty ? "Message Permuse" : "Ask about these photos")
+                ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: placeholder)
                     .focusedValue(\.permuseSendMessage, (studio.canSend || studio.canRunOffline || studio.composerCommand != nil) ? send : nil)
             } actions: {
                 Button { composing = false; toolsSheet = true } label: {
-                    ComposerGlyph(name: studio.sharedDrafts.isEmpty ? "plus" : "tray.full.fill")
+                    ComposerGlyph(name: studio.inboxHasItems ? "tray.full.fill" : "plus")
                 }
-                .accessibilityLabel("Chat tools").accessibilityIdentifier("chat-tools")
+                .accessibilityLabel("Chat tools").accessibilityValue(studio.inboxHasItems ? "Shared items waiting" : "")
+                .accessibilityIdentifier("chat-tools")
                 ChatPhotoImportButtons(inline: true)
-                if studio.routeProvider != nil, studio.routeModel != nil {
+                    .overlay(alignment: .topTrailing) {
+                        if compactEditing, !studio.draftPhotos.isEmpty {
+                            Text("\(studio.draftPhotos.count)").font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(Ink.canvas).frame(width: 16, height: 16)
+                                .background(Ink.paper, in: Circle()).allowsHitTesting(false)
+                        }
+                    }
+                if studio.routeProvider != nil, studio.routeModel != nil, !compactEditing {
                     effortButton
                 }
                 Spacer(minLength: 2)
-                secondaryAction
+                if compactEditing {
+                    Button { composing = false } label: { ComposerGlyph(name: "keyboard.chevron.compact.down") }
+                        .accessibilityLabel("Dismiss keyboard").accessibilityIdentifier("dismiss-keyboard")
+                } else { secondaryAction }
                 sendControl
             }
         }
         .buttonStyle(Press())
         .bottomPillWidth(nativeDock: usesNativeDock)
         .padding(.top, 4)
-        .padding(.bottom, 8)
+        .padding(.bottom, heightClass == .compact ? 2 : 8)
+    }
+
+    private var placeholder: LocalizedStringKey {
+        switch studio.draftPhotos.count {
+        case 0: return "Message Permuse"
+        case 1: return "Ask about this photo"
+        default: return "Ask about these photos"
+        }
+    }
+
+    @ViewBuilder private var composerContext: some View {
+        if reader.active != nil {
+            Button { reader.stop() } label: {
+                Label("Stop reading aloud", systemImage: "stop.circle")
+                    .font(.subheadline).padding(.horizontal, 14).frame(minHeight: 44).floatingCapsule()
+            }
+        }
+        if studio.thread != nil && studio.routeProvider == nil {
+            Text("Provider removed. Start a new conversation to use another provider.")
+                .font(.footnote).foregroundStyle(Ink.muted).padding(.horizontal, 8)
+        }
+        if let id = studio.working, !studio.busyHere {
+            Button("View active reply") { composing = false; studio.requestOpen(id) }
+                .font(.subheadline).frame(minHeight: 44).padding(.horizontal, 8)
+        }
+        if let file = studio.uploadDraft {
+            attachment(file.name, icon: "doc", removal: "Remove original file") { studio.uploadDraft = nil }
+        }
+        if !studio.draftPhotos.isEmpty {
+            DraftPhotoStrip(photos: $studio.draftPhotos)
+        }
+        PhotoRouteHint(selectRoute: chooseRoute)
     }
 
     @ViewBuilder private var secondaryAction: some View {
@@ -873,7 +897,6 @@ struct MessageRow: View, Equatable {
 struct RouteSheet: View {
     @EnvironmentObject var studio: Studio
     @Environment(\.dismiss) var dismiss
-    var onNewChat: (() -> Void)? = nil
     var body: some View {
         NavigationStack {
             Group {
@@ -887,11 +910,24 @@ struct RouteSheet: View {
                             }
                             Text(studio.routeProvider?.name ?? t.route.providerName)
                             if let p = studio.routeProvider { Text(p.base).font(.system(.footnote, design: .monospaced)).foregroundStyle(Ink.muted) }
-                            NoteBox(icon: "pin", text: "Every message in this conversation goes to the same provider and model. Start a new conversation to change them.")
+                            NoteBox(icon: "pin", text: "This chat stays with its original provider and model.")
+                            if !studio.ephemeral, !studio.draftPhotos.isEmpty {
+                                NavigationLink {
+                                    ModelList(fixed: nil, copyingFrom: t.id) { dismiss() }
+                                        .navigationTitle("Choose a model")
+                                        .navigationBarTitleDisplayMode(.inline)
+                                } label: {
+                                    ActionLabel(title: "Copy photo draft to a new chat", icon: "photo.on.rectangle", filled: true)
+                                }
+                                .buttonStyle(Press()).accessibilityIdentifier("copy-photo-draft")
+                                .disabled(!studio.pendingPhotoImports.isEmpty)
+                                Text("Choose another model for the draft. The original chat keeps its copy. No previous messages are included.")
+                                    .font(.footnote).foregroundStyle(Ink.muted)
+                            }
                             Button {
                                 studio.deferUntilSheetDismiss { studio.requestNewChat { studio.tab = .chat } }
                                 dismiss()
-                            } label: { ActionLabel(title: "Start new conversation", icon: "square.and.pencil", filled: true) }.buttonStyle(Press())
+                            } label: { ActionLabel(title: "Start new conversation", icon: "square.and.pencil", filled: studio.draftPhotos.isEmpty) }.buttonStyle(Press())
                         }.padding(20)
                     }
                 } else { ModelList(fixed: nil) { dismiss() } }

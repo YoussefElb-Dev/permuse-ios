@@ -88,6 +88,21 @@ import XCTest
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: gallery.directory.path), [existing.id.uuidString])
     }
 
+    func testImageCompositionResetsAtThePrivacyBoundary() {
+        let session = ImageStudioSession()
+        session.draft.prompt = "Private draft"
+        session.draft.editing = true
+        session.draft.source = .gallery(UUID())
+        session.draft.quality = .high
+        session.draft.aspect = .portrait
+        session.suspend()
+        XCTAssertTrue(session.draft.prompt.isEmpty)
+        XCTAssertFalse(session.draft.editing)
+        XCTAssertNil(session.draft.source)
+        XCTAssertEqual(session.draft.quality, .automatic)
+        XCTAssertEqual(session.draft.aspect, .automatic)
+    }
+
     func testGalleryAppendKeepsFirstPhotoAndRejectsFullDraft() throws {
         let (studio, _) = try makeStudio()
         studio.draftPhotos = [Data([1])]

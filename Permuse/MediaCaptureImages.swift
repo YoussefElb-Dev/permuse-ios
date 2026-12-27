@@ -251,7 +251,7 @@ enum MediaCaptureOutcome {
         (controller as? VNDocumentCameraViewController)?.delegate = nil
     }
 
-    @MainActor final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate, VNDocumentCameraViewControllerDelegate {
+    @MainActor final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate, @preconcurrency VNDocumentCameraViewControllerDelegate {
         let finish: (MediaCaptureOutcome) -> Void
         init(finish: @escaping (MediaCaptureOutcome) -> Void) { self.finish = finish }
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { finish(.cancelled) }

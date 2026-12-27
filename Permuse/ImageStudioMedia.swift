@@ -65,5 +65,8 @@ struct ImageStudioPhoto: Transferable {
             let input = try ImageStudioMedia.read(received.file, limit: ImageStudioMedia.photoLimit)
             return ImageStudioPhoto(png: try ImageStudioMedia.png(input, maxSide: 2048))
         }
+        DataRepresentation(importedContentType: .image) { data in
+            ImageStudioPhoto(png: try ImageStudioMedia.png(data, maxSide: 2048))
+        }
     }
 }

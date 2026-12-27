@@ -28,7 +28,7 @@ enum SourceImport {
         func add(_ text:String){guard bytes<240_000 else{return};let bounded=String(decoding:text.utf8.prefix(240_000-bytes),as:UTF8.self);bytes += bounded.utf8.count;chunks.append(bounded)}
         if ext=="pdf",let pdf=PDFDocument(data:data) {f.kind="PDF";for i in 0..<min(150,pdf.pageCount) {guard bytes<240_000,let page=pdf.page(at:i) else{break};add(page.string ?? "")};f.detail="Indexed \(chunks.count) of \(pdf.pageCount) pages. Pages without selectable text can be attached as images."}
         else if type?.conforms(to:.image)==true,let _=try? ImagePrompt.prepare(data){f.kind="Image";f.detail="Can be attached to a question for a vision model."}
-        else if ["docx","pptx","xlsx","odt","ods","odp","epub","zip"].contains(ext),let zip=try? Archive(url:url,accessMode:.read){
+        else if ["docx","pptx","xlsx","odt","ods","odp","epub","zip"].contains(ext),let zip=try? Archive(url: url, accessMode: .read, pathEncoding: nil){
             f.kind="Archive"; var inflated=0;let entries=Array(zip.prefix(2500));let names=entries.map(\.path)
             func xml(_ entry:ZIPFoundation.Entry)throws->Data{guard entry.uncompressedSize<=3_000_000,inflated+Int(entry.uncompressedSize)<=12_000_000 else{throw LocalFailure("Document expansion limit reached.")};var part=Data();_ = try zip.extract(entry){chunk in guard part.count+chunk.count<=3_000_000 else{throw LocalFailure("Document is too large.")};part.append(chunk)};inflated += part.count;return part}
             var strings:[String]=[]

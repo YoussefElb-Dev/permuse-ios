@@ -10,7 +10,7 @@ enum Ink {
     static var paper: Color { WorkspaceAppearance.color(palette.paper) }
     static var line: Color { paper.opacity(0.13) }
     static var muted: Color { WorkspaceAppearance.color(palette.muted) }
-    static var accent: Color { WorkspaceAppearance.shared.accent }
+    static var accent: Color { WorkspaceAppearance.shared.controlAccent }
     static var ember: Color { WorkspaceAppearance.color(palette.ember) }
 }
 

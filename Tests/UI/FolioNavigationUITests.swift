@@ -80,7 +80,7 @@ final class FolioNavigationUITests: XCTestCase {
         XCTAssertLessThanOrEqual(CGFloat(abs(composer.0 - navigator.0)), 2 * scale)
         XCTAssertLessThanOrEqual(CGFloat(abs(composer.1 - navigator.1)), 2 * scale)
     }
-    func testComposerSelectionAndStableFrameWhileTyping() {
+    func testComposerSelectionGrowsUpwardAndKeepsTheToolbarStable() {
         let app = launch()
         let editor = app.textViews["composer"]
         ready(editor)
@@ -95,16 +95,21 @@ final class FolioNavigationUITests: XCTestCase {
         editor.typeText("Green")
         XCTAssertEqual(editor.value as? String, "Red Green Sky")
         editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.width - 10, dy: 18)).tap()
+        let send = app.buttons["send"].frame
         for chunk in [" over the trees and the sea", "\nTwo", "\nThree", "\nFour", "\nFive"] {
             editor.typeText(chunk)
-            XCTAssertEqual(editor.frame.minY, frame.minY, accuracy: 1)
-            XCTAssertEqual(editor.frame.height, frame.height, accuracy: 1)
+            XCTAssertEqual(editor.frame.maxY, frame.maxY, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(editor.frame.height, frame.height)
+            XCTAssertLessThanOrEqual(editor.frame.height, 88)
             XCTAssertEqual(editor.frame.width, frame.width, accuracy: 1)
+            XCTAssertEqual(app.buttons["send"].frame.midY, send.midY, accuracy: 1)
             XCTAssertTrue(app.keyboards.firstMatch.exists)
         }
+        let expanded = editor.frame
+        XCTAssertGreaterThan(expanded.height, frame.height + 20)
         XCTAssertEqual(editor.value as? String, "Red Green Sky over the trees and the sea\nTwo\nThree\nFour\nFive")
         editor.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5))
-        XCTAssertEqual(editor.frame, frame)
+        XCTAssertEqual(editor.frame, expanded)
         XCTAssertEqual(editor.value as? String, "Red Green Sky over the trees and the sea\nTwo\nThree\nFour")
     }
 

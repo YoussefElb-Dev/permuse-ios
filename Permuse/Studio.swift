@@ -155,6 +155,8 @@ import UserNotifications
     private var uploadDraftRefs: [String: StoredUpload] = [:]
     private var draftAttachmentsUnavailable = false
     @Published var sharedDrafts: [URL] = []
+    @Published private(set) var hasSharedFiles = false
+    var inboxHasItems: Bool { hasSharedFiles || !sharedDrafts.isEmpty }
 
     private var photoDrafts: [String:[Data]] = [:]
     private var pendingInstructions: String?
@@ -209,7 +211,7 @@ import UserNotifications
             library = Library(); locked = false; recoveryNeeded = false
             drafts.removeAll(); photoDrafts.removeAll(); uploadDrafts.removeAll(); photoDraftIDs.removeAll(); uploadDraftRefs.removeAll()
             library.draftText = nil; library.draftPhotos = nil; library.draftUploads = nil
-            draft = ""; draftPhotos = []; uploadDraft = nil; sharedDrafts.removeAll()
+            draft = ""; draftPhotos = []; uploadDraft = nil; sharedDrafts.removeAll(); hasSharedFiles = false
             pendingInstructions = nil; pendingEffort = nil; focusEntry = nil
             excludedTurnIDs.removeAll(); includeInstructions = true
             assistantSheet = nil; pendingToolFromChat = nil; imagePromptSeed = nil; assistantInput = nil
@@ -580,6 +582,43 @@ import UserNotifications
         }, configure: configure)
     }
 
+    /// A pinned chat cannot change its destination. Explicitly copying an
+    /// unsent draft creates a separate, empty conversation in the same project.
+    /// The original retains its draft and no history crosses the provider boundary.
+    func copyPhotoDraft(from original: UUID, provider id: UUID, model raw: String, manual: Bool) throws {
+        let model = try validModel(raw)
+        guard !locked, !ephemeral, !draftAttachmentsUnavailable, pendingPhotoImports.isEmpty,
+              let source = thread, source.id == original, canAccess(source.project),
+              !draftPhotos.isEmpty, let destination = provider(id),
+              manual || destination.models.contains(model) else {
+            throw LocalFailure("The draft or model changed. Reopen the conversation and try again.")
+        }
+        guard destination.supportsImages(model) != false else {
+            throw LocalFailure("This model is text-only. Choose a model that accepts photos.")
+        }
+        if let file = uploadDraft {
+            guard destination.fileParts == true else {
+                throw LocalFailure("Remove the original file or choose a provider that accepts original files.")
+            }
+            guard ImagePrompt.remaining(photos: 0, file: file) >= draftPhotos.count else {
+                throw LocalFailure("Attach up to four images, including any original image file.")
+            }
+        }
+        let photos = draftPhotos, file = uploadDraft
+        let route = ChatRoute(providerID: id, providerName: destination.name, model: model)
+        let next = ChatThread(project: source.project, sharedText: draft, route: route, title: "Photo draft")
+        guard openCreated(next, keepSource: true, prepare: {
+            if manual, let i = library.providers.firstIndex(where: { $0.id == id }), !destination.models.contains(model) {
+                library.providers[i].manual.append(model)
+            }
+        }, configure: {
+            draftPhotos = photos
+            uploadDraft = file
+        }) else {
+            throw LocalFailure("The new draft could not be saved. Your current draft is unchanged.")
+        }
+    }
+
     func requestOpen(_ id: UUID?, afterOpen: @escaping () -> Void = {}) {
         guard let id else { requestNewChat(afterOpen: afterOpen); return }
         runAfterDraftResolution(confirm: id != library.lastThread) { [weak self] keep in
@@ -923,7 +962,13 @@ import UserNotifications
             afterOpen(); return true
         }
     }
-    func checkInbox() { guard !ephemeral else {return}; sharedDrafts = SharedInbox.pending() }
+    func checkInbox() {
+        guard !ephemeral, !locked, !recoveryNeeded else { return }
+        let texts = SharedInbox.pending()
+        if texts != sharedDrafts { sharedDrafts = texts }
+        let files = (try? SharedInbox.pendingFiles().isEmpty) == false
+        if hasSharedFiles != files { hasSharedFiles = files }
+    }
     @discardableResult func importDraft(_ url: URL, afterOpen: @escaping () -> Void = {}) -> Bool {
         guard !ephemeral, !locked, sharedDrafts.contains(url) else { return false }
         return runAfterDraftResolution { [weak self] keep in

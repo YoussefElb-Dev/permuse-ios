@@ -41,8 +41,57 @@ struct PrivacyGate: View {
     @Environment(\.scenePhase) var phase
     @State private var unlocked = false
     @State private var message = ""
-    var body: some View { Group { if enabled && !unlocked { VStack(spacing:18){ Image(systemName:"lock.fill");Text("Permuse is locked");Button("Unlock") { Task { do { let ok = try await LAContext().evaluatePolicy(.deviceOwnerAuthentication,localizedReason:"Unlock Permuse"); unlocked=ok } catch {message=error.localizedDescription} } }; Text(message).font(.footnote) }.canvas() } else { RootView().id(studio.privacyEpoch) } }.overlay { if (enabled || studio.hasProtectedProjects) && phase != .active { Color.black.ignoresSafeArea() } }.onChange(of:phase){_,p in if p == .background {unlocked=false}; if p == .active && (!enabled || unlocked) {studio.takeShortcut()} }.onChange(of:enabled){_,v in unlocked=v} }
+    @State private var attempt: UUID?
+
+    var body: some View {
+        Group {
+            if enabled && !unlocked {
+                ScrollView {
+                    VStack(spacing: 18) {
+                        PermuseEmblem(width: 180)
+                        Text("Permuse is locked").font(.title2.weight(.semibold)).tracking(-0.5)
+                            .accessibilityAddTraits(.isHeader)
+                        Button(action: unlock) {
+                            Label(attempt == nil ? "Unlock" : "Unlocking…", systemImage: "lock.open")
+                                .font(.headline).foregroundStyle(Ink.canvas)
+                                .padding(.horizontal, 26).padding(.vertical, 10).frame(minHeight: 50)
+                                .background(Ink.paper, in: Capsule())
+                        }.buttonStyle(Press()).disabled(attempt != nil)
+                        if !message.isEmpty {
+                            Text(verbatim: message).font(.footnote).foregroundStyle(Ink.muted).multilineTextAlignment(.center)
+                        }
+                    }.frame(maxWidth: 430).padding(24).containerRelativeFrame(.vertical, alignment: .center)
+                        .frame(maxWidth: .infinity)
+                }.scrollBounceBehavior(.basedOnSize).canvas()
+            } else {
+                RootView().id(studio.privacyEpoch)
+            }
+        }
+        .overlay { if (enabled || studio.hasProtectedProjects) && phase != .active { Color.black.ignoresSafeArea() } }
+        .onChange(of: phase) { _, next in
+            if next == .background { unlocked = false; attempt = nil; message = "" }
+            if next == .active && (!enabled || unlocked) { studio.takeShortcut() }
+        }
+        .onChange(of: enabled) { _, value in unlocked = value }
+    }
+
+    private func unlock() {
+        guard attempt == nil, enabled else { return }
+        let token = UUID()
+        attempt = token; message = ""
+        Task { @MainActor in
+            defer { if attempt == token { attempt = nil } }
+            do {
+                let accepted = try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock Permuse")
+                guard attempt == token, phase != .background else { return }
+                unlocked = accepted
+            } catch {
+                if attempt == token { message = error.localizedDescription }
+            }
+        }
+    }
 }
+
 struct PreparePermuseDraft: AppIntent {
     static var title: LocalizedStringResource = "Prepare Permuse Draft"
     static var openAppWhenRun = true

@@ -143,6 +143,7 @@ struct AssistantToolSheet: View {
 
 private struct AssistantCapabilitiesView: View {
     @EnvironmentObject private var studio: Studio
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         List {
             Section("Current chat") {
@@ -153,10 +154,24 @@ private struct AssistantCapabilitiesView: View {
             }
             Section {
                 ForEach(OfflineCommand.Tool.allCases, id: \.rawValue) { tool in
-                    Text(verbatim: tool.example).font(.callout.monospaced()).textSelection(.enabled)
+                    Button {
+                        guard studio.draft.isEmpty, !studio.locked, studio.pendingPhotoImports.isEmpty else { return }
+                        studio.composerText = tool.example
+                        studio.tab = .chat
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Text(verbatim: tool.example).font(.callout.monospaced()).multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
+                            Image(systemName: "arrow.up.left").font(.footnote.weight(.medium))
+                        }.frame(minHeight: 44)
+                    }
+                    .disabled(!studio.draft.isEmpty || !studio.pendingPhotoImports.isEmpty)
+                    .accessibilityHint("Inserts this example into an empty draft for review.")
+                    .accessibilityIdentifier("command-example-" + tool.rawValue)
                 }
             } header: { Text("Offline commands") } footer: {
-                Text("Type a command in chat and tap the chip icon. No API key required. /local requires Apple Intelligence on a supported iPhone. Attach a photo and choose Read locally to extract text and possible subjects.")
+                Text(studio.draft.isEmpty ? "Tap an example to try it in chat. The chip button runs it on your iPhone. /local requires Apple Intelligence." : "Your draft is safe. Start a new chat or clear the text to try an example. /local requires Apple Intelligence.")
             }
             Section("On this iPhone") {
                 Text("Live location and weather can be included automatically when you ask local questions. Manage skills and memory, run the calculator and converters, edit your canvas, or search imported documents without a provider.")

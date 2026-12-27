@@ -37,19 +37,24 @@ struct ComposerGlyph: View {
 }
 
 struct ComposerPanel<Editor: View, Actions: View>: View {
+    @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.dynamicTypeSize) private var type
     @ViewBuilder let editor: () -> Editor
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
-        VStack(spacing: 0) {
-            editor().padding(.horizontal, 11)
+        let horizontal = heightClass == .compact && !type.isAccessibilitySize
+        let layout = horizontal ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 0))
+        layout {
+            editor().padding(.leading, 11).padding(.trailing, horizontal ? 0 : 11)
             HStack(spacing: 2) { actions() }
                 .foregroundStyle(Ink.paper)
                 .frame(minHeight: 44)
+                .fixedSize(horizontal: horizontal, vertical: false)
         }
         .padding(.horizontal, 6)
-        .padding(.top, 5)
-        .padding(.bottom, 6)
+        .padding(.top, horizontal ? 4 : 5)
+        .padding(.bottom, horizontal ? 4 : 6)
         .floating(28, prominent: true)
         .buttonStyle(Press())
     }

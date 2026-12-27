@@ -328,6 +328,42 @@ import XCTest
         XCTAssertThrowsError(try LiveVoiceChat.checkReady(studio, for: destination))
     }
 
+    func testCopyPhotoDraftPreservesOriginalAndDoesNotCarryChatHistory() throws {
+        let disk = ShelfDisk(folder: try folder())
+        var p = Provider(name: "Workspace", base: "https://fixture.invalid/v1")
+        p.useManual("text")
+        p.modelCapabilities = ["text": ModelCapabilities(supportsImages: false)]
+        let project = UUID()
+        let chat = ChatThread(instructions: "Original system prompt", project: project,
+                              route: ChatRoute(providerID: p.id, providerName: p.name, model: "text"),
+                              messages: [Entry(role: .user, text: "Original private question")])
+        try disk.save(Library(providers: [p], chosen: p.id, threads: [chat], lastThread: chat.id))
+        let studio = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
+        let photo = try ImagePrompt.prepare(image())
+        studio.draft = "Read the label"
+        studio.draftPhotos = [photo]
+        XCTAssertThrowsError(try studio.copyPhotoDraft(from: chat.id, provider: p.id, model: "text", manual: false))
+        XCTAssertThrowsError(try studio.copyPhotoDraft(from: UUID(), provider: p.id, model: "vision", manual: true))
+        XCTAssertEqual(studio.thread?.id, chat.id)
+        try studio.copyPhotoDraft(from: chat.id, provider: p.id, model: "vision", manual: true)
+        XCTAssertNotEqual(studio.thread?.id, chat.id)
+        XCTAssertEqual(studio.thread?.project, project)
+        XCTAssertNil(studio.working)
+        XCTAssertEqual(studio.routeModel, "vision")
+        XCTAssertEqual(studio.routeProvider?.selected, "text", "A one-off copy must not change the provider default")
+        let review = try studio.prepareReviewedSend()
+        XCTAssertTrue(review.history.isEmpty)
+        XCTAssertFalse(review.instructions.contains("Original system prompt"))
+        XCTAssertEqual(review.turns.last, Turn(role: .user, content: "Read the label", images: [photo]))
+        let reopened = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
+        XCTAssertEqual(reopened.draftPhotos, [photo])
+        XCTAssertTrue(reopened.open(chat.id))
+        XCTAssertEqual(reopened.draft, "Read the label")
+        XCTAssertEqual(reopened.draftPhotos, [photo])
+        XCTAssertEqual(reopened.thread?.messages, chat.messages)
+        XCTAssertEqual(reopened.routeModel, "text")
+    }
+
     func testUnmatchedProbeDoesNotLockOutAValidPhotoDraft() throws {
         let studio = try studio()
         let provider = try XCTUnwrap(studio.routeProvider)

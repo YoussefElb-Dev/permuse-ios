@@ -44,6 +44,17 @@ struct ConversationTools: View {
 
     var body: some View {
         NavigationStack { List {
+            if !studio.sharedDrafts.isEmpty {
+                Section("Shared inbox") {
+                    ForEach(Array(studio.sharedDrafts.enumerated()), id: \.element) { index, url in
+                        Button("Open shared draft \(index + 1)") {
+                            studio.deferUntilSheetDismiss { studio.importDraft(url) }
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            if studio.hasSharedFiles { SharedFileInboxView(close: { dismiss() }) }
             Section {
                 Button("Start temporary chat", systemImage: "theatermasks") { temporary = true }
                     .accessibilityIdentifier("tools-temporary-chat")
@@ -91,13 +102,6 @@ struct ConversationTools: View {
                     }
                 }
             }
-            if !studio.sharedDrafts.isEmpty { Section("Shared inbox") { ForEach(Array(studio.sharedDrafts.enumerated()),id:\.element) { index,url in
-                Button("Open shared draft \(index + 1)") {
-                    studio.deferUntilSheetDismiss { studio.importDraft(url) }
-                    dismiss()
-                }
-            } } }
-            SharedFileInboxView()
             WorkbenchLinks(close: { dismiss() })
             if let t = studio.thread { Section("This conversation") {
                 NavigationLink("Compare prompt versions") {

@@ -1,7 +1,7 @@
 import SwiftUI
 
 @MainActor final class ImageStudioSession: ObservableObject {
-    @Published var prompt = ""
+    @Published private(set) var draft = ImageStudioDraft()
     @Published private(set) var items: [ImageStudioItem] = []
     @Published private(set) var ready = false
     @Published private(set) var busy = false
@@ -71,7 +71,7 @@ import SwiftUI
     }
 
     func suspend() {
-        cancel(); generation = UUID(); items = []; ready = false; status = ""; error = nil; prompt = ""
+        cancel(); generation = UUID(); items = []; ready = false; status = ""; error = nil; draft = ImageStudioDraft()
     }
 
     func remove(_ item: ImageStudioItem, from gallery: ImageStudioGallery) async {

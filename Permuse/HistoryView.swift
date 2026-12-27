@@ -17,6 +17,8 @@ struct HistoryView: View {
     @State private var selectedModel: String?
     @State private var selectedLabel: String?
     @State private var searchPresented = false
+    @State private var manager: ManagementPage?
+    private enum ManagementPage: Hashable { case archive, trash, storage }
 
     private let dateFilters = ["Any time", "Today", "This week", "Earlier"]
 
@@ -94,12 +96,19 @@ struct HistoryView: View {
         .onChange(of: studio.focusLibrarySearch) { _, _ in presentRequestedSearch() }
         .onChange(of: studio.tab) { _, _ in presentRequestedSearch() }
         .accessibilityIdentifier("conversation-library")
+        .navigationDestination(item: $manager) { page in
+            switch page {
+            case .archive: ConversationShelfView(shelf: .archive)
+            case .trash: ConversationShelfView(shelf: .trash)
+            case .storage: ConversationStorageView()
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Menu {
-                    NavigationLink { ConversationShelfView(shelf: .archive) } label: { Label("Archive", systemImage: "archivebox") }
-                    NavigationLink { ConversationShelfView(shelf: .trash) } label: { Label("Recently Deleted", systemImage: "trash") }
-                    NavigationLink { ConversationStorageView() } label: { Label("Storage", systemImage: "internaldrive") }
+                    Button("Archive", systemImage: "archivebox") { manager = .archive }
+                    Button("Recently Deleted", systemImage: "trash") { manager = .trash }
+                    Button("Storage", systemImage: "internaldrive") { manager = .storage }
                 } label: { Image(systemName: "ellipsis") }
                     .accessibilityLabel("Manage conversations").accessibilityIdentifier("manage-conversations")
             }

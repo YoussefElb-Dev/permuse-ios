@@ -31,6 +31,15 @@ import XCTest
         XCTAssertEqual(WorkspaceAppearance.clamp(.nan), 1)
     }
 
+    func testCustomAccentRemainsVisibleWhenSwitchingThemes() {
+        let dark = WorkspaceTheme.graphite.palette.raised
+        let light = WorkspaceTheme.warm.palette.raised
+        XCTAssertNotEqual(WorkspaceAppearance.readableAccent(0, on: dark, light: false), 0)
+        XCTAssertNotEqual(WorkspaceAppearance.readableAccent(0xFFFFFF, on: light, light: true), 0xFFFFFF)
+        XCTAssertEqual(WorkspaceAppearance.readableAccent(0xFFFFFF, on: dark, light: false), 0xFFFFFF)
+        XCTAssertEqual(WorkspaceAppearance.readableAccent(0, on: light, light: true), 0)
+    }
+
     func testEligibleFavoritesAndRecentsAreResolvedLocally() {
         let route = ChatRoute(providerID: UUID(), providerName: "Test", model: "Test")
         let project = UUID()

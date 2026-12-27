@@ -72,6 +72,64 @@ final class GlassWorkspaceUITests: XCTestCase {
         capture("Sent four photos")
     }
 
+    func testLandscapePhotoDraftAndKeyboardKeepSendVisible() {
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        defer { device.orientation = original }
+        let app = launch(["-ChatPhotosFixture"])
+        device.orientation = .landscapeLeft
+        let editor = app.textViews["composer"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        editor.tap()
+        editor.typeText("Photo question")
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+        let send = app.buttons["send"]
+        XCTAssertTrue(send.isHittable)
+        XCTAssertGreaterThanOrEqual(editor.frame.width, 100)
+        XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY + 1)
+        capture("Landscape photo keyboard")
+        send.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "4 photos received.")).firstMatch.waitForExistence(timeout: 10))
+    }
+
+    func testLibraryManagementAndAppearanceOpenFromTopBars() {
+        let app = launch()
+        app.buttons["tab-Library"].tap()
+        let manager = app.buttons["manage-conversations"]
+        XCTAssertTrue(manager.waitForExistence(timeout: 6))
+        manager.tap()
+        app.buttons["Archive"].tap()
+        XCTAssertTrue(app.staticTexts["No conversations here."].waitForExistence(timeout: 6))
+        app.buttons["tab-Providers"].tap()
+        let theme = app.buttons["open-appearance"]
+        XCTAssertTrue(theme.waitForExistence(timeout: 6))
+        theme.tap()
+        let oled = app.buttons["OLED"]
+        XCTAssertTrue(oled.waitForExistence(timeout: 6))
+        capture("Appearance and tab customization")
+        oled.tap()
+        let black = app.buttons["Black glass"]
+        XCTAssertTrue(black.waitForExistence(timeout: 6))
+        black.tap()
+        XCTAssertTrue(black.isSelected)
+    }
+
+    func testOfflineExamplesBecomeEditableDrafts() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PermuseUITest"]
+        app.launch()
+        app.buttons["Offline tools"].tap()
+        let command = app.buttons["command-example-calc"]
+        XCTAssertTrue(command.waitForExistence(timeout: 6))
+        command.tap()
+        let field = app.textViews["composer"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "/calc 12 * 4")
+        app.buttons["run-offline"].tap()
+        XCTAssertTrue(app.staticTexts["48"].waitForExistence(timeout: 5))
+    }
+
     func testPromptStartersStayLocalAcrossTabChange() {
         let app = launch()
         app.buttons["tab-Images"].tap()

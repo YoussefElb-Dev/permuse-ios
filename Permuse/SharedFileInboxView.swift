@@ -1,8 +1,12 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SharedFileInboxView: View {
     @EnvironmentObject private var studio: Studio
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var photoImporter = ChatPhotoImporter()
+    let close: () -> Void
     @State private var entries: [SharedInbox.FileEntry] = []
     @State private var importing: UUID?
     @State private var message: String?
@@ -10,17 +14,24 @@ struct SharedFileInboxView: View {
     var body: some View {
         Section {
             ForEach(entries) { entry in
-                Button { startImport(entry) } label: {
-                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 12))
+                let isImage = UTType(filenameExtension: entry.url.pathExtension)?.conforms(to: .image) == true
+                VStack(alignment: .leading, spacing: 5) {
+                    Label {
+                        Text(verbatim: entry.url.lastPathComponent).font(.body.weight(.medium))
+                            .foregroundStyle(Ink.paper).multilineTextAlignment(.leading)
+                    } icon: {
+                        Image(systemName: isImage ? "photo" : "doc").foregroundStyle(Ink.muted)
+                    }
+                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 18))
                     layout {
-                        Label { Text(verbatim: entry.url.lastPathComponent).foregroundStyle(Ink.paper) } icon: {
-                            Image(systemName: "doc").foregroundStyle(Ink.accent)
+                        if isImage {
+                            Button("Attach to chat") { attachPhoto(entry) }
+                                .disabled(studio.availablePhotoSlots == 0 || !studio.pendingPhotoImports.isEmpty)
+                                .accessibilityIdentifier("attach-shared-photo")
                         }
-                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button(isImage ? "Import to library" : "Import file") { startImport(entry) }
                         if importing == entry.id { ProgressView().accessibilityLabel("Importing file") }
-                        else { Text("Import").font(.subheadline.weight(.semibold)).foregroundStyle(Ink.accent) }
-                    }.frame(minHeight: 44)
+                    }.font(.subheadline.weight(.medium)).buttonStyle(.borderless).frame(minHeight: 44)
                 }
                 .swipeActions {
                     Button("Remove", role: .destructive) {
@@ -28,8 +39,9 @@ struct SharedFileInboxView: View {
                         catch { message = error.localizedDescription }
                     }
                 }
-                .disabled(importing != nil || studio.locked || studio.ephemeral)
+                .disabled(importing != nil || photoImporter.busy || studio.locked || studio.ephemeral)
             }
+            if photoImporter.busy { ProgressView("Preparing photo…") }
             if let message {
                 Label { Text(verbatim: message).foregroundStyle(Ink.paper) } icon: {
                     Image(systemName: "exclamationmark.circle").foregroundStyle(Ink.accent)
@@ -41,11 +53,33 @@ struct SharedFileInboxView: View {
             if !entries.isEmpty || message != nil { Text("Shared files") }
         }
         .onAppear { scan() }
+        .onDisappear { photoImporter.cancel() }
+        .onChange(of: phase) { _, next in if next == .background { photoImporter.cancel() } }
+        .onChange(of: photoImporter.failure) { _, failure in if let failure { message = failure } }
     }
 
     private func scan() {
-        do { entries = try SharedInbox.pendingFiles(); message = nil }
+        do { entries = try SharedInbox.pendingFiles(); message = nil; studio.checkInbox() }
         catch { message = error.localizedDescription }
+    }
+
+    @MainActor private func attachPhoto(_ entry: SharedInbox.FileEntry) {
+        guard importing == nil, !studio.ephemeral, phase == .active, studio.pendingPhotoImports.isEmpty else { return }
+        do {
+            let destination = try ChatPhotoImportTarget(studio: studio)
+            message = nil
+            photoImporter.files([entry.url], target: destination, studio: studio) {
+                guard studio.persist() else {
+                    message = "The photo is in the draft. The inbox copy stays until the draft can be saved."
+                    return
+                }
+                do {
+                    try SharedInbox.removeFile(entry)
+                    scan()
+                    close()
+                } catch { message = "The photo was attached. The shared copy is still in the inbox." }
+            }
+        } catch { message = error.localizedDescription }
     }
 
     @MainActor private func startImport(_ entry: SharedInbox.FileEntry) {

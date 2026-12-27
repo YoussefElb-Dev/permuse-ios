@@ -11,6 +11,7 @@ import VisionKit
     @StateObject private var voice = MediaCaptureDictation()
     @State private var draftError: String?
     @State private var confirmReplace = false
+    @State private var photoTarget: ChatPhotoImportTarget?
     let close: () -> Void
 
     @State private var openCameraOnAppear: Bool
@@ -41,7 +42,7 @@ import VisionKit
         .onAppear {
             guard openCameraOnAppear else { return }
             openCameraOnAppear = false
-            images.open(.photo)
+            startPhoto()
         }
         .navigationTitle("Camera, scan & voice")
         .navigationBarTitleDisplayMode(.inline)
@@ -78,7 +79,7 @@ import VisionKit
     private var actions: some View {
         Group {
             Section {
-                Button { discard(); images.open(.photo) } label: { Label("Take a photo", systemImage: "camera") }
+                Button { startPhoto() } label: { Label("Take a photo", systemImage: "camera") }
                 Button { discard(); images.open(.scan) } label: { Label("Scan document pages", systemImage: "doc.viewfinder") }
             } header: { Text("Camera") } footer: {
                 Text("Review a photo or choose pages to read on this iPhone. Captures aren’t added to Photos. Scan up to \(MediaCaptureOCR.maxScanPages) pages at a time.")
@@ -159,6 +160,14 @@ import VisionKit
         } header: { Text(verbatim: title) } footer: { Text("Select and edit the text above. Add appends it to your existing draft.") }
     }
 
+    private func startPhoto() {
+        discard()
+        do {
+            photoTarget = try ChatPhotoImportTarget(studio: studio)
+            images.open(.photo)
+        } catch { draftError = error.localizedDescription }
+    }
+
     private func attachPhoto() {
         guard let photo = images.photo else { return }
         guard !studio.locked, studio.library.lastThread == nil || studio.thread != nil else {
@@ -166,8 +175,11 @@ import VisionKit
             return
         }
         do {
-            if studio.availablePhotoSlots > 0 {
-                try ChatPhotoImportTarget(studio: studio).append([photo], to: studio)
+            guard let photoTarget, try ChatPhotoImportTarget(studio: studio) == photoTarget else {
+                throw LocalFailure("The draft changed while the camera was open. Return to chat and take the photo again.")
+            }
+            if photoTarget.remaining > 0 {
+                try photoTarget.append([photo], to: studio)
             } else {
                 try DraftPhotoLayout.replaceFirst(with: photo, in: studio)
             }
@@ -177,6 +189,6 @@ import VisionKit
     }
 
     private func discard() {
-        images.reset(); voice.reset(); draftError = nil; confirmReplace = false
+        images.reset(); voice.reset(); draftError = nil; confirmReplace = false; photoTarget = nil
     }
 }

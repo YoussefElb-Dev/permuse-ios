@@ -1,3 +1,4 @@
+import Observation
 import PhotosUI
 import SwiftUI
 
@@ -26,27 +27,39 @@ struct ImageStudioLifetime: ViewModifier {
             if phase == .background { Color.black }
             else if studio.locked || studio.ephemeral {
                 ContentUnavailableView("Images unavailable", systemImage: "lock", description: Text("Open your unlocked local library to use Images."))
-            } else { ImageStudioWorkspace(studio: studio, session: session, prompt: $session.prompt).id(studio.disk.folder) }
+            } else { ImageStudioWorkspace(studio: studio, session: session, draft: session.draft).id(studio.disk.folder) }
         }
         .privacySensitive().accessibilityHidden(phase != .active).allowsHitTesting(phase == .active)
         .overlay { if phase != .active { Color.black.ignoresSafeArea() } }
     }
 }
 
-private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
+enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
+
+/// Editable state belongs to the unlocked workspace, even when the material
+/// navigator has removed the Images view from the hierarchy.
+@Observable final class ImageStudioDraft {
+    var prompt = ""
+    var aspect: ImageStudioAspect = .automatic
+    var quality: ImageStudioQuality = .automatic
+    var variationID: UUID?
+    var editing = false
+    var source: ImageStudioInput?
+}
 
 @MainActor private struct ImageStudioWorkspace: View {
     @ObservedObject var studio: Studio
     @ObservedObject var session: ImageStudioSession
     @AppStorage("images.provider") private var providerID = ""
     @AppStorage("images.model") private var model = "gpt-image-1"
-    @Binding var prompt: String
+    @Bindable var draft: ImageStudioDraft
     @State private var proposedPrompt: String?
-    @State private var aspect: ImageStudioAspect = .automatic
-    @State private var quality: ImageStudioQuality = .automatic
     @State private var showingTree = false
-    @State private var variationID: UUID?
-    @State private var editing = false
+
+    private var source: ImageStudioInput? { draft.source }
+    private var editing: Bool { draft.editing }
+    private var prompt: String { draft.prompt }
+    private var variationID: UUID? { draft.variationID }
 
     private var parentID: UUID? {
         if editing {
@@ -55,7 +68,8 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
         }
         return variationID
     }
-    @State private var source: ImageStudioInput?
+    @State private var pickedEditImage: PhotosPickerItem?
+    @State private var sourceRevision = UUID()
     @State private var editPNG: Data?
     @State private var editPreview: CGImage?
     @State private var pickingError: String?
@@ -71,7 +85,7 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
     private var provider: Provider? { studio.provider(UUID(uuidString: providerID)) }
     private var recipe: ImageStudioRecipe {
         ImageStudioRecipe(model: model.trimmingCharacters(in: .whitespacesAndNewlines),
-                          prompt: prompt.trimmingCharacters(in: .whitespacesAndNewlines), aspect: aspect, quality: quality)
+                          prompt: prompt.trimmingCharacters(in: .whitespacesAndNewlines), aspect: draft.aspect, quality: draft.quality)
     }
     private var valid: Bool { (try? recipe.validate()) != nil && provider != nil && (!editing || editPNG != nil) }
 
@@ -111,21 +125,29 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
         .tint(Ink.accent)
         .onAppear {
             if let seed = session.consumePromptSeed(from: studio) {
-                editing = false; variationID = nil; prompt = seed
+                if !prompt.isEmpty && seed != prompt { proposedPrompt = seed }
+                else { usePrompt(seed) }
             }
         }
         .task { if provider == nil { providerID = "" }; await session.reload(gallery) }
-        .task(id: source) { await prepareSource() }
-        .onChange(of: editing) { _, on in if !on { choose(nil) } else { variationID = nil } }
+        .task(id: sourceRevision) { await prepareSource() }
+        .onChange(of: editing) { _, on in if !on { choose(nil) } else { draft.variationID = nil } }
         .onChange(of: session.items.map(\.id)) { _, ids in
-            if let variationID, !ids.contains(variationID) { self.variationID = nil }
+            if let variationID, !ids.contains(variationID) { draft.variationID = nil }
             if case .gallery(let id)? = source, !ids.contains(id) { choose(nil) }
         }
         .onChange(of: studio.library.providers.map(\.id)) { _, _ in if provider == nil { providerID = ""; session.cancel() } }
         .alert("Replace this prompt?", isPresented: Binding(get: { proposedPrompt != nil }, set: { if !$0 { proposedPrompt = nil } }), presenting: proposedPrompt) { replacement in
-            Button("Replace") { prompt = replacement; variationID = nil }
+            Button("Replace") { usePrompt(replacement) }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in Text("The example will replace the current prompt. You can edit it before generating.") }
+        } message: { _ in Text("This will replace the current prompt. You can edit it before generating.") }
+    }
+
+    private func usePrompt(_ text: String) {
+        draft.editing = false
+        draft.variationID = nil
+        draft.prompt = text
+        choose(nil)
     }
 
     private var header: some View {
@@ -135,7 +157,7 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
             Text("Images").font(.largeTitle.bold()).tracking(-0.8)
                 .foregroundStyle(Ink.paper).accessibilityAddTraits(.isHeader)
             if type < .xxLarge { Spacer(minLength: 0) }
-            Picker("Mode", selection: $editing) {
+            Picker("Mode", selection: $draft.editing) {
                 Text("Generate").tag(false)
                 Text("Edit").tag(true)
             }
@@ -159,7 +181,7 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
 
     private func example(_ name: String, prompt sample: String) -> some View {
         Button {
-            if prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { prompt = sample; variationID = nil }
+            if prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { usePrompt(sample) }
             else if prompt != sample { proposedPrompt = sample }
         } label: {
             VStack(alignment: .leading, spacing: 6) {
@@ -186,11 +208,11 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
                         .frame(width: 48, height: 48).clipped()
                     Text("Variation · prompt and settings only").font(.caption)
                     Spacer()
-                    Button("Unlink") { self.variationID = nil }.disabled(session.busy)
+                    Button("Unlink") { draft.variationID = nil }.disabled(session.busy)
                 }
             }
 
-            TextField(editing ? "Describe what to change…" : "Describe the image you want…", text: $prompt, axis: .vertical)
+            TextField(editing ? "Describe what to change…" : "Describe the image you want…", text: $draft.prompt, axis: .vertical)
                 .font(.body)
                 .lineLimit(3...8)
                 .focused($focused, equals: .prompt)
@@ -263,13 +285,13 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
                             .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Ink.line, lineWidth: 0.7).allowsHitTesting(false) }
                             .accessibilityIdentifier("image-model")
                     }
-                    optionMenu("Aspect", aspect.rawValue) {
-                        Picker("Aspect", selection: $aspect) {
+                    optionMenu("Aspect", draft.aspect.rawValue) {
+                        Picker("Aspect", selection: $draft.aspect) {
                             ForEach(ImageStudioAspect.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }
                     }
-                    optionMenu("Quality", quality == .automatic ? "Provider default" : quality.rawValue.uppercased()) {
-                        Picker("Quality", selection: $quality) {
+                    optionMenu("Quality", draft.quality == .automatic ? "Provider default" : draft.quality.rawValue.uppercased()) {
+                        Picker("Quality", selection: $draft.quality) {
                             ForEach(ImageStudioQuality.allCases, id: \.self) { level in
                                 Text(level == .automatic ? "Provider default" : level.rawValue.uppercased()).tag(level)
                             }
@@ -454,10 +476,13 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
             }
             let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))
             layout {
-                PhotosPicker(selection: Binding(get: {
-                    if case .photo(let item) = source { return item }; return nil
-                }, set: { item in if let item { choose(.photo(item)) } }), matching: .images, preferredItemEncoding: .compatible) {
+                PhotosPicker(selection: $pickedEditImage, matching: .images, preferredItemEncoding: .compatible) {
                     ImageStudioActionFace(title: source == nil ? "Choose a photo" : "Change photo", symbol: "photo")
+                }
+                .onChange(of: pickedEditImage) { _, item in
+                    guard let item else { return }
+                    choose(.photo(item))
+                    pickedEditImage = nil
                 }
                 if source != nil {
                     Button { choose(nil) } label: {
@@ -475,8 +500,8 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
     }
 
     private func choose(_ next: ImageStudioInput?) {
-        guard source != next else { return }
-        editPNG = nil; editPreview = nil; pickingError = nil; source = next
+        guard source != next || pickingError != nil else { return }
+        editPNG = nil; editPreview = nil; pickingError = nil; draft.source = next; sourceRevision = UUID()
     }
     private func prepareSource() async {
         guard let selected = source else { return }
@@ -497,9 +522,9 @@ private enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery
     }
     private func reuse(_ item: ImageStudioItem, forEdit: Bool) {
         providerID = studio.provider(item.providerID) == nil ? "" : item.providerID.uuidString
-        model = item.recipe.model; aspect = item.recipe.aspect; quality = item.recipe.quality
-        variationID = forEdit ? nil : item.id
-        prompt = forEdit ? "" : item.recipe.prompt; editing = forEdit; choose(forEdit ? .gallery(item.id) : nil)
+        model = item.recipe.model; draft.aspect = item.recipe.aspect; draft.quality = item.recipe.quality
+        draft.variationID = forEdit ? nil : item.id
+        draft.prompt = forEdit ? "" : item.recipe.prompt; draft.editing = forEdit; choose(forEdit ? .gallery(item.id) : nil)
         returnToPrompt = true
     }
 }

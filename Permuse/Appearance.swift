@@ -75,6 +75,39 @@ struct TabLayout {
               blue: Double(rgb & 255) / 255, opacity: 1)
     }
 
+    /// The same accent tints thin icons, text, and filled buttons. A saved
+    /// color may become illegible after a theme change. Adjust only the
+    /// displayed shade, preserving the original choice in settings.
+    static func readableAccent(_ rgb: Int, on background: Int, light: Bool) -> Int {
+        func components(_ value: Int) -> [Double] {
+            [16, 8, 0].map { Double((value >> $0) & 255) / 255 }
+        }
+        func luminance(_ channels: [Double]) -> Double {
+            let linear = channels.map { value in
+                value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+        }
+        let base = luminance(components(background))
+        let original = components(rgb)
+        let edge = light ? 0.0 : 1.0
+        for step in 0...32 {
+            let mix = Double(step) / 32
+            let adjusted = original.map { ($0 + (edge - $0) * mix) * 255 }
+            let bytes = adjusted.map { Int($0.rounded()) }
+            let value = luminance(bytes.map { Double($0) / 255 })
+            if (max(value, base) + 0.05) / (min(value, base) + 0.05) >= 4.5 {
+                return (bytes[0] << 16) | (bytes[1] << 8) | bytes[2]
+            }
+        }
+        return light ? 0 : 0xFFFFFF
+    }
+
+    var controlAccent: Color {
+        guard let accentRGB else { return Self.color(palette.accent) }
+        return Self.color(Self.readableAccent(accentRGB, on: palette.raised, light: theme.scheme == .light))
+    }
+
     var accent: Color {
         get { Self.color(accentRGB ?? palette.accent) }
         set {

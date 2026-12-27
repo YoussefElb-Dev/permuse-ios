@@ -12,6 +12,10 @@ private struct DraftTextArea: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> UITextView {
         editor.delegate = context.coordinator; editor.text = text
+        editor.backgroundColor = .clear
+        editor.textColor = UIColor(Ink.paper)
+        editor.tintColor = UIColor(Ink.accent)
+        editor.textContainerInset = UIEdgeInsets(top: 16, left: 10, bottom: 18, right: 10)
         editor.font = .preferredFont(forTextStyle: .body); editor.adjustsFontForContentSizeCategory = true
         editor.accessibilityLabel = "Full draft"; editor.isFindInteractionEnabled = true
         return editor
@@ -31,11 +35,14 @@ struct LongComposer: View {
     @State private var feedback: String?
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading) {
-                DraftTextArea(text: $studio.draft, editor: editor)
-                Text("\(studio.draft.split(whereSeparator: \.isWhitespace).count) words · \(studio.draft.count) characters").font(.footnote)
+            VStack(alignment: .leading, spacing: 10) {
+                if !studio.draftPhotos.isEmpty { DraftPhotoStrip(photos: $studio.draftPhotos) }
+                DraftTextArea(text: $studio.composerText, editor: editor)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .panel(radius: 22)
+                Text("\(studio.draft.split(whereSeparator: \.isWhitespace).count) words · \(studio.draft.count) characters").font(.footnote.monospacedDigit()).foregroundStyle(Ink.muted).padding(.horizontal, 8)
                 if let feedback { Text(verbatim: feedback).font(.footnote) }
-            }.padding().privacySensitive().navigationTitle("Edit draft").navigationBarTitleDisplayMode(.inline)
+            }.padding(16).canvas().privacySensitive().navigationTitle("Edit draft").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { if studio.persist() { dismiss() } else { feedback = "Draft could not be saved. Keep this editor open." } } }
                 ToolbarItem(placement: .topBarLeading) {

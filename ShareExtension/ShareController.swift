@@ -53,6 +53,8 @@ final class ShareController: SLComposeServiceViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        overrideUserInterfaceStyle = .dark
+        view.tintColor = .white
         let providers = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
         var drafts: [NSItemProvider] = []
         for provider in providers {
@@ -61,7 +63,7 @@ final class ShareController: SLComposeServiceViewController {
         title = files.isEmpty ? "Save a Permuse draft" : "Save to Permuse"
         includesDraft = files.isEmpty || !drafts.isEmpty
         if !includesDraft {
-            textView.text = "Open Chat tools in Permuse to import your shared files."
+            textView.text = "Open Chat tools in Permuse to attach a shared photo or import files."
             textView.isEditable = false
         }
         for type in [UTType.plainText, .url] {

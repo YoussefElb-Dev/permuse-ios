@@ -26,6 +26,8 @@ struct TemporaryRoom: View {
     @FocusState private var composing: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var route = false
+    @Environment(\.verticalSizeClass) private var heightClass
+    private var compactEditing: Bool { composing && heightClass == .compact }
 
     init(parent: Studio) {
         // StateObject evaluates this autoclosure once per presentation, not on each parent redraw.
@@ -81,8 +83,8 @@ struct TemporaryRoom: View {
                     if state == .complete, let id = studio.thread?.messages.last?.id { proxy.scrollTo(id, anchor: .bottom) }
                 }
             }
-            if !studio.draftPhotos.isEmpty { DraftPhotoStrip(photos: $studio.draftPhotos) }
-            if studio.routeProvider != nil, studio.thread == nil {
+            if !studio.draftPhotos.isEmpty && !compactEditing { DraftPhotoStrip(photos: $studio.draftPhotos) }
+            if studio.routeProvider != nil, studio.thread == nil, !compactEditing {
                 PhotoRouteHint { composing = false; route = true }
             }
             ComposerPanel {
@@ -97,6 +99,10 @@ struct TemporaryRoom: View {
                         .accessibilityIdentifier("photo-limit-note")
                 }
                 Spacer(minLength: 2)
+                if compactEditing {
+                    Button { composing = false } label: { ComposerGlyph(name: "keyboard.chevron.compact.down") }
+                        .accessibilityLabel("Dismiss keyboard")
+                }
                 if UserDefaults.standard.bool(forKey: "privacy.shield") {
                     NavigationLink { OutgoingReview() } label: { ComposerGlyph(name: "checkmark.shield") }
                         .accessibilityLabel("Privacy Shield")

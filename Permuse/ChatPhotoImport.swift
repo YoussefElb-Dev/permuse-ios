@@ -131,22 +131,32 @@ enum ChatPhotoImport {
             let identifier = provider.registeredTypeIdentifiers.first {
                 UTType($0)?.conforms(to: .image) == true
             } ?? UTType.image.identifier
-            let data: Data = try await withCheckedThrowingContinuation { continuation in
-                provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, _ in
-                    // File access ends when this callback returns.
+            let fileData: Data? = try await withCheckedThrowingContinuation { continuation in
+                provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, error in
+                    // File access ends when this callback returns. Don't try
+                    // the data route if reading a supplied file failed validation.
                     guard let url else {
-                        provider.loadDataRepresentation(forTypeIdentifier: identifier) { bytes, _ in
-                            guard let bytes else {
-                                continuation.resume(throwing: LocalFailure("Copy a screenshot or still image first."))
-                                return
-                            }
-                            continuation.resume(with: Result { try ChatPhotoTransfer(bytes).bytes })
-                        }
+                        if let error, isPickerCancellation(error) { continuation.resume(throwing: error) }
+                        else { continuation.resume(returning: nil) }
                         return
                     }
                     continuation.resume(with: Result {
                         try ImageStudioMedia.read(url, limit: ImageStudioMedia.photoLimit)
                     })
+                }
+            }
+            try Task.checkCancellation()
+            let data: Data
+            if let fileData { data = fileData }
+            else {
+                data = try await withCheckedThrowingContinuation { continuation in
+                    provider.loadDataRepresentation(forTypeIdentifier: identifier) { bytes, _ in
+                        guard let bytes else {
+                            continuation.resume(throwing: LocalFailure("Copy a screenshot or still image first."))
+                            return
+                        }
+                        continuation.resume(with: Result { try ChatPhotoTransfer(bytes).bytes })
+                    }
                 }
             }
             prepared.append(try ImagePrompt.prepare(data))

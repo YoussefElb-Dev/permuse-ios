@@ -337,6 +337,8 @@ private struct ProviderReplyCheck: View {
 
 struct ModelList: View {
     let fixed: UUID?; let done: () -> Void
+    private let copyingFrom: UUID?
+    @State private var preferVision = false
     @EnvironmentObject var studio:Studio
     @State private var selected: UUID?
     @State private var search = ""
@@ -345,8 +347,8 @@ struct ModelList: View {
     @State private var manualOpen = false
     @AppMotion private var motion
     @FocusState private var manualFocused: Bool
-    init(fixed: UUID?, showManual: Bool = false, done: @escaping () -> Void) {
-        self.fixed = fixed; self.done = done
+    init(fixed: UUID?, showManual: Bool = false, copyingFrom: UUID? = nil, done: @escaping () -> Void) {
+        self.fixed = fixed; self.done = done; self.copyingFrom = copyingFrom
         _selected = State(initialValue: fixed); _manualOpen = State(initialValue: showManual)
     }
     var body: some View {
@@ -363,12 +365,20 @@ struct ModelList: View {
             }
             if let p = studio.provider(current) {
                 let scanning = studio.scanning.contains(p.id)
-                let matches = p.models.filter { ModelName.matches($0, query: search) }
+                let filterVision = preferVision || (fixed == nil && !studio.draftPhotos.isEmpty)
+                let matches = matchingModels(in: p, forPhotos: filterVision)
                 Section {
                     HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass").foregroundStyle(Ink.muted).accessibilityHidden(true)
                         TextField("Search models", text: $search).textInputAutocapitalization(.never)
                             .autocorrectionDisabled().accessibilityIdentifier("searchModels")
+                    }
+                    if fixed == nil && !studio.draftPhotos.isEmpty {
+                        Label("Image input first. Unconfirmed models can still be tried.", systemImage: "photo")
+                            .font(.footnote).foregroundStyle(Ink.muted)
+                    } else {
+                        Toggle("Prioritize image input", isOn: $preferVision)
+                            .accessibilityIdentifier("prioritize-vision")
                     }
                     if scanning || studio.discoveryNotes[p.id] != nil {
                         ProviderCatalogStatus(provider: p, scanning: scanning, note: studio.discoveryNotes[p.id])
@@ -380,7 +390,13 @@ struct ModelList: View {
                         Button("Use manual ID") { choose(manual, p.id, true) }
                             .disabled(manual.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityIdentifier("useManual")
                     } label: { Label("Enter model ID manually", systemImage: "keyboard") }
-                } header: { Text("Catalog · \(p.name)") } footer: { Text(fixed == nil ? "Sets the model for a new chat or this unsent shared draft. Existing messages stay on their original route." : "Sets the default for new chats. Saved conversations keep their original provider and model.") }
+                } header: { Text("Catalog · \(p.name)") } footer: {
+                    if copyingFrom != nil {
+                        Text("Choosing a model copies the draft and attachments to a new chat. Previous messages stay here. Nothing is sent.")
+                    } else {
+                        Text(fixed == nil ? "Sets the model for a new chat or this unsent draft." : "Sets the default for new chats. Current chats keep their original model.")
+                    }
+                }
                 Section {
                     if matches.isEmpty && !(scanning && p.models.isEmpty) {
                         VStack(alignment: .leading, spacing: 5) {
@@ -400,6 +416,15 @@ struct ModelList: View {
         .alert("Check model ID", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") { error = nil }
         } message: { Text(error ?? "") }
+    }
+
+    private func matchingModels(in provider: Provider, forPhotos: Bool) -> [String] {
+        let list = provider.models.filter { ModelName.matches($0, query: search) }
+        guard forPhotos else { return list }
+        // Preserve favorite ordering within each group. An absent modality
+        // list is common, so it cannot be treated as a rejection.
+        return list.filter { provider.supportsImages($0) == true } +
+               list.filter { provider.supportsImages($0) == nil }
     }
 
     private func modelRow(_ model: String, provider p: Provider) -> some View {
@@ -459,5 +484,14 @@ struct ModelList: View {
         guard let count = provider.contextWindow(model) else { return "Context window unknown" }
         return "\(count.formatted()) context tokens"
     }
-    private func choose(_ value:String,_ id:UUID,_ isManual:Bool) { do { try studio.useModel(value, provider: id, manual: isManual, updateDraftRoute: fixed == nil); withAnimation(motion.selection) { done() } } catch { self.error = error.localizedDescription } }
+    private func choose(_ value: String, _ id: UUID, _ isManual: Bool) {
+        do {
+            if let copyingFrom {
+                try studio.copyPhotoDraft(from: copyingFrom, provider: id, model: value, manual: isManual)
+            } else {
+                try studio.useModel(value, provider: id, manual: isManual, updateDraftRoute: fixed == nil)
+            }
+            withAnimation(motion.selection) { done() }
+        } catch { self.error = error.localizedDescription }
+    }
 }
