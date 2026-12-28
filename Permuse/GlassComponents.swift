@@ -22,11 +22,25 @@ struct PermuseEmblem: View {
     }
 }
 
+private struct ComposerGlyphShift: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    var composerGlyphShift: CGFloat {
+        get { self[ComposerGlyphShift.self] }
+        set { self[ComposerGlyphShift.self] = newValue }
+    }
+}
+
 struct ComposerGlyph: View {
     let name: String
     var primary = false
+    var marked = false
     @AppMotion private var motion
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.composerGlyphShift) private var shift
+    @Environment(\.layoutDirection) private var direction
     var body: some View {
         Image(systemName: name)
             .font(.system(size: primary ? 18 : 19, weight: primary ? .semibold : .medium))
@@ -37,6 +51,11 @@ struct ComposerGlyph: View {
             .background(primary ? (enabled ? Ink.accent : Ink.paper.opacity(0.11)) : .clear, in: Circle())
             .scaleEffect(primary && !enabled && !motion.reduced ? 0.93 : 1)
             .animation(motion.arrival, value: enabled)
+            .overlay(alignment: .bottom) {
+                if marked { Circle().fill(Ink.accent).frame(width: 4, height: 4) }
+            }
+            // Move only the artwork inside its own non-overlapping tap target.
+            .offset(x: direction == .rightToLeft ? -shift : shift)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
     }
@@ -47,6 +66,7 @@ struct ComposerPanel<Editor: View, Actions: View>: View {
     @Environment(\.dynamicTypeSize) private var type
     var focused: Bool
     var busy: Bool
+    var actionSpacing: CGFloat = 2
     @ViewBuilder let editor: () -> Editor
     @ViewBuilder let actions: () -> Actions
 
@@ -55,7 +75,7 @@ struct ComposerPanel<Editor: View, Actions: View>: View {
         let layout = horizontal ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 0))
         layout {
             editor().padding(.leading, 11).padding(.trailing, horizontal ? 0 : 11)
-            HStack(spacing: 2) { actions() }
+            HStack(spacing: actionSpacing) { actions() }
                 .foregroundStyle(Ink.paper)
                 .frame(minHeight: 44)
                 .fixedSize(horizontal: horizontal, vertical: false)

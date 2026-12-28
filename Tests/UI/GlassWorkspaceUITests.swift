@@ -149,7 +149,7 @@ final class GlassWorkspaceUITests: XCTestCase {
                 XCTAssertEqual(frame.midY, frames[0].midY, accuracy: 1)
             }
             for index in [0, 1, 3] {
-                XCTAssertEqual(frames[index + 1].minX - frames[index].maxX, 2, accuracy: 1)
+                XCTAssertEqual(frames[index + 1].minX - frames[index].maxX, 0, accuracy: 1)
             }
             XCTAssertGreaterThan(frames[3].minX - frames[2].maxX, 32)
             XCTAssertLessThan(frames[0].minX, editor.frame.minX)

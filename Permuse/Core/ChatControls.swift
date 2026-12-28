@@ -10,6 +10,13 @@ enum ComposerShortcut: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     static let standard = "photos,effort,voice"
 
+    /// Bring neighboring glyphs six points closer. Cap the shift for extra shortcuts.
+    static func glyphShift(index: Int, count: Int) -> CGFloat {
+        guard count > 1 else { return 0 }
+        let midpoint = CGFloat(count - 1) / 2
+        return (midpoint - CGFloat(index)) * min(6, 6 / midpoint)
+    }
+
     static func visible(_ raw: String) -> [Self] {
         var seen = Set<Self>()
         return raw.split(separator: ",").compactMap { Self(rawValue: String($0)) }

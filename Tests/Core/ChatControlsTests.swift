@@ -53,6 +53,18 @@ final class ChatControlsTests: XCTestCase {
         XCTAssertNil(branch.followUps)
     }
 
+    func testTightComposerGlyphsStayInsideSeparateTapTargets() {
+        for count in 1...4 {
+            let centers = (0..<count).map { index in
+                CGFloat(index * 44 + 22) + ComposerShortcut.glyphShift(index: index, count: count)
+            }
+            XCTAssertEqual(centers[0] + centers[count - 1], CGFloat(44 * count))
+            for index in 1..<count {
+                XCTAssertEqual(centers[index] - centers[index - 1], count == 4 ? 40 : 38)
+            }
+        }
+    }
+
     func testComposerShortcutOrderSkipsInvalidAndDuplicateValues() {
         XCTAssertEqual(ComposerShortcut.visible(ComposerShortcut.standard), [.photos, .effort, .voice])
         XCTAssertEqual(ComposerShortcut.visible("favorites,photos,old-action,photos"), [.favorites, .photos])

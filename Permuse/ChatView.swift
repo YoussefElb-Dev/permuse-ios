@@ -275,12 +275,7 @@ struct ChatView: View {
                 ForEach(ReasoningEffort.allCases, id: \.self) { level in Text(level.title).tag(Optional(level)) }
             }
         } label: {
-            ComposerGlyph(name: "slider.horizontal.3")
-                .overlay(alignment: .bottom) {
-                    if studio.reasoningEffort != nil {
-                        Circle().fill(Ink.accent).frame(width: 4, height: 4).padding(.bottom, 4)
-                    }
-                }
+            ComposerGlyph(name: "slider.horizontal.3", marked: studio.reasoningEffort != nil)
         }
         .accessibilityLabel("Reasoning effort")
         .accessibilityValue(selected)
@@ -404,7 +399,10 @@ struct ChatView: View {
 
     private var messagePanel: some View {
         let actions = visibleShortcuts
-        return ComposerPanel(focused: composing, busy: transcriptVisible && (studio.busyHere || !studio.pendingPhotoImports.isEmpty)) {
+        let leftCount = 1 + (compactEditing ? actions.count : max(0, actions.count - 1))
+        let rightCount = compactEditing || !actions.isEmpty ? 2 : 1
+        return ComposerPanel(focused: composing, busy: transcriptVisible && (studio.busyHere || !studio.pendingPhotoImports.isEmpty),
+                             actionSpacing: 0) {
             ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: placeholder)
                 .focusedValue(\.permuseSendMessage, composing && (studio.canSend || studio.canRunOffline || studio.composerCommand != nil) ? send : nil)
         } actions: {
@@ -413,18 +411,24 @@ struct ChatView: View {
             }
             .accessibilityLabel("Chat tools").accessibilityValue(studio.inboxHasItems ? "Shared items waiting" : "")
             .accessibilityIdentifier("chat-tools")
+            .environment(\.composerGlyphShift, ComposerShortcut.glyphShift(index: 0, count: leftCount))
             // Keep the last shortcut beside Send. In compact editing the
             // keyboard dismiss button takes that spot instead.
-            ForEach(actions) { item in
-                if !compactEditing && item == actions.last { Spacer(minLength: 8) }
+            ForEach(Array(actions.enumerated()), id: \.element) { index, item in
+                let trailing = index + 1 == leftCount
+                if trailing { Spacer(minLength: 8) }
                 shortcut(item)
+                    .environment(\.composerGlyphShift, ComposerShortcut.glyphShift(
+                        index: trailing ? 0 : index + 1, count: trailing ? rightCount : leftCount))
             }
             if compactEditing || actions.isEmpty { Spacer(minLength: 8) }
             if compactEditing {
                 Button { composing = false } label: { ComposerGlyph(name: "keyboard.chevron.compact.down") }
                     .accessibilityLabel("Dismiss keyboard").accessibilityIdentifier("dismiss-keyboard")
+                    .environment(\.composerGlyphShift, ComposerShortcut.glyphShift(index: 0, count: rightCount))
             }
             sendControl
+                .environment(\.composerGlyphShift, ComposerShortcut.glyphShift(index: rightCount - 1, count: rightCount))
         }
     }
 
