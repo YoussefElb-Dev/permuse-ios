@@ -4,21 +4,16 @@ import SwiftUI
 struct PermuseEmblem: View {
     var width: CGFloat = 194
     var active = true
-    @Environment(\.colorScheme) private var scheme
     @AppMotion private var motion
     @State private var ready = false
 
     var body: some View {
-        ZStack {
-            LivingHalo(active: active)
-            Seal(size: width * 0.28, tint: scheme == .dark ? nil : Ink.paper)
-                .scaleEffect(ready || motion.reduced ? 1 : 0.86)
-                .opacity(ready || motion.reduced ? 1 : 0)
-                .allowsHitTesting(false)
-        }
-        .frame(width: width, height: width * 2 / 3)
-        .onAppear { withAnimation(motion.arrival) { ready = true } }
-        .accessibilityHidden(true)
+        LivingHalo(active: active, markWidth: width)
+            .frame(width: width, height: width * 2 / 3)
+            .scaleEffect(ready || motion.reduced ? 1 : 0.86)
+            .opacity(ready || motion.reduced ? 1 : 0)
+            .onAppear { withAnimation(motion.arrival) { ready = true } }
+            .accessibilityHidden(true)
     }
 }
 
@@ -36,6 +31,7 @@ extension EnvironmentValues {
 struct ComposerGlyph: View {
     let name: String
     var primary = false
+    var pulse = false
     var marked = false
     var iconSize: CGFloat = 22
     @AppMotion private var motion
@@ -50,6 +46,7 @@ struct ComposerGlyph: View {
             .animation(motion.feedback, value: name)
             .frame(width: primary ? 38 : 36, height: primary ? 38 : 36)
             .background(primary ? (enabled ? Ink.accent : Ink.paper.opacity(0.11)) : .clear, in: Circle())
+            .overlay { if pulse { SendPulse() } }
             .scaleEffect(primary && !enabled && !motion.reduced ? 0.97 : 1)
             .animation(motion.arrival, value: enabled)
             .overlay(alignment: .bottom) {

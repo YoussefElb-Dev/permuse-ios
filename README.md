@@ -4,13 +4,15 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 
 There is also an [Android edition](android/README.md). The two apps have different feature sets; the list below describes the iPhone app.
 
-## Permuse 2.4.3 for iPhone
+## Permuse 2.4.4 for iPhone
 
 The default **Black glass** theme uses a near-black canvas, silver controls and a new version of the Permuse mark. Open **Providers → Appearance** to choose OLED black, a light theme, a custom accent or less transparency. iOS 26 uses native Liquid Glass. iOS 17 and 18 use material controls with the same layout.
 
 ### Live motion
 
-Two moving highlights follow the glass ring around the Permuse mark. Tap the ring to send a ripple across it. A traveling edge on the composer shows photo preparation and reply activity. The voice ring speeds up while a session is active. Photo tiles, tool shortcuts and starter images enter with a short transition.
+The Permuse mark turns and floats inside two moving rings, even while you type. Tap it for a double ripple. A countdown ring shows the time left to undo. When you send, the message lifts into the chat and the button pulses. Three lights weave together while you wait, then a wave moves beneath the streaming reply.
+
+During image generation and editing, a beam travels across a small moonlit landscape. The timer shows elapsed time. A thumbnail of the result appears after it saves to your gallery.
 
 Turn motion off under **Providers → Appearance → Live motion**. Reduce Motion also disables it. The continuous highlights pause in Low Power Mode and while the app is inactive.
 

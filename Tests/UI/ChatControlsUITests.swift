@@ -16,6 +16,26 @@ final class ChatControlsUITests: XCTestCase {
         editor.typeText(text)
     }
 
+    func testWaitingEndsAtFirstTokenAndStreamingStopsOnCancel() {
+        let app = launch(["-ThinkingFixture", "-HoldReplyFixture"])
+        enter("Wait for a reply", in: app)
+        app.buttons["send"].tap()
+        let options = app.buttons["conversation-options"]
+        XCTAssertTrue(options.waitForExistence(timeout: 3))
+        XCTAssertEqual(options.value as? String, "Waiting for reply…")
+        let waiting = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        waiting.name = "Thinking before first token"
+        waiting.lifetime = .keepAlways
+        add(waiting)
+        let partial = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Start with the question")).firstMatch
+        XCTAssertTrue(partial.waitForExistence(timeout: 10))
+        XCTAssertEqual(options.value as? String, "Streaming response…")
+        app.buttons["stop"].tap()
+        XCTAssertTrue(app.staticTexts["Stopped by you."].waitForExistence(timeout: 4))
+        XCTAssertTrue(partial.exists)
+        XCTAssertFalse(app.buttons["stop"].exists)
+    }
+
     func testUndoRetainsTextAndSendNowSkipsCountdown() {
         let app = launch(["-UndoSendFixture"])
         enter("Wait for me", in: app)

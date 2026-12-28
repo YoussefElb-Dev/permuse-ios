@@ -25,6 +25,7 @@ struct ChatView: View {
     @State private var queueAfter: UUID?
     @State private var showingQueue = false
     @State private var sentReply: UUID?
+    @State private var launchedPrompt: UUID?
     @State private var stops = 0
     @ReadingPreferences private var readingStyle
     @AppStorage("chat.readingSize") private var readingSizeRaw = ChatReadingSize.standard.rawValue
@@ -52,6 +53,7 @@ struct ChatView: View {
             if !compactEditing { header.disabled(pendingSend != nil).simultaneousGesture(dismissKeyboard) }
             if let thread = studio.thread {
                 ChatTranscript(thread: thread, isVisible: transcriptVisible, searchTarget: $jumpTo, sentReply: sentReply,
+                               launchedPrompt: launchedPrompt,
                                readingSheet: $readingSheet, markStore: markStore, style: readingStyle,
                                read: { reader.read($0) }, branch: { branching = $0 }, quote: { entry in
                                    if studio.quote(entry.id, in: thread.id) { composing = true }
@@ -61,7 +63,7 @@ struct ChatView: View {
                                    if studio.prepareContinuation(entry.id, in: thread.id) { composing = true }
                                }, retry: { entryID in
                                    guard studio.thread?.id == thread.id, studio.retry(entryID) else { return }
-                                   replyStarted()
+                                   replyStarted(retry: true)
                                })
                     .environment(\.chatReadingSize, readingSize)
                     .disabled(pendingSend != nil)
@@ -80,6 +82,12 @@ struct ChatView: View {
                 }
                 .onChange(of: transcriptVisible) { _, visible in if !visible { pauseSending() } }
                 .onDisappear { pauseSending() }
+        }
+        .environment(\.motionSurfaceVisible, transcriptVisible)
+        .task(id: launchedPrompt) {
+            guard launchedPrompt != nil else { return }
+            do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+            launchedPrompt = nil
         }
         .canvas()
         #if DEBUG
@@ -289,8 +297,8 @@ struct ChatView: View {
             let compact = viewport.size.height < 270
             ScrollView {
                 VStack(spacing: compact ? 10 : 16) {
-                    if !compact {
-                        PermuseEmblem(width: viewport.size.height > 400 ? 204 : 144, active: transcriptVisible && !composing)
+                    if !compact || (heightClass != .compact && viewport.size.height >= 148 && !type.isAccessibilitySize) {
+                        PermuseEmblem(width: compact ? 108 : (viewport.size.height > 400 ? 204 : 144), active: transcriptVisible)
                             .padding(.bottom, -6)
                     }
                     if !compact || !composing {
@@ -401,7 +409,8 @@ struct ChatView: View {
         let actions = visibleShortcuts
         let leftCount = 1 + (compactEditing ? actions.count : max(0, actions.count - 1))
         let rightCount = compactEditing || !actions.isEmpty ? 2 : 1
-        return ComposerPanel(focused: composing, busy: transcriptVisible && (studio.busyHere || !studio.pendingPhotoImports.isEmpty),
+        let replying = studio.busyHere && readingStyle.streamingEffects
+        return ComposerPanel(focused: composing, busy: transcriptVisible && (replying || !studio.pendingPhotoImports.isEmpty),
                              actionSpacing: 0, editorTrailingInset: 3) {
             HStack(alignment: .top, spacing: 0) {
                 ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: placeholder)
@@ -523,7 +532,9 @@ struct ChatView: View {
 
     @ViewBuilder private var sendControl: some View {
         if studio.busyHere {
-            Button { if studio.busyHere { studio.stop(); stops += 1 } } label: { ComposerGlyph(name: "stop.fill", primary: true) }
+            Button { if studio.busyHere { studio.stop(); stops += 1 } } label: {
+                ComposerGlyph(name: "stop.fill", primary: true, pulse: launchedPrompt != nil)
+            }
                 .accessibilityLabel("Stop response")
                 .accessibilityIdentifier("stop")
         } else if studio.offlineCommand != nil {
@@ -612,9 +623,12 @@ struct ChatView: View {
         pendingSend = PendingChatSend(studio, queued: true)
     }
 
-    private func replyStarted() {
-        if studio.busyHere, let reply = studio.thread?.messages.last, reply.state == .writing {
+    private func replyStarted(retry: Bool = false) {
+        if studio.busyHere, let messages = studio.thread?.messages, let reply = messages.last, reply.state == .writing {
             sentReply = reply.id; composing = false
+            if !retry, !motion.reduced, let prompt = messages.dropLast().last, prompt.role == .user {
+                launchedPrompt = prompt.id
+            } else { launchedPrompt = nil }
         }
     }
 }
@@ -629,6 +643,7 @@ private struct ChatTranscript: View {
     let isVisible: Bool
     @Binding var searchTarget: UUID?
     let sentReply: UUID?
+    let launchedPrompt: UUID?
     @Binding var readingSheet: ReadingSheet?
     @ObservedObject var markStore: ReadingMarkStore
     let style: ReadingStyle
@@ -783,6 +798,7 @@ private struct ChatTranscript: View {
                            readingSize: environmentReadingSize, style: style, quote: { quote(entry) },
                            askAside: { readingSheet = .aside(entry.id) }, canAsk: studio.routeProvider != nil)
                     .equatable()
+                    .modifier(SentMessageArrival(active: entry.id == launchedPrompt))
                     .accessibilityActions { messageMenu(entry) }
                     .modifier(ChatMessageLongPressModifier(quickAction: quickAction, menuItems: { messageMenu(entry) }))
                     .modifier(ReplySwipe(entry: entry, inAnswer: true))
@@ -977,8 +993,7 @@ struct MessageRow: View, Equatable {
                     } else {
                         plainText
                         if style.streamingEffects && !motion.reduced {
-                            Image(systemName: "ellipsis").symbolEffect(.pulse, options: .repeating)
-                                .foregroundStyle(Ink.accent).accessibilityHidden(true)
+                            ResponseWave()
                         }
                     }
                 } else if !entry.text.isEmpty {

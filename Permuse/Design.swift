@@ -252,9 +252,9 @@ struct Intro: View {
 
 struct Waiting: View {
     var body: some View {
-        HStack(spacing: 9) {
-            ResponseWave()
-            Text("Waiting for reply…").font(.subheadline).foregroundStyle(Ink.muted)
+        HStack(spacing: 10) {
+            ThinkingLights()
+            Text("Thinking…").font(.subheadline.weight(.medium)).foregroundStyle(Ink.muted)
         }.accessibilityElement(children: .combine).accessibilityLabel("Waiting for reply")
     }
 }

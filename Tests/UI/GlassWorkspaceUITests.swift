@@ -31,6 +31,7 @@ final class GlassWorkspaceUITests: XCTestCase {
     }
 
     func testLiveLogoMovesWithoutShiftingTheComposer() throws {
+        XCUIDevice.shared.orientation = .portrait
         let app = launch()
         let route = app.buttons["route"], editor = app.textViews["composer"]
         XCTAssertTrue(route.waitForExistence(timeout: 6))
@@ -41,7 +42,7 @@ final class GlassWorkspaceUITests: XCTestCase {
         capture("Live motion first frame")
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             guard let next = try? self.sampleLogo(in: bounds) else { return false }
-            return zip(before, next).filter { abs(Int($0.0) - Int($0.1)) > 8 }.count > 25
+            return zip(before, next).filter { abs(Int($0.0) - Int($0.1)) > 8 }.count > 200
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 7), .completed)
         capture("Live motion second frame")
@@ -52,9 +53,22 @@ final class GlassWorkspaceUITests: XCTestCase {
         }
         XCTAssertEqual(editor.frame, start)
         XCTAssertTrue(app.buttons["chat-photo-menu"].isHittable)
+
+        enter("First draft", in: editor)
+        let focusedFrame = editor.frame
+        let box = CGRect(x: app.frame.midX - 76, y: route.frame.minY - 165, width: 152, height: 124)
+        let focused = try sampleLogo(in: box)
+        let stillMoving = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard let next = try? self.sampleLogo(in: box) else { return false }
+            return zip(focused, next).filter { abs(Int($0.0) - Int($0.1)) > 8 }.count > 200
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [stillMoving], timeout: 6), .completed)
+        XCTAssertEqual(editor.frame, focusedFrame)
+        capture("Live logo while composing")
     }
 
     func testReducedMotionLeavesLogoStationary() throws {
+        XCUIDevice.shared.orientation = .portrait
         let app = launch(["-ReduceMotionFixture"])
         let route = app.buttons["route"]
         XCTAssertTrue(route.waitForExistence(timeout: 8))

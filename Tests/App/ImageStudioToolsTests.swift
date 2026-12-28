@@ -51,15 +51,18 @@ import XCTest
         let recipe = ImageStudioRecipe(model: "lab/art", prompt: "Birch tree", style: .ink)
         let job = try XCTUnwrap(session.start(studio: studio, providerID: provider.id, recipe: recipe, editPNG: nil, gallery: gallery))
         XCTAssertNotNil(session.startedAt)
+        XCTAssertNil(session.savedPrintID)
         XCTAssertTrue(saved.isEmpty)
         await job.value
         XCTAssertNil(session.startedAt)
         let item = try XCTUnwrap(session.items.first)
         XCTAssertEqual(item.recipe.style, .ink)
+        XCTAssertEqual(session.savedPrintID, item.id)
         XCTAssertEqual(saved, [item.id])
         let cancelled = try XCTUnwrap(session.start(studio: studio, providerID: provider.id, recipe: recipe, editPNG: nil, gallery: gallery))
         session.cancel()
         await cancelled.value
+        XCTAssertNil(session.savedPrintID)
         XCTAssertNil(session.startedAt)
         XCTAssertEqual(saved, [item.id])
         session.draft.style = .anime

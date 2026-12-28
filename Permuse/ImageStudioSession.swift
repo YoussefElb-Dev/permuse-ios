@@ -6,6 +6,7 @@ import SwiftUI
     @Published private(set) var ready = false
     @Published private(set) var busy = false
     @Published private(set) var startedAt: Date?
+    @Published private(set) var savedPrintID: UUID?
     @Published private(set) var status = ""
     @Published private(set) var error: String?
 
@@ -45,7 +46,7 @@ import SwiftUI
         catch { report(error is ImageStudioError ? error : ImageStudioError.credentials); return nil }
         let epoch = studio.privacyEpoch
         let token = UUID(), start = Date()
-        generation = token; startedAt = start; busy = true; error = nil
+        generation = token; startedAt = start; busy = true; error = nil; savedPrintID = nil
         status = editPNG == nil ? "Generating image…" : "Editing image…"
         job = Task {
             defer { if generation == token { startedAt = nil; busy = false; job = nil } }
@@ -63,6 +64,7 @@ import SwiftUI
                     try? await gallery.remove(item.id); return
                 }
                 items.insert(item, at: 0)
+                savedPrintID = item.id
                 let elapsed = Duration.seconds(max(0, Date().timeIntervalSince(start)))
                 status = "Saved to your gallery in \(elapsed.formatted(.time(pattern: .minuteSecond)))."
                 didSave(item.id)
@@ -81,7 +83,7 @@ import SwiftUI
     }
 
     func suspend() {
-        cancel(); generation = UUID(); items = []; ready = false; status = ""; error = nil; draft = ImageStudioDraft()
+        cancel(); generation = UUID(); items = []; ready = false; status = ""; error = nil; savedPrintID = nil; draft = ImageStudioDraft()
     }
 
     func remove(_ item: ImageStudioItem, from gallery: ImageStudioGallery) async {
@@ -89,11 +91,12 @@ import SwiftUI
         do {
             try await gallery.remove(item.id)
             guard generation == token else { return }
-            items.removeAll { $0.id == item.id }; status = "Image deleted."; error = nil
+            items.removeAll { $0.id == item.id }; status = "Image deleted."; error = nil; savedPrintID = nil
         } catch { if generation == token { report(error) } }
     }
 
     func report(_ failure: Error) {
+        savedPrintID = nil
         status = ""
         if let issue = failure as? RequestPolicy.Offline { error = issue.localizedDescription }
         else if let issue = failure as? ImageStudioError { error = issue.localizedDescription }

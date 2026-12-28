@@ -128,6 +128,9 @@ struct UndoSendBar: View {
     let undo: () -> Void
     let commit: () -> Void
     @State private var remaining = 5
+    @State private var countdownStart = Date.timeIntervalSinceReferenceDate
+    @AppMotion private var motion
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -138,6 +141,22 @@ struct UndoSendBar: View {
                     .accessibilityIdentifier("undo-send").frame(minHeight: 44)
                 Spacer(minLength: 4)
                 Text("\(remaining)s").monospacedDigit().foregroundStyle(Ink.muted)
+                    .contentTransition(motion.reduced ? .identity : .numericText(countsDown: true))
+                    .animation(motion.feedback, value: remaining)
+                    .frame(minWidth: 38, minHeight: 38)
+                    .background {
+                        if !type.isAccessibilitySize && !motion.reduced {
+                            MotionClock(running: true) { time in
+                                let fraction = 1 - min(1, max(0, (time - countdownStart) / 5))
+                                ZStack {
+                                    Circle().strokeBorder(Ink.line, lineWidth: 2)
+                                    Circle().inset(by: 1).trim(from: 0, to: fraction)
+                                        .stroke(Ink.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                                        .rotationEffect(.degrees(-90))
+                                }.opacity(time == 0 ? 0 : 1)
+                            }
+                        }
+                    }
                 Button("Send now", action: commit)
                     .accessibilityIdentifier("send-now").frame(minHeight: 44)
             }.font(.subheadline.weight(.semibold))
@@ -145,6 +164,7 @@ struct UndoSendBar: View {
         .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 4)
         .floating(24, prominent: true)
         .task(id: pending.id) {
+            countdownStart = Date.timeIntervalSinceReferenceDate
             for second in (1...5).reversed() {
                 remaining = second
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }

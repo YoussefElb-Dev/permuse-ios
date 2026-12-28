@@ -131,6 +131,7 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
                 }
         }
         .background(Ink.canvas)
+        .environment(\.motionSurfaceVisible, studio.tab == .images && selectedPrint == nil && !choosingModel)
         .sheet(isPresented: $choosingModel) {
             if let provider {
                 ImageModelPicker(studio: studio, providerID: provider.id, editing: editing, selection: $model)
@@ -363,20 +364,25 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
 
     @ViewBuilder private func requestControls(recipe: ImageStudioRecipe) -> some View {
         if session.busy {
-            HStack {
-                ResponseWave()
+            let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                          : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                ImageStudioDevelopingPrint(editing: editing).revealItem()
                 VStack(alignment: .leading, spacing: 3) {
                     Text(session.status).font(.subheadline.weight(.medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity).animation(motion.feedback, value: session.status)
                     if let start = session.startedAt {
                         Text(start, style: .timer).font(.footnote.monospacedDigit()).foregroundStyle(Ink.muted)
                             .accessibilityIdentifier("image-elapsed")
                     }
                 }
-                Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Button("Cancel") { session.cancel() }
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Ink.accent)
                     .frame(minHeight: 44)
+                    .layoutPriority(1)
             }
         } else {
             let valid = (try? recipe.validate()) != nil && provider != nil && (!editing || editPNG != nil)
@@ -400,7 +406,16 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
                     Text("Shorten the prompt to 32 KB or less, including the style preset.").font(.footnote).foregroundStyle(Ink.muted)
                 }
             }
-            if !session.status.isEmpty { ImageStudioMessage(symbol: "info.circle", text: session.status) }
+            if !session.status.isEmpty {
+                if let item = session.items.first, item.id == session.savedPrintID {
+                    HStack(spacing: 10) {
+                        ImageStudioPicture(item: item, gallery: gallery, thumbnail: true, crops: true, revealOnLoad: true)
+                            .frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 12))
+                            .accessibilityHidden(true)
+                        ImageStudioMessage(symbol: "checkmark.circle.fill", text: session.status)
+                    }
+                } else { ImageStudioMessage(symbol: "info.circle", text: session.status) }
+            }
         }
         if let error = session.error {
             ImageStudioMessage(symbol: "exclamationmark.circle", text: error)
@@ -675,17 +690,26 @@ struct ImageStudioPicture: View {
     let gallery: ImageStudioGallery
     let thumbnail: Bool
     var crops = false
+    var revealOnLoad = false
+    @AppMotion private var motion
     @State private var image: CGImage?
     @State private var failed = false
 
     var body: some View {
         ZStack {
-            if let image { Image(image, scale: 1, label: Text("Saved image")).resizable().aspectRatio(contentMode: crops ? .fill : .fit) }
+            if let image {
+                Image(image, scale: 1, label: Text("Saved image")).resizable().aspectRatio(contentMode: crops ? .fill : .fit)
+                    .transition(revealOnLoad ? motion.attachment : .identity)
+            }
             else if failed { Label("Preview unavailable", systemImage: "photo").font(.caption).foregroundStyle(Ink.muted).padding(8) }
             else { HStack { ImageStudioWorkingMark() }.accessibilityElement(children: .ignore).accessibilityLabel("Loading image") }
         }.task(id: item.id) {
             image = nil; failed = false
-            do { let result = try await gallery.preview(item.id, thumbnail: thumbnail); try Task.checkCancellation(); image = result }
+            do {
+                let result = try await gallery.preview(item.id, thumbnail: thumbnail)
+                try Task.checkCancellation()
+                withAnimation(revealOnLoad ? motion.arrival : nil) { image = result }
+            }
             catch { if !Task.isCancelled { failed = true } }
         }
     }

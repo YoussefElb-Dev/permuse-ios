@@ -99,6 +99,7 @@ struct FixtureService: PortalServing {
             await receive(confirmation)
             return ReplyInfo(model: model)
         }
+        if CommandLine.arguments.contains("-ThinkingFixture") { try await Task.sleep(for: .seconds(3)) }
         try await Task.sleep(for:.milliseconds(800)); await receive("Start with the question you want to answer. ")
         if limited { return ReplyInfo(model: model, interruption: .length) }
         if hold { try await Task.sleep(for:.seconds(3600)); return ReplyInfo() }
