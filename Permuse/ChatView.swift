@@ -403,7 +403,8 @@ struct ChatView: View {
     }
 
     private var messagePanel: some View {
-        ComposerPanel(focused: composing, busy: transcriptVisible && (studio.busyHere || !studio.pendingPhotoImports.isEmpty)) {
+        let actions = visibleShortcuts
+        return ComposerPanel(focused: composing, busy: transcriptVisible && (studio.busyHere || !studio.pendingPhotoImports.isEmpty)) {
             ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: placeholder)
                 .focusedValue(\.permuseSendMessage, composing && (studio.canSend || studio.canRunOffline || studio.composerCommand != nil) ? send : nil)
         } actions: {
@@ -412,16 +413,17 @@ struct ChatView: View {
             }
             .accessibilityLabel("Chat tools").accessibilityValue(studio.inboxHasItems ? "Shared items waiting" : "")
             .accessibilityIdentifier("chat-tools")
-            ForEach(visibleShortcuts) { item in
-                Spacer(minLength: 0)
+            // Keep the last shortcut beside Send. In compact editing the
+            // keyboard dismiss button takes that spot instead.
+            ForEach(actions) { item in
+                if !compactEditing && item == actions.last { Spacer(minLength: 8) }
                 shortcut(item)
             }
+            if compactEditing || actions.isEmpty { Spacer(minLength: 8) }
             if compactEditing {
-                Spacer(minLength: 0)
                 Button { composing = false } label: { ComposerGlyph(name: "keyboard.chevron.compact.down") }
                     .accessibilityLabel("Dismiss keyboard").accessibilityIdentifier("dismiss-keyboard")
             }
-            Spacer(minLength: 0)
             sendControl
         }
     }

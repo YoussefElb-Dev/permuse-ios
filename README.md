@@ -4,7 +4,7 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 
 There is also an [Android edition](android/README.md). The two apps have different feature sets; the list below describes the iPhone app.
 
-## Permuse 2.4.0 for iPhone
+## Permuse 2.4.1 for iPhone
 
 The default **Black glass** theme uses a near-black canvas, silver controls and a new version of the Permuse mark. Open **Providers → Appearance** to choose OLED black, a light theme, a custom accent or less transparency. iOS 26 uses native Liquid Glass. iOS 17 and 18 use material controls with the same layout.
 
@@ -26,7 +26,7 @@ Follow-up messages include earlier photos unless you exclude their turns in **Ch
 ## Chat and offline tools
 
 - **Undo send** gives you five seconds after tapping Send in the main chat composer. Tap **Undo** to return to the draft or **Send now** to skip the delay. Leaving the chat cancels the countdown. Voice, temporary chats, retries and requests you explicitly approve in a review screen use their own send controls.
-- Open **+ → Customize composer** to switch off Undo send, drag shortcuts into your preferred order, hide them, or add a Favorite models button. Chat tools and Send stay at opposite ends.
+- Open **+ → Customize composer** to switch off Undo send, reorder or hide shortcuts, or add Favorite models. By default Chat tools, Photos and Reasoning sit on the left. Voice and Send sit on the right. When you type, Expand takes the place of Voice.
 - **Long-press the current model** to pick a starred model. In a pinned conversation, this opens a new chat with a copy of your draft and attachments. The original thread retains its history and draft. No message is sent by switching.
 - **Queue & send next** appears while a reply streams. Type a follow-up and tap it to send after a successful answer, with a five-second countdown. Start typing another draft, pause, open the queue, or leave Chat to hold remaining messages for review. Media, location requests and one-time exclusions require manual review. **Add to queue** stores text without scheduling a send. Tap the count to edit, reorder, or delete queued text. **Load next** moves one item into an empty composer.
 - **Regenerate** below the latest completed answer opens a review of the exact request. Approve to request another answer, which may incur a charge. Swipe the answer counter or use its arrows to switch versions. The displayed answer is used for follow-ups. Only the selected answer goes into Markdown exports and portable backups. Alternate replies and queued text stay in the local library.

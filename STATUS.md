@@ -1,6 +1,6 @@
 # Permuse release status
 
-Version 2.4.0 (18) adds a customizable composer, undo send, a follow-up queue, alternate replies, quick favorite switching, a text context meter, editable summaries, and local photo markup. Images gains automatic model selection, style presets, gallery search and comparison, a timer, and optional completion alerts. For installation and signing details, see [Sideloading](SIDeloading.md).
+Version 2.4.1 (19) groups the three chat tools on the left and the two reply controls on the right. Version 2.4.0 (18) added a customizable composer, undo send, a follow-up queue, alternate replies, quick favorite switching, a text context meter, editable summaries, and local photo markup. Images gains automatic model selection, style presets, gallery search and comparison, a timer, and optional completion alerts. For installation and signing details, see [Sideloading](SIDeloading.md).
 
 ## What the tests cover
 

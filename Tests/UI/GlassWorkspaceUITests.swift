@@ -137,25 +137,32 @@ final class GlassWorkspaceUITests: XCTestCase {
         capture("Image reply and follow-up")
     }
 
-    func testComposerActionsAreEvenlySpacedWithAndWithoutTheKeyboard() {
+    func testComposerGroupsThreeLeftAndTwoRightWithAndWithoutTheKeyboard() {
         let app = launch()
         let editor = app.textViews["composer"]
         XCTAssertTrue(editor.waitForExistence(timeout: 6))
-        func checkRow(_ secondary: String) {
+        func checkRow(_ secondary: String) -> [CGFloat] {
             XCTAssertTrue(app.buttons[secondary].waitForExistence(timeout: 5))
             let frames = ["chat-tools", "chat-photo-menu", "reasoning-effort", secondary, "send"].map { app.buttons[$0].frame }
-            let step = (frames[4].midX - frames[0].midX) / 4
-            XCTAssertGreaterThanOrEqual(step, 44)
-            for (index, frame) in frames.enumerated() {
+            for frame in frames {
                 XCTAssertGreaterThanOrEqual(frame.width, 44)
                 XCTAssertEqual(frame.midY, frames[0].midY, accuracy: 1)
-                XCTAssertEqual(frame.midX, frames[0].midX + CGFloat(index) * step, accuracy: 1)
             }
+            for index in [0, 1, 3] {
+                XCTAssertEqual(frames[index + 1].minX - frames[index].maxX, 2, accuracy: 1)
+            }
+            XCTAssertGreaterThan(frames[3].minX - frames[2].maxX, 32)
+            XCTAssertLessThan(frames[0].minX, editor.frame.minX)
+            XCTAssertGreaterThan(frames[4].maxX, editor.frame.maxX)
+            return frames.map(\.midX)
         }
-        checkRow("open-voice")
+        let positions = checkRow("open-voice")
+        capture("Composer grouped actions")
         editor.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
-        checkRow("expand-draft")
+        let typing = checkRow("expand-draft")
+        for (before, after) in zip(positions, typing) { XCTAssertEqual(before, after, accuracy: 1) }
+        capture("Composer grouped actions while typing")
     }
 
     func testComposerUsesReadingWidthAndPhotoActionsStayReachable() {

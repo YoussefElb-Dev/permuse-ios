@@ -49,7 +49,7 @@ struct ComposerSettings: View {
                     save(items)
                 }
             } header: { Text("Visible shortcuts") } footer: {
-                Text("Drag to reorder. Chat tools and Send stay at the ends. Some shortcuts appear only when available.")
+                Text("Drag to reorder. The last visible shortcut sits beside Send. The others sit beside Chat tools.")
             }
             let hidden = ComposerShortcut.allCases.filter { !visible.contains($0) }
             if !hidden.isEmpty {
