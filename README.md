@@ -4,7 +4,7 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 
 There is also an [Android edition](android/README.md). The two apps have different feature sets; the list below describes the iPhone app.
 
-## Permuse 2.4.2 for iPhone
+## Permuse 2.4.3 for iPhone
 
 The default **Black glass** theme uses a near-black canvas, silver controls and a new version of the Permuse mark. Open **Providers → Appearance** to choose OLED black, a light theme, a custom accent or less transparency. iOS 26 uses native Liquid Glass. iOS 17 and 18 use material controls with the same layout.
 
@@ -30,7 +30,7 @@ Follow-up messages include earlier photos unless you exclude their turns in **Ch
 - **Long-press the current model** to pick a starred model. In a pinned conversation, this opens a new chat with a copy of your draft and attachments. The original thread retains its history and draft. No message is sent by switching.
 - **Queue & send next** appears while a reply streams. Type a follow-up and tap it to send after a successful answer, with a five-second countdown. Start typing another draft, pause, open the queue, or leave Chat to hold remaining messages for review. Media, location requests and one-time exclusions require manual review. **Add to queue** stores text without scheduling a send. Tap the count to edit, reorder, or delete queued text. **Load next** moves one item into an empty composer.
 - **Regenerate** below the latest completed answer opens a review of the exact request. Approve to request another answer, which may incur a charge. Swipe the answer counter or use its arrows to switch versions. The displayed answer is used for follow-ups. Only the selected answer goes into Markdown exports and portable backups. Alternate replies and queued text stay in the local library.
-- Tap the **Context** meter to review the estimated text budget and reply reserve. If a provider omits its model limit, set it in Send preview. Estimates exclude media and live lookups. **Summarize earlier messages** selects excerpts on device, prioritizing goals, constraints and decisions. Choose how many recent exchanges to keep, edit the summary, then apply it for one send or undo it. The original messages and their attachments remain in your library.
+- Tap the **context ring** beside your message to open Send preview. The arc shows how much of the model’s context window your text and reply reserve take up. If the provider omits its limit, the ring stays empty until you set a token limit in Send preview. Estimates exclude media and live lookups. **Summarize earlier messages** selects excerpts on device, prioritizing goals, constraints and decisions. Choose how many recent exchanges to keep, edit the summary, then apply it for one send or undo it. The original messages and their attachments remain in your library.
 
 The message field grows upward to three lines in portrait. Tap the expand icon for a full-screen editor, including attachment previews. You can keep typing while a photo loads. Replacing the draft, changing the destination or locking the workspace cancels pending imports.
 

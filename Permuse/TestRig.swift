@@ -31,6 +31,9 @@ struct FolioTestTraits: ViewModifier {
                                                     capabilities: ["lab/paint": ModelCapabilities(generatesImages: true)]))
             }
             provider.selected = "atelier/brief"
+            if flags.contains("-ContextRingFixture") {
+                provider.modelCapabilities = ["atelier/brief": ModelCapabilities(contextWindow: 3072)]
+            }
             if flags.contains("-FavoritesFixture") { provider.favorites = ["gpt-6.2-sol"] }
             let route = ChatRoute(providerID: provider.id, providerName: provider.name, model: "atelier/brief")
             let threads = ["Reading notes", "Ideas for the weekend"].map { title in

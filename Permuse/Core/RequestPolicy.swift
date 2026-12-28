@@ -26,6 +26,7 @@ struct ContextPlan {
     private let keep: Int
     let estimated: Int
     let remaining: Int?
+    let fractionUsed: Double?
     init(history: [Entry], instructions: String, draft: String, window: Int?, reserve: Int, keeping exchanges: Int = 3) {
         self.history = history
         keep = max(1, exchanges)
@@ -33,7 +34,14 @@ struct ContextPlan {
                                  question: draft.trimmingCharacters(in: .whitespacesAndNewlines))
         let estimate = (size.bytes + 3) / 4 + 4 * (history.count + 1 + (instructions.isEmpty ? 0 : 1))
         estimated = estimate
-        remaining = window.flatMap { $0 > 0 ? $0 - estimate - max(0, reserve) : nil }
+        if let window, window > 0 {
+            let left = window - estimate - max(0, reserve)
+            remaining = left
+            fractionUsed = 1 - Double(max(0, left)) / Double(window)
+        } else {
+            remaining = nil
+            fractionUsed = nil
+        }
     }
     // The composer updates on every keystroke. Only the summary editor needs the prefix.
     var older: [Entry] {

@@ -167,7 +167,7 @@ struct ChatView: View {
                         Rectangle().fill(Ink.line).frame(width: 1, height: 18)
                             .accessibilityHidden(true)
                         Button { composing = false; studio.requestNewChat() } label: {
-                            ComposerGlyph(name: "square.and.pencil")
+                            ComposerGlyph(name: "square.and.pencil", iconSize: 19)
                         }
                         .accessibilityLabel("New conversation").accessibilityIdentifier("newChat")
                     }
@@ -237,7 +237,7 @@ struct ChatView: View {
                     Label(action.title, systemImage: action.symbol).tag(action.rawValue)
                 }
             }.pickerStyle(.menu)
-        } label: { ComposerGlyph(name: "ellipsis") }
+        } label: { ComposerGlyph(name: "ellipsis", iconSize: 19) }
         .buttonStyle(.plain)
         .accessibilityLabel("Conversation options, \(thread.title)")
         .accessibilityValue(activityStatus(in: thread)?.title ?? "")
@@ -402,9 +402,12 @@ struct ChatView: View {
         let leftCount = 1 + (compactEditing ? actions.count : max(0, actions.count - 1))
         let rightCount = compactEditing || !actions.isEmpty ? 2 : 1
         return ComposerPanel(focused: composing, busy: transcriptVisible && (studio.busyHere || !studio.pendingPhotoImports.isEmpty),
-                             actionSpacing: 0) {
-            ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: placeholder)
-                .focusedValue(\.permuseSendMessage, composing && (studio.canSend || studio.canRunOffline || studio.composerCommand != nil) ? send : nil)
+                             actionSpacing: 0, editorTrailingInset: 3) {
+            HStack(alignment: .top, spacing: 0) {
+                ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: placeholder)
+                    .focusedValue(\.permuseSendMessage, composing && (studio.canSend || studio.canRunOffline || studio.composerCommand != nil) ? send : nil)
+                if heightClass != .compact { ChatContextMeter() }
+            }
         } actions: {
             Button { composing = false; toolsSheet = true } label: {
                 ComposerGlyph(name: studio.inboxHasItems ? "tray.full.fill" : "plus")
@@ -467,7 +470,6 @@ struct ChatView: View {
     }
 
     @ViewBuilder private var composerContext: some View {
-        if heightClass != .compact { ChatContextMeter() }
         if reader.active != nil {
             Button { reader.stop() } label: {
                 Label("Stop reading aloud", systemImage: "stop.circle")

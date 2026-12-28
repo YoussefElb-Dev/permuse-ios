@@ -2,6 +2,18 @@ import XCTest
 @testable import PermuseCore
 
 final class ChatContextSummaryTests: XCTestCase {
+    func testContextRingTracksInputAndReplyReserveWithoutGuessingUnknownLimits() {
+        func plan(_ window: Int?) -> ContextPlan {
+            ContextPlan(history: [], instructions: "", draft: "word", window: window, reserve: 15)
+        }
+        XCTAssertEqual(plan(80).fractionUsed, 0.25)
+        XCTAssertEqual(plan(20).fractionUsed, 1)
+        XCTAssertEqual(plan(10).fractionUsed, 1)
+        XCTAssertEqual(plan(10).remaining, -10)
+        XCTAssertNil(plan(nil).fractionUsed)
+        XCTAssertNil(plan(0).fractionUsed)
+    }
+
     func testBudgetIncludesInstructionsDraftAndReserveWithUnknownAndSmallWindows() {
         let history = [Entry(role: .user, text: "word"), Entry(role: .assistant, text: "word")]
         let plan = ContextPlan(history: history, instructions: "word", draft: "  word  ", window: 32, reserve: 16)

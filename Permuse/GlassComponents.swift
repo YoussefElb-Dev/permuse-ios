@@ -37,19 +37,20 @@ struct ComposerGlyph: View {
     let name: String
     var primary = false
     var marked = false
+    var iconSize: CGFloat = 22
     @AppMotion private var motion
     @Environment(\.isEnabled) private var enabled
     @Environment(\.composerGlyphShift) private var shift
     @Environment(\.layoutDirection) private var direction
     var body: some View {
         Image(systemName: name)
-            .font(.system(size: primary ? 18 : 19, weight: primary ? .semibold : .medium))
+            .font(.system(size: primary ? 20 : iconSize, weight: primary ? .semibold : .medium))
             .foregroundStyle(primary && enabled ? Ink.canvas : (enabled ? Ink.paper : Ink.muted))
             .contentTransition(motion.glyph)
             .animation(motion.feedback, value: name)
-            .frame(width: 36, height: 36)
+            .frame(width: primary ? 38 : 36, height: primary ? 38 : 36)
             .background(primary ? (enabled ? Ink.accent : Ink.paper.opacity(0.11)) : .clear, in: Circle())
-            .scaleEffect(primary && !enabled && !motion.reduced ? 0.93 : 1)
+            .scaleEffect(primary && !enabled && !motion.reduced ? 0.97 : 1)
             .animation(motion.arrival, value: enabled)
             .overlay(alignment: .bottom) {
                 if marked { Circle().fill(Ink.accent).frame(width: 4, height: 4) }
@@ -67,6 +68,7 @@ struct ComposerPanel<Editor: View, Actions: View>: View {
     var focused: Bool
     var busy: Bool
     var actionSpacing: CGFloat = 2
+    var editorTrailingInset: CGFloat = 11
     @ViewBuilder let editor: () -> Editor
     @ViewBuilder let actions: () -> Actions
 
@@ -74,7 +76,7 @@ struct ComposerPanel<Editor: View, Actions: View>: View {
         let horizontal = heightClass == .compact && !type.isAccessibilitySize
         let layout = horizontal ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 0))
         layout {
-            editor().padding(.leading, 11).padding(.trailing, horizontal ? 0 : 11)
+            editor().padding(.leading, 11).padding(.trailing, horizontal ? 0 : editorTrailingInset)
             HStack(spacing: actionSpacing) { actions() }
                 .foregroundStyle(Ink.paper)
                 .frame(minHeight: 44)

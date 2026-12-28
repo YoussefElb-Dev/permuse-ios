@@ -35,13 +35,13 @@ import SwiftUI
 /// opens a sidecar, contacts a provider, or assumes a window for an unknown ID.
 struct ChatContextMeter: View {
     @EnvironmentObject private var studio: Studio
+    @AppMotion private var motion
     @AppStorage("chat.replyReserve") private var reserve = 1024
     @AppStorage("chat.contextWindows") private var limits = Data()
 
     var body: some View {
-        if !studio.locked, !studio.ephemeral, !studio.busyHere, studio.thread?.id == studio.library.lastThread,
-           let provider = studio.routeProvider, let model = studio.routeModel,
-           studio.thread?.messages.isEmpty == false || !studio.draft.isEmpty || !studio.draftPhotos.isEmpty || studio.uploadDraft != nil {
+        if !studio.locked, !studio.ephemeral, studio.thread?.id == studio.library.lastThread,
+           let provider = studio.routeProvider, let model = studio.routeModel {
             let history = studio.includedHistory
             let window = ContextWindowSettings.limit(provider: provider, model: model, data: limits)
             let plan = ContextPlan(history: history, instructions: studio.includeInstructions ? studio.turnInstructions : "",
@@ -49,24 +49,29 @@ struct ChatContextMeter: View {
             let media = !studio.draftPhotos.isEmpty || studio.uploadDraft != nil || history.contains { !$0.photoIDs.isEmpty || $0.upload != nil }
             let summary = studio.activeContextSummary != nil
             let detail = label(plan: plan, media: media)
+            let over = (plan.remaining ?? 0) < 0
             Button { studio.showAssistant(.preview) } label: {
-                HStack(spacing: 8) {
-                    if summary { Image(systemName: "text.alignleft") }
-                    Text(summary ? "Summary" : "Context").fontWeight(.medium)
-                    if let window, window > 0 {
-                        ProgressView(value: min(1, Double(plan.estimated + reserve) / Double(window)))
-                            .tint((plan.remaining ?? 0) < 0 ? Ink.ember : Ink.accent)
-                    } else { Spacer(minLength: 0) }
-                    Text(verbatim: detail).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
-                    Image(systemName: "chevron.right").font(.caption2)
+                ZStack {
+                    Circle().stroke(Ink.paper.opacity(0.14), lineWidth: 3)
+                    if let fraction = plan.fractionUsed {
+                        Circle().trim(from: 0, to: CGFloat(fraction))
+                            .stroke(over ? Ink.ember : Ink.paper.opacity(0.62),
+                                    style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .animation(motion.feedback, value: fraction)
+                    }
+                    if summary {
+                        Image(systemName: "text.alignleft").font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(Ink.muted)
+                    }
                 }
-                .font(.caption)
-                .foregroundStyle((plan.remaining ?? 0) < 0 ? Ink.ember : Ink.muted)
-                .padding(.horizontal, 10).frame(minHeight: 30).contentShape(Rectangle())
+                .frame(width: 16, height: 16)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
             }
+            .disabled(studio.busyHere)
             .accessibilityLabel(summary ? "Summary active. Context estimate" : "Context estimate")
             .accessibilityValue(detail)
-            .accessibilityHint("Review the text budget, earlier messages and summary.")
+            .accessibilityHint(window == nil ? "Set this model’s token limit in Send preview." : "Review the text budget, earlier messages and summary.")
             .accessibilityIdentifier("chat-context-meter")
         }
     }
@@ -76,7 +81,7 @@ struct ChatContextMeter: View {
         if let remaining = plan.remaining {
             return "≈" + abs(remaining).formatted() + (remaining < 0 ? " over" : " tokens left") + suffix
         }
-        return "≈" + plan.estimated.formatted() + " tokens used" + suffix
+        return "≈" + plan.estimated.formatted() + " tokens used" + suffix + ". Model limit unknown."
     }
 }
 

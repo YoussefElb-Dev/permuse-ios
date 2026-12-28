@@ -316,8 +316,9 @@ private struct AssistantSendPreview: View {
             }
             LabeledContent("Estimated text input", value: "About " + estimate.formatted() + " tokens")
             Stepper("Reply reserve: \(reserve) tokens", value: $reserve, in: 256...8192, step: 256)
-            if let remaining = plan.remaining, let window, window > 0 {
-                ProgressView(value: min(1, Double(estimate + reserve) / Double(window)))
+            if let remaining = plan.remaining, let fraction = plan.fractionUsed {
+                LabeledContent("Context including reserve", value: fraction.formatted(.percent.precision(.fractionLength(0...1))))
+                ProgressView(value: fraction)
                 LabeledContent("Estimated space left after reserve", value: max(0, remaining).formatted() + " tokens")
             }
             if let summary = studio.activeContextSummary {
