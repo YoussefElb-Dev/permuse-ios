@@ -84,6 +84,9 @@ struct ConversationTools: View {
                     .disabled(!studio.pendingPhotoImports.isEmpty)
                     .fullScreenCover(isPresented: $editingDraft) { LongComposer().environmentObject(studio) }
                 ChatPhotoImportButtons(finished: { dismiss() })
+                NavigationLink { ComposerSettings() } label: {
+                    Label("Customize composer", systemImage: "slider.horizontal.3")
+                }.accessibilityIdentifier("customize-composer")
             } header: { Text("Compose") } footer: {
                 Text("Up to four photos. Permuse removes metadata and prepares each photo for a model with image input.")
             }.listRowBackground(Ink.surface)

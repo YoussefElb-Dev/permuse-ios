@@ -20,10 +20,18 @@ struct FolioTestTraits: ViewModifier {
         let file = ShelfDisk(folder:FileManager.default.temporaryDirectory.appendingPathComponent("Permuse-UI-Fixture",isDirectory:true))
         if !CommandLine.arguments.contains("-KeepLibrary") { try? FileManager.default.removeItem(at:file.folder) }
         let flags = CommandLine.arguments
+        // Existing interaction tests exercise the immediate-send setting.
+        UserDefaults.standard.set(flags.contains("-UndoSendFixture"), forKey: "chat.undoSend")
+        UserDefaults.standard.set(ComposerShortcut.standard, forKey: "chat.shortcuts")
         if flags.contains("-MotionFixture"), !flags.contains("-KeepLibrary") {
             var provider = Provider(name: "Studio", base: "https://fixture.example/v1")
             provider.updateCatalog(["atelier/brief", "gpt-6.2-sol"])
+            if flags.contains("-ImageModelsFixture") {
+                provider.updateCatalog(ModelCatalog(models: ["atelier/brief", "lab/paint", "vendor/gpt-image-1"],
+                                                    capabilities: ["lab/paint": ModelCapabilities(generatesImages: true)]))
+            }
             provider.selected = "atelier/brief"
+            if flags.contains("-FavoritesFixture") { provider.favorites = ["gpt-6.2-sol"] }
             let route = ChatRoute(providerID: provider.id, providerName: provider.name, model: "atelier/brief")
             let threads = ["Reading notes", "Ideas for the weekend"].map { title in
                 ChatThread(route: route, title: title, messages: [Entry(role: .user, text: title)])

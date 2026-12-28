@@ -4,7 +4,7 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 
 There is also an [Android edition](android/README.md). The two apps have different feature sets; the list below describes the iPhone app.
 
-## Permuse 2.3.1 for iPhone
+## Permuse 2.4.0 for iPhone
 
 The default **Black glass** theme uses a near-black canvas, silver controls and a new version of the Permuse mark. Open **Providers → Appearance** to choose OLED black, a light theme, a custom accent or less transparency. iOS 26 uses native Liquid Glass. iOS 17 and 18 use material controls with the same layout.
 
@@ -18,12 +18,19 @@ Turn motion off under **Providers → Appearance → Live motion**. Reduce Motio
 
 1. Connect a provider and select a chat model with image input. The Images tab has separate settings for generating and editing pictures.
 2. Tap the photo icon beside **+**. Choose **Photos**, **Take a photo**, **Files** or **Paste screenshot**. You can attach up to four still images. A supported original image file also uses one slot.
-3. Check the thumbnails. Tap one to zoom, use its menu to caption or reorder it, or tap **×** to remove it. Type a question or send just the photos. A pending import blocks Send until the images are ready.
+3. Check the thumbnails. Tap one to zoom or use **… → Mark up photo** to crop, draw, add arrows or text, blur, or cover details. Use **Cover** for sensitive text because blur can leave it recognizable. Save replaces just that draft copy. The same menu lets you caption and reorder photos. Tap **×** to remove one. A pending edit or import blocks Send.
 4. If the model is text-only, tap the model picker. In an existing conversation, choose **Copy photo draft to a new chat** to keep your text and attachments without taking earlier messages to the new provider. Review the destination before sending.
 
 Follow-up messages include earlier photos unless you exclude their turns in **Chat tools → Send preview**. With Privacy Shield on, review attachments under **Privacy Shield & limits**. Monthly caps block requests with unmetered images or file attachments.
 
 ## Chat and offline tools
+
+- **Undo send** gives you five seconds after tapping Send in the main chat composer. Tap **Undo** to return to the draft or **Send now** to skip the delay. Leaving the chat cancels the countdown. Voice, temporary chats, retries and requests you explicitly approve in a review screen use their own send controls.
+- Open **+ → Customize composer** to switch off Undo send, drag shortcuts into your preferred order, hide them, or add a Favorite models button. Chat tools and Send stay at opposite ends.
+- **Long-press the current model** to pick a starred model. In a pinned conversation, this opens a new chat with a copy of your draft and attachments. The original thread retains its history and draft. No message is sent by switching.
+- **Queue & send next** appears while a reply streams. Type a follow-up and tap it to send after a successful answer, with a five-second countdown. Start typing another draft, pause, open the queue, or leave Chat to hold remaining messages for review. Media, location requests and one-time exclusions require manual review. **Add to queue** stores text without scheduling a send. Tap the count to edit, reorder, or delete queued text. **Load next** moves one item into an empty composer.
+- **Regenerate** below the latest completed answer opens a review of the exact request. Approve to request another answer, which may incur a charge. Swipe the answer counter or use its arrows to switch versions. The displayed answer is used for follow-ups. Only the selected answer goes into Markdown exports and portable backups. Alternate replies and queued text stay in the local library.
+- Tap the **Context** meter to review the estimated text budget and reply reserve. If a provider omits its model limit, set it in Send preview. Estimates exclude media and live lookups. **Summarize earlier messages** selects excerpts on device, prioritizing goals, constraints and decisions. Choose how many recent exchanges to keep, edit the summary, then apply it for one send or undo it. The original messages and their attachments remain in your library.
 
 The message field grows upward to three lines in portrait. Tap the expand icon for a full-screen editor, including attachment previews. You can keep typing while a photo loads. Replacing the draft, changing the destination or locking the workspace cancels pending imports.
 
@@ -70,7 +77,13 @@ The drawer follows your finger from the leading edge, including in right-to-left
 
 ## Creating and editing images
 
-Open **Images** from the sidebar or tab bar. Tap an example to fill the prompt locally. Select a saved provider, enter an image model ID that it supports, and describe the result. **Edit** accepts a photo or a gallery image. Switching tabs keeps an active render and edit session in the unlocked workspace. Moving the app to the background clears that session. Open a finished image to share it, reuse its prompt, edit it, or add it to a chat draft. If all four slots are occupied, you can replace the first photo after confirmation. The local gallery is separate from conversations. Generation and editing require the corresponding OpenAI-compatible image endpoints; the image model can differ from your chat model.
+Open **Images**, tap **Choose provider**, and select a saved provider. **Auto** shows the model it will use. It prefers models the provider lists with image output, then looks for familiar image model names. Tap **Model** to search, refresh the list, or pick a specific model. If the provider omits image models, you can try a common ID or enter a custom one. Selecting a different provider resets the image model to Auto. Your chat model stays the same.
+
+Choose a **Style** underneath the prompt to preview optional instructions for Cinematic, Realistic, Anime, Watercolor, Illustration or Ink. The original prompt stays editable. An elapsed timer runs during generation and editing. Enable **Image settings → Notify when saved** for a generic completion alert. You can change tabs while a render runs. Keep Permuse open because moving it to the background cancels the render.
+
+In **Saved**, search by prompt, provider, model or style. The calendar filters results by day. With at least two saved images, tap **Compare** and choose two images to see them side by side. Swap sides to compare the prompts and settings.
+
+Describe the result or tap an example to fill the prompt locally. **Edit** accepts a photo or a gallery image. Switching tabs keeps an active render and edit session in the unlocked workspace. Moving the app to the background clears that session. Open a finished image to share it, reuse its prompt, edit it, or add it to a chat draft. If all four slots are occupied, you can replace the first photo after confirmation. The local gallery is separate from conversations. Generation and editing require the corresponding OpenAI-compatible image endpoints.
 
 Open **Explore**, or type a command in the composer:
 

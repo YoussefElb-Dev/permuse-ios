@@ -213,7 +213,12 @@ private struct LimitRow: View {
 private struct DisclosureList: View {
     @EnvironmentObject var studio: Studio
     var body: some View {
-        let ids = Set(studio.visibleThreads.flatMap { $0.messages.map(\.id) })
+        let ids = Set(studio.visibleThreads.flatMap { thread in
+            thread.messages.flatMap { entry -> [UUID] in
+                guard let versions = entry.versions else { return [entry.id] }
+                return [entry.id, versions.requestID] + versions.others.map(\.requestID)
+            }
+        })
         List {
             Text("Confirmed chat replies only. No message text or filenames are stored in this report. Failed requests can still have reached the provider.").font(.caption)
             ForEach(studio.bench.events.reversed().filter { ids.contains($0.id) && $0.disclosure != nil }) { event in

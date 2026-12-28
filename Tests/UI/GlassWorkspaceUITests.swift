@@ -137,6 +137,27 @@ final class GlassWorkspaceUITests: XCTestCase {
         capture("Image reply and follow-up")
     }
 
+    func testComposerActionsAreEvenlySpacedWithAndWithoutTheKeyboard() {
+        let app = launch()
+        let editor = app.textViews["composer"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 6))
+        func checkRow(_ secondary: String) {
+            XCTAssertTrue(app.buttons[secondary].waitForExistence(timeout: 5))
+            let frames = ["chat-tools", "chat-photo-menu", "reasoning-effort", secondary, "send"].map { app.buttons[$0].frame }
+            let step = (frames[4].midX - frames[0].midX) / 4
+            XCTAssertGreaterThanOrEqual(step, 44)
+            for (index, frame) in frames.enumerated() {
+                XCTAssertGreaterThanOrEqual(frame.width, 44)
+                XCTAssertEqual(frame.midY, frames[0].midY, accuracy: 1)
+                XCTAssertEqual(frame.midX, frames[0].midX + CGFloat(index) * step, accuracy: 1)
+            }
+        }
+        checkRow("open-voice")
+        editor.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        checkRow("expand-draft")
+    }
+
     func testComposerUsesReadingWidthAndPhotoActionsStayReachable() {
         let app = launch(["-ChatPhotosFixture"])
         let editor = app.textViews["composer"]
@@ -254,6 +275,27 @@ final class GlassWorkspaceUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "/calc 12 * 4")
         app.buttons["run-offline"].tap()
         XCTAssertTrue(app.staticTexts["48"].waitForExistence(timeout: 5))
+    }
+
+    func testImageModelPickerCanOverrideAutoAndReturnToIt() {
+        let app = launch(["-ImageModelsFixture"])
+        app.buttons["tab-Images"].tap()
+        app.buttons["prompt-Lunar"].tap()
+        app.buttons["image-settings"].tap()
+        app.buttons["image-provider"].tap()
+        app.buttons["Studio"].tap()
+        let model = app.buttons["image-model"]
+        XCTAssertTrue(model.waitForExistence(timeout: 5))
+        XCTAssertEqual(model.value as? String, "Auto · lab/paint")
+        model.tap()
+        app.buttons["image-choice-vendor/gpt-image-1"].tap()
+        XCTAssertEqual(model.value as? String, "vendor/gpt-image-1")
+        model.tap()
+        app.buttons["image-auto"].tap()
+        XCTAssertEqual(model.value as? String, "Auto · lab/paint")
+        XCTAssertTrue(app.buttons["image-submit"].isEnabled)
+        app.buttons["tab-Chat"].tap()
+        XCTAssertTrue(app.buttons["route"].label.contains("Brief"))
     }
 
     func testPromptStartersStayLocalAcrossTabChange() {

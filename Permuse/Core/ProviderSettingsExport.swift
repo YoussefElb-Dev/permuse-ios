@@ -28,6 +28,7 @@ struct ProviderSettingsExport: Encodable {
             var capabilities: [String: ModelCapabilities] = [:]
             for model in provider.models {
                 var metadata = ModelCapabilities(supportsImages: provider.supportsImages(model))
+                metadata.generatesImages = provider.modelCapabilities?[model]?.generatesImages
                 if let context = provider.contextWindow(model), context > 0 { metadata.contextWindow = context }
                 if metadata != ModelCapabilities() { capabilities[model] = metadata }
             }

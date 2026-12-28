@@ -14,6 +14,7 @@ struct DraftPhotoStrip: View {
     @State private var preview: ChatPhotoPreview?
     @AppMotion private var motion
     @State private var notes: PhotoNotesTarget?
+    @State private var markup: PhotoMarkupTarget?
     @State private var editing: Int?
     @State private var showingCaption = false
     @State private var caption = ""
@@ -44,6 +45,7 @@ struct DraftPhotoStrip: View {
         .buttonStyle(Press())
         .sheet(item: $preview) { ChatPhotoDetail(data: $0.data) }
         .sheet(item: $notes) { PhotoNotesReview(target: $0).environmentObject(studio) }
+        .fullScreenCover(item: $markup) { PhotoMarkupEditor(target: $0).environmentObject(studio) }
         .alert("Photo caption", isPresented: $showingCaption) {
             TextField("Caption", text: $caption)
             Button("Save") {
@@ -109,6 +111,12 @@ struct DraftPhotoStrip: View {
 
     private func controls(_ index: Int) -> some View {
         Menu {
+            Button("Mark up photo", systemImage: "pencil.tip.crop.circle") {
+                do { markup = try PhotoMarkupTarget(studio: studio, index: index) }
+                catch { failure = error.localizedDescription }
+            }
+            .disabled(!studio.pendingPhotoImports.isEmpty)
+            .accessibilityIdentifier("markup-photo-\(index)")
             Button("Read photos locally", systemImage: "text.viewfinder", action: readPhotos)
                 .disabled(!studio.pendingPhotoImports.isEmpty)
             Button("Photo caption", systemImage: "text.bubble") {
@@ -125,7 +133,7 @@ struct DraftPhotoStrip: View {
         }.accessibilityLabel("Edit photo \(index + 1)").accessibilityIdentifier("edit-draft-photo-\(index)")
     }
 
-    private func reset() { showingCaption = false; editing = nil; caption = ""; preview = nil; notes = nil }
+    private func reset() { showingCaption = false; editing = nil; caption = ""; preview = nil; notes = nil; markup = nil }
 
     private func update(_ change: (inout DraftPhotoLayout) -> Void) {
         guard !studio.locked, studio.library.lastThread == studio.thread?.id, phase == .active else { return }

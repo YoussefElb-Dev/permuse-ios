@@ -194,6 +194,7 @@ private struct AssistantSendPreview: View {
     @State private var confirmed = false
     @State private var issue: String?
     @AppStorage("chat.replyReserve") private var reserve = 1024
+    @AppStorage("chat.contextWindows") private var limits = Data()
     var body: some View {
         Form {
             Section {
@@ -207,6 +208,7 @@ private struct AssistantSendPreview: View {
                 Text(verbatim:instructions).font(.footnote).textSelection(.enabled)
             } }
             Section {
+                let covered = studio.activeContextSummary?.sourceIDs ?? []
                 ForEach(studio.completeHistory) { entry in
                     VStack(alignment: .leading, spacing: 8) {
                         Toggle(isOn: Binding(get: { !studio.excludedTurnIDs.contains(entry.id) }, set: { included in
@@ -214,6 +216,9 @@ private struct AssistantSendPreview: View {
                         })) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(entry.role == .user ? "You" : "Assistant").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
+                                if covered.contains(entry.id) {
+                                    Text("Replaced by summary for this send").font(.caption).foregroundStyle(Ink.accent)
+                                }
                                 Text(verbatim: entry.text).font(.subheadline)
                                 if !entry.photoIDs.isEmpty {
                                     let title = entry.photoIDs.count == 1 ? "Includes 1 photo" : "Includes " + String(entry.photoIDs.count) + " photos"
@@ -221,7 +226,7 @@ private struct AssistantSendPreview: View {
                                 }
                                 if let file = entry.upload { Label(file.name, systemImage: "doc").font(.caption) }
                             }
-                        }
+                        }.disabled(covered.contains(entry.id))
                         if !entry.photoIDs.isEmpty {
                             MessagePhotoStrip(ids: entry.photoIDs).padding(.leading, 34)
                         }
@@ -297,19 +302,32 @@ private struct AssistantSendPreview: View {
         let included = studio.includedHistory
         let size = ChatInputSize(instructions: studio.includeInstructions ? instructions : "", history: included,
                                  question: studio.draft.trimmingCharacters(in: .whitespacesAndNewlines))
-        let window = studio.routeModel.flatMap { studio.routeProvider?.contextWindow($0) }
+        let window = studio.routeModel.flatMap { model in
+            studio.routeProvider.flatMap { ContextWindowSettings.limit(provider: $0, model: model, data: limits) }
+        }
         let plan = ContextPlan(history: included, instructions: studio.includeInstructions ? instructions : "", draft: studio.draft, window: window, reserve: reserve)
         let estimate = plan.estimated
         let hasMedia = !studio.draftPhotos.isEmpty || studio.uploadDraft != nil || included.contains { !$0.photoIDs.isEmpty || $0.upload != nil }
         return Section {
-            LabeledContent("Reported context window", value: window.map { $0.formatted() + " tokens" } ?? "Unknown")
+            if let provider = studio.routeProvider, let model = studio.routeModel, provider.contextWindow(model) == nil {
+                ManualContextWindow(provider: provider, model: model, limits: $limits).id(provider.id.uuidString + model)
+            } else {
+                LabeledContent("Reported context window", value: window.map { $0.formatted() + " tokens" } ?? "Unknown")
+            }
             LabeledContent("Estimated text input", value: "About " + estimate.formatted() + " tokens")
             Stepper("Reply reserve: \(reserve) tokens", value: $reserve, in: 256...8192, step: 256)
             if let remaining = plan.remaining, let window, window > 0 {
                 ProgressView(value: min(1, Double(estimate + reserve) / Double(window)))
                 LabeledContent("Estimated space left after reserve", value: max(0, remaining).formatted() + " tokens")
             }
-            if !plan.older.isEmpty { CompressionReview(plan: plan).id(plan.older.map(\.id)) }
+            if let summary = studio.activeContextSummary {
+                DisclosureGroup("Summary for this send") {
+                    Text(verbatim: summary.reference.text).font(.subheadline).textSelection(.enabled)
+                }
+                Button("Undo summary") { studio.undoContextSummary() }.accessibilityIdentifier("undo-context-summary")
+            } else if included.filter({ $0.role == .user }).count >= 2, let thread = studio.thread {
+                CompressionReview(history: included, threadID: thread.id, epoch: studio.privacyEpoch)
+            }
             if hasMedia {
                 let originals = included.filter { $0.upload.flatMap { UploadContent.imageType($0.mime) } != nil }.count
                 let current = studio.draftPhotos.count + (studio.uploadDraft.flatMap { UploadContent.imageType($0.mime) } == nil ? 0 : 1)
@@ -317,17 +335,18 @@ private struct AssistantSendPreview: View {
                 Text("\(photoCount) photo\(photoCount == 1 ? "" : "s") included. Token estimates exclude photos and files.")
             }
             if let window, estimate + reserve > window {
-                Label("Estimated text and reply reserve exceed the reported window. Omit earlier messages or shorten your draft.", systemImage: "exclamationmark.triangle")
+                Label("Estimated text and reply reserve exceed the context window. Omit earlier messages or shorten your draft.", systemImage: "exclamationmark.triangle")
             }
-            LabeledContent("Earlier messages omitted", value: (studio.completeHistory.count - included.count).formatted())
-            LabeledContent("Earlier messages included", value: included.count.formatted())
+            let originals = included.count - (studio.activeContextSummary == nil ? 0 : 1)
+            LabeledContent("Earlier messages omitted", value: (studio.completeHistory.count - originals).formatted())
+            LabeledContent("Earlier messages included", value: originals.formatted())
             LabeledContent("Selected text", value: size.bytes.formatted() + " bytes")
             if size.tooLarge { Label("Above the 1 MB text limit", systemImage: "exclamationmark.circle").foregroundStyle(Ink.accent) }
-            if studio.completeHistory.filter({ $0.role == .user }).count > 3 {
+            if studio.activeContextSummary == nil && studio.completeHistory.filter({ $0.role == .user }).count > 3 {
                 Button("Keep only the last 3 exchanges") { studio.keepRecentExchanges(3) }
             }
         } header: { Text("Request size") } footer: {
-            Text("Text estimate uses about four UTF-8 bytes per token, not the model’s tokenizer. Provider framing and attachments are not counted. Reply reserve is for planning only, not an output cap. The separate 1 MB text safety limit still applies.")
+            Text("Estimates allow four UTF-8 bytes per token plus four tokens per message. Actual counts vary by model. Attachments and live lookups are excluded. The reserve leaves room for a reply without capping it. The separate 1 MB text limit still applies.")
         }
     }
 }

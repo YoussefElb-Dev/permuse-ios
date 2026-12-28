@@ -5,13 +5,19 @@ import SwiftUI
     @Published private(set) var items: [ImageStudioItem] = []
     @Published private(set) var ready = false
     @Published private(set) var busy = false
+    @Published private(set) var startedAt: Date?
     @Published private(set) var status = ""
     @Published private(set) var error: String?
 
     private let client: ImageStudioClient
+    private let didSave: @MainActor (UUID) -> Void
     private var job: Task<Void, Never>?
     private var generation = UUID()
-    init(client: ImageStudioClient = ImageStudioClient()) { self.client = client }
+    init(client: ImageStudioClient = ImageStudioClient(),
+         didSave: @escaping @MainActor (UUID) -> Void = { ImageStudioNotifications.notify($0) }) {
+        self.client = client
+        self.didSave = didSave
+    }
 
     func consumePromptSeed(from studio: Studio) -> String? {
         defer { studio.imagePromptSeed = nil }
@@ -38,10 +44,11 @@ import SwiftUI
         do { try recipe.validate(); key = try studio.vault.get(providerID) }
         catch { report(error is ImageStudioError ? error : ImageStudioError.credentials); return nil }
         let epoch = studio.privacyEpoch
-        let token = UUID(); generation = token; busy = true; error = nil
+        let token = UUID(), start = Date()
+        generation = token; startedAt = start; busy = true; error = nil
         status = editPNG == nil ? "Generating image…" : "Editing image…"
         job = Task {
-            defer { if generation == token { busy = false; job = nil } }
+            defer { if generation == token { startedAt = nil; busy = false; job = nil } }
             do {
                 try await gallery.checkCapacity()
                 let bytes = try await client.render(base: provider.base, key: key, recipe: recipe, editPNG: editPNG)
@@ -55,7 +62,10 @@ import SwiftUI
                     // Cancel can win on the UI actor just as the atomic save finishes.
                     try? await gallery.remove(item.id); return
                 }
-                items.insert(item, at: 0); status = "Saved to your gallery."
+                items.insert(item, at: 0)
+                let elapsed = Duration.seconds(max(0, Date().timeIntervalSince(start)))
+                status = "Saved to your gallery in \(elapsed.formatted(.time(pattern: .minuteSecond)))."
+                didSave(item.id)
             } catch {
                 guard !Task.isCancelled, generation == token else { return }
                 report(error)
@@ -66,7 +76,7 @@ import SwiftUI
 
     func cancel() {
         guard busy else { return }
-        generation = UUID(); job?.cancel(); job = nil; busy = false
+        generation = UUID(); job?.cancel(); job = nil; startedAt = nil; busy = false
         status = "Cancelled on this device. The provider may still finish the request."
     }
 

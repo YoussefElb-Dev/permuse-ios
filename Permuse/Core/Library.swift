@@ -44,6 +44,8 @@ struct Entry: Identifiable, Codable, Equatable {
     var id = UUID(); let role: Role; var text: String; var state: EntryState = .complete; var note: String?
     var photoIDs: [UUID]; var model: String?; var usage: TokenUsage?; var elapsed: Double?; var upload: StoredUpload?
     var interruption: ReplyInterruption?
+    var versions: ReplyVersions?
+    var replyScope: ReplyScope?
     var imageID: UUID? {
         get { photoIDs.first }
         set { photoIDs = newValue.map { [$0] } ?? [] }
@@ -58,6 +60,7 @@ struct Entry: Identifiable, Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case versions, replyScope
         case id, role, text, state, note, imageID, photoIDs, model, usage, elapsed, upload, interruption
     }
 
@@ -73,6 +76,8 @@ struct Entry: Identifiable, Codable, Equatable {
         model = try c.decodeIfPresent(String.self, forKey: .model); usage = try c.decodeIfPresent(TokenUsage.self, forKey: .usage)
         elapsed = try c.decodeIfPresent(Double.self, forKey: .elapsed); upload = try c.decodeIfPresent(StoredUpload.self, forKey: .upload)
         interruption = try c.decodeIfPresent(ReplyInterruption.self, forKey: .interruption)
+        versions = try c.decodeIfPresent(ReplyVersions.self, forKey: .versions)
+        replyScope = try c.decodeIfPresent(ReplyScope.self, forKey: .replyScope)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -83,6 +88,8 @@ struct Entry: Identifiable, Codable, Equatable {
         try c.encodeIfPresent(model, forKey: .model)
         try c.encodeIfPresent(usage, forKey: .usage); try c.encodeIfPresent(elapsed, forKey: .elapsed)
         try c.encodeIfPresent(upload, forKey: .upload); try c.encodeIfPresent(interruption, forKey: .interruption)
+        try c.encodeIfPresent(versions, forKey: .versions)
+        try c.encodeIfPresent(replyScope, forKey: .replyScope)
     }
 
     var canContinueInDraft: Bool {
@@ -90,6 +97,7 @@ struct Entry: Identifiable, Codable, Equatable {
     }
 }
 struct ChatThread: Identifiable, Codable, Equatable {
+    var followUps: [QueuedPrompt]? = nil
     var expiresAt: Date? = nil
     var suspendedBranch: SuspendedBranch? = nil
     var pinned: Bool? = nil // Older libraries omit this key.
@@ -122,6 +130,7 @@ struct Library: Codable, Equatable {
             for m in threads[t].messages.indices where threads[t].messages[m].state == .writing {
                 threads[t].messages[m].state = .stopped
                 threads[t].messages[m].note = "Interrupted when the app closed."
+                threads[t].messages[m].finishAlternative(success: false)
             }
         }
     }

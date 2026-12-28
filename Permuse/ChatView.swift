@@ -19,6 +19,11 @@ struct ChatView: View {
     @State private var readingSheet: ReadingSheet?
     @StateObject private var markStore = ReadingMarkStore()
     @State private var routeSheet = false
+    @AppStorage("chat.shortcuts") private var shortcuts = ComposerShortcut.standard
+    @AppStorage("chat.undoSend") private var undoSend = true
+    @State private var pendingSend: PendingChatSend?
+    @State private var queueAfter: UUID?
+    @State private var showingQueue = false
     @State private var sentReply: UUID?
     @State private var stops = 0
     @ReadingPreferences private var readingStyle
@@ -33,7 +38,7 @@ struct ChatView: View {
     private var longPressAction: ChatLongPressAction { ChatLongPressAction(rawValue: longPressActionRaw) ?? .menu }
     private var transcriptVisible: Bool {
         scenePhase == .active && studio.tab == .chat && !drawerObscuresChat && !studio.locked &&
-        readingSheet == nil && !toolsSheet && temporaryChat == nil && !routeSheet && branching == nil && renameThreadID == nil &&
+        readingSheet == nil && !toolsSheet && !showingQueue && !editingDraft && temporaryChat == nil && !routeSheet && branching == nil && renameThreadID == nil &&
         studio.assistantSheet == nil && !studio.showDraftSwitchConfirmation && studio.notice == nil
     }
 
@@ -44,7 +49,7 @@ struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !compactEditing { header.simultaneousGesture(dismissKeyboard) }
+            if !compactEditing { header.disabled(pendingSend != nil).simultaneousGesture(dismissKeyboard) }
             if let thread = studio.thread {
                 ChatTranscript(thread: thread, isVisible: transcriptVisible, searchTarget: $jumpTo, sentReply: sentReply,
                                readingSheet: $readingSheet, markStore: markStore, style: readingStyle,
@@ -59,10 +64,22 @@ struct ChatView: View {
                                    replyStarted()
                                })
                     .environment(\.chatReadingSize, readingSize)
+                    .disabled(pendingSend != nil)
+                    .allowsHitTesting(pendingSend == nil)
                     .simultaneousGesture(dismissKeyboard)
                     .id(thread.id)
-            } else { welcome.simultaneousGesture(dismissKeyboard) }
+            } else { welcome.simultaneousGesture(dismissKeyboard).disabled(pendingSend != nil) }
             composer
+                .sheet(isPresented: $showingQueue) {
+                    if let thread = studio.thread {
+                        FollowUpQueue(threadID: thread.id).environmentObject(studio)
+                    }
+                }
+                .onChange(of: studio.working) { _, current in
+                    if current == nil { advanceQueue() }
+                }
+                .onChange(of: transcriptVisible) { _, visible in if !visible { pauseSending() } }
+                .onDisappear { pauseSending() }
         }
         .canvas()
         #if DEBUG
@@ -82,7 +99,7 @@ struct ChatView: View {
             if sheet != nil { composing = false; reader.stop() }
         }
         .onChange(of: studio.locked) { _, locked in if locked { readingSheet = nil } }
-        .onChange(of: studio.privacyEpoch) { _, _ in readingSheet = nil }
+        .onChange(of: studio.privacyEpoch) { _, _ in readingSheet = nil; pauseSending() }
         .sheet(isPresented: $toolsSheet, onDismiss: {
             if let item = studio.pendingToolFromChat { studio.pendingToolFromChat = nil; studio.showAssistant(item) }
             studio.runDeferredSheetAction()
@@ -105,7 +122,7 @@ struct ChatView: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: sentReply)
         .sensoryFeedback(.selection, trigger: stops)
-        .onChange(of: studio.library.lastThread) { _, _ in reader.stop(); renameThreadID = nil; readingSheet = nil }
+        .onChange(of: studio.library.lastThread) { _, _ in reader.stop(); renameThreadID = nil; readingSheet = nil; pauseSending() }
         .onChange(of: studio.assistantSheet) { _, sheet in if sheet == .voice { reader.stop() } }
         .onChange(of: drawerObscuresChat) { _, open in if open { composing = false } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { reader.stop() } }
@@ -191,6 +208,16 @@ struct ChatView: View {
         }
         .accessibilityLabel("\(thread.title), provider and model, \(routeTitle)")
         .accessibilityIdentifier("route")
+        .contextMenu { quickModels }
+    }
+
+    @ViewBuilder private var quickModels: some View {
+        if studio.library.providers.contains(where: { !($0.favorites ?? []).isEmpty }) {
+            Section(studio.thread == nil ? "Favorite models" : "Copy draft to a new chat") {
+                FavoriteModelActions()
+            }
+        }
+        Button(studio.thread == nil ? "All models" : "Conversation route", systemImage: "list.bullet") { chooseRoute() }
     }
 
     private func conversationMenu(_ thread: ChatThread) -> some View {
@@ -248,20 +275,12 @@ struct ChatView: View {
                 ForEach(ReasoningEffort.allCases, id: \.self) { level in Text(level.title).tag(Optional(level)) }
             }
         } label: {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
-                    Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .medium))
-                    Text(selected).font(.subheadline.weight(.medium)).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+            ComposerGlyph(name: "slider.horizontal.3")
+                .overlay(alignment: .bottom) {
+                    if studio.reasoningEffort != nil {
+                        Circle().fill(Ink.accent).frame(width: 4, height: 4).padding(.bottom, 4)
+                    }
                 }
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 10).frame(height: 33)
-                .background(Ink.paper.opacity(0.065), in: Capsule())
-                .frame(minHeight: 44)
-                ComposerGlyph(name: "slider.horizontal.3")
-            }
-            .frame(maxWidth: heightClass == .compact ? 44 : nil)
-            .foregroundStyle(studio.reasoningEffort == nil ? Ink.muted : Ink.accent)
         }
         .accessibilityLabel("Reasoning effort")
         .accessibilityValue(selected)
@@ -356,6 +375,7 @@ struct ChatView: View {
         .buttonStyle(Press())
         .accessibilityLabel(empty ? "Connect a provider" : "Provider and model, \(routeTitle)")
         .accessibilityIdentifier(empty ? "connectProvider" : "route")
+        .contextMenu { if !empty { quickModels } }
     }
 
     private var usesNativeDock: Bool {
@@ -367,39 +387,69 @@ struct ChatView: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !compactEditing { composerContext }
-            ComposerPanel(focused: composing, busy: transcriptVisible && (studio.busyHere || !studio.pendingPhotoImports.isEmpty)) {
-                ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: placeholder)
-                    .focusedValue(\.permuseSendMessage, composing && (studio.canSend || studio.canRunOffline || studio.composerCommand != nil) ? send : nil)
-            } actions: {
-                Button { composing = false; toolsSheet = true } label: {
-                    ComposerGlyph(name: studio.inboxHasItems ? "tray.full.fill" : "plus")
-                }
-                .accessibilityLabel("Chat tools").accessibilityValue(studio.inboxHasItems ? "Shared items waiting" : "")
-                .accessibilityIdentifier("chat-tools")
-                ChatPhotoImportButtons(inline: true)
-                    .overlay(alignment: .topTrailing) {
-                        if compactEditing, !studio.draftPhotos.isEmpty {
-                            Text("\(studio.draftPhotos.count)").font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(Ink.canvas).frame(width: 16, height: 16)
-                                .background(Ink.paper, in: Circle()).allowsHitTesting(false)
-                        }
-                    }
-                if studio.routeProvider != nil, studio.routeModel != nil, !compactEditing {
-                    effortButton
-                }
-                Spacer(minLength: 2)
-                if compactEditing {
-                    Button { composing = false } label: { ComposerGlyph(name: "keyboard.chevron.compact.down") }
-                        .accessibilityLabel("Dismiss keyboard").accessibilityIdentifier("dismiss-keyboard")
-                } else { secondaryAction }
-                sendControl
+            if let pendingSend {
+                UndoSendBar(pending: pendingSend, undo: { pauseSending(); composing = true },
+                            commit: { commit(pendingSend) })
+            } else {
+                if !compactEditing { composerContext }
+                if !studio.followUps.isEmpty || studio.canEnqueue { queueControls }
+                messagePanel
             }
         }
         .buttonStyle(Press())
         .bottomPillWidth(nativeDock: usesNativeDock)
         .padding(.top, 4)
         .padding(.bottom, heightClass == .compact ? 2 : 8)
+    }
+
+    private var messagePanel: some View {
+        ComposerPanel(focused: composing, busy: transcriptVisible && (studio.busyHere || !studio.pendingPhotoImports.isEmpty)) {
+            ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: placeholder)
+                .focusedValue(\.permuseSendMessage, composing && (studio.canSend || studio.canRunOffline || studio.composerCommand != nil) ? send : nil)
+        } actions: {
+            Button { composing = false; toolsSheet = true } label: {
+                ComposerGlyph(name: studio.inboxHasItems ? "tray.full.fill" : "plus")
+            }
+            .accessibilityLabel("Chat tools").accessibilityValue(studio.inboxHasItems ? "Shared items waiting" : "")
+            .accessibilityIdentifier("chat-tools")
+            ForEach(visibleShortcuts) { item in
+                Spacer(minLength: 0)
+                shortcut(item)
+            }
+            if compactEditing {
+                Spacer(minLength: 0)
+                Button { composing = false } label: { ComposerGlyph(name: "keyboard.chevron.compact.down") }
+                    .accessibilityLabel("Dismiss keyboard").accessibilityIdentifier("dismiss-keyboard")
+            }
+            Spacer(minLength: 0)
+            sendControl
+        }
+    }
+
+    private var visibleShortcuts: [ComposerShortcut] {
+        ComposerShortcut.visible(shortcuts).filter { action in
+            if compactEditing { return action == .photos }
+            return action != .effort || (studio.routeProvider != nil && studio.routeModel != nil)
+        }
+    }
+
+    @ViewBuilder private func shortcut(_ item: ComposerShortcut) -> some View {
+        switch item {
+        case .photos:
+            ChatPhotoImportButtons(inline: true)
+                .overlay(alignment: .topTrailing) {
+                    if compactEditing, !studio.draftPhotos.isEmpty {
+                        Text("\(studio.draftPhotos.count)").font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Ink.canvas).frame(width: 16, height: 16)
+                            .background(Ink.paper, in: Circle()).allowsHitTesting(false)
+                    }
+                }
+        case .effort: effortButton
+        case .voice: secondaryAction
+        case .favorites:
+            Menu { quickModels } label: { ComposerGlyph(name: "star") }
+                .accessibilityLabel("Favorite models").accessibilityIdentifier("quick-favorites")
+        }
     }
 
     private var placeholder: LocalizedStringKey {
@@ -411,6 +461,7 @@ struct ChatView: View {
     }
 
     @ViewBuilder private var composerContext: some View {
+        if heightClass != .compact { ChatContextMeter() }
         if reader.active != nil {
             Button { reader.stop() } label: {
                 Label("Stop reading aloud", systemImage: "stop.circle")
@@ -485,6 +536,7 @@ struct ChatView: View {
     }
 
     private func send() {
+        guard pendingSend == nil else { return }
         if studio.canRunOffline { composing = false; studio.send(); return }
         if let command = studio.composerCommand {
             composing = false
@@ -492,8 +544,64 @@ struct ChatView: View {
             return
         }
         guard studio.canSend else { return }
+        if undoSend {
+            pendingSend = PendingChatSend(studio, queued: false)
+            composing = false
+        } else {
+            studio.send()
+            replyStarted()
+        }
+    }
+
+    private func pauseSending() {
+        pendingSend = nil
+        queueAfter = nil
+    }
+
+    private func commit(_ pending: PendingChatSend) {
+        guard pendingSend?.id == pending.id else { return }
+        pauseSending()
+        guard transcriptVisible, pending.matches(studio) else { return }
         studio.send()
         replyStarted()
+        if pending.queued, studio.busyHere, !studio.followUps.isEmpty {
+            queueAfter = studio.thread?.messages.last?.id
+        }
+    }
+
+    private var queueControls: some View {
+        HStack(spacing: 12) {
+            if !studio.followUps.isEmpty {
+                Button {
+                    composing = false; queueAfter = nil; showingQueue = true
+                } label: {
+                    Label("\(studio.followUps.count) queued", systemImage: "list.bullet")
+                        .frame(minHeight: 44)
+                }.accessibilityIdentifier("open-queue")
+            }
+            Spacer(minLength: 0)
+            if studio.canEnqueue {
+                let automatic = (studio.followUps.isEmpty || queueAfter != nil) && studio.allowsQueueAdvance(studio.draft)
+                Button(automatic ? "Queue & send next" : "Add to queue") {
+                    if studio.enqueueFollowUp(), automatic { queueAfter = studio.thread?.messages.last?.id }
+                }.frame(minHeight: 44).accessibilityIdentifier("enqueue")
+            } else if queueAfter != nil {
+                Button("Pause") { queueAfter = nil }.frame(minHeight: 44)
+            } else if studio.working == nil, let next = studio.followUps.first, studio.draft.isEmpty,
+                      studio.draftPhotos.isEmpty, studio.uploadDraft == nil {
+                Button("Load next") { if studio.loadFollowUp(next.id) { composing = true } }.frame(minHeight: 44)
+            }
+        }.font(.subheadline.weight(.medium)).padding(.horizontal, 12).floating(20)
+    }
+
+    private func advanceQueue() {
+        guard let expected = queueAfter else { return }
+        queueAfter = nil
+        guard transcriptVisible,
+              let last = studio.thread?.messages.last, last.id == expected, last.state == .complete,
+              let next = studio.followUps.first, studio.allowsQueueAdvance(next.text), studio.loadFollowUp(next.id) else { return }
+        composing = false
+        pendingSend = PendingChatSend(studio, queued: true)
     }
 
     private func replyStarted() {
@@ -669,6 +777,14 @@ private struct ChatTranscript: View {
                     .equatable()
                     .accessibilityActions { messageMenu(entry) }
                     .modifier(ChatMessageLongPressModifier(quickAction: quickAction, menuItems: { messageMenu(entry) }))
+                    .modifier(ReplySwipe(entry: entry, inAnswer: true))
+                if entry.role == .assistant, entry.state == .complete,
+                   entry.versions != nil || entry.id == thread.messages.last?.id {
+                    ReplyVersionControls(entry: entry, latest: entry.id == thread.messages.last?.id)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .modifier(ReplySwipe(entry: entry, inAnswer: false))
+                }
                 if style.suggestions, entry.role == .assistant, entry.state == .complete,
                    entry.id == thread.messages.last?.id, studio.routeProvider != nil, !studio.excludedTurnIDs.contains(entry.id) {
                     ReadingFollowUpChips(entry: entry, threadID: thread.id, focus: reply)
@@ -922,6 +1038,15 @@ struct RouteSheet: View {
                             Text(studio.routeProvider?.name ?? t.route.providerName)
                             if let p = studio.routeProvider { Text(p.base).font(.system(.footnote, design: .monospaced)).foregroundStyle(Ink.muted) }
                             NoteBox(icon: "pin", text: "This chat stays with its original provider and model.")
+                            if !studio.ephemeral, studio.library.providers.contains(where: { !($0.favorites ?? []).isEmpty }) {
+                                Menu {
+                                    FavoriteModelActions { dismiss() }
+                                } label: {
+                                    Label("Copy draft to a favorite model", systemImage: "star").frame(minHeight: 44)
+                                }
+                                Text("Starts a new chat with your draft and attachments. Earlier messages stay here.")
+                                    .font(.footnote).foregroundStyle(Ink.muted)
+                            }
                             if !studio.ephemeral, !studio.draftPhotos.isEmpty {
                                 NavigationLink {
                                     ModelList(fixed: nil, copyingFrom: t.id) { dismiss() }

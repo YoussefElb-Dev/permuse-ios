@@ -22,26 +22,23 @@ enum Shield {
 }
 
 struct ContextPlan {
-    let older: [Entry]
+    private let history: [Entry]
+    private let keep: Int
     let estimated: Int
     let remaining: Int?
-    init(history: [Entry], instructions: String, draft: String, window: Int?, reserve: Int) {
-        let size = ChatInputSize(instructions: instructions, history: history, question: draft)
-        let estimate = (size.bytes + 3) / 4 + 4 * (history.count + 1)
+    init(history: [Entry], instructions: String, draft: String, window: Int?, reserve: Int, keeping exchanges: Int = 3) {
+        self.history = history
+        keep = max(1, exchanges)
+        let size = ChatInputSize(instructions: instructions, history: history,
+                                 question: draft.trimmingCharacters(in: .whitespacesAndNewlines))
+        let estimate = (size.bytes + 3) / 4 + 4 * (history.count + 1 + (instructions.isEmpty ? 0 : 1))
         estimated = estimate
         remaining = window.flatMap { $0 > 0 ? $0 - estimate - max(0, reserve) : nil }
+    }
+    // The composer updates on every keystroke. Only the summary editor needs the prefix.
+    var older: [Entry] {
         let questions = history.indices.filter { history[$0].role == .user }
-        older = questions.count > 3 ? Array(history[..<questions[questions.count - 3]]) : []
+        return questions.count > keep ? Array(history[..<questions[questions.count - keep]]) : []
     }
-    // Extractive, not generative. Sample across the prefix rather than silently dropping its end.
-    var digest: String {
-        let strideSize = max(1, (older.count + 11) / 12)
-        return stride(from: 0, to: older.count, by: strideSize).compactMap { i -> String? in
-            let entry = older[i]
-            let text = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { return nil }
-            let excerpt = text.prefix(180).prefix { !$0.isNewline }
-            return (entry.role == .user ? "Q: " : "A: ") + excerpt + (text.count > excerpt.count ? "…" : "")
-        }.joined(separator: "\n")
-    }
+    var digest: String { ChatContextSummary.excerpts(from: older) }
 }

@@ -16,6 +16,7 @@ import UserNotifications
         didSet { if !ephemeral { UserDefaults.standard.set(queuedChats.map { $0.uuidString }, forKey: "chat.outboxIDs") } }
     }
     @Published var excludedTurnIDs = Set<UUID>()
+    @Published var contextSummary: ChatContextSummary?
     @Published var includeInstructions = true
     @Published var autoLocationEnabled: Bool {
         didSet {
@@ -97,6 +98,9 @@ import UserNotifications
     }
     func relockProjects() {
         guard hasProtectedProjects else {return}
+        // Keep an unrelated public chat's applied summary across project relock.
+        let summary = activeContextSummary
+        contextSummary = nil
         assistantSheet = nil; pendingToolFromChat = nil; imagePromptSeed = nil; assistantInput = nil
         if let working,library.threads.first(where:{$0.id==working}).map({projectPrivacy.protectedProjects.contains($0.project ?? UUID())}) == true {stop()}
         checkpoint()
@@ -106,10 +110,13 @@ import UserNotifications
         let wasProtected = thread.map { projectPrivacy.protectedProjects.contains($0.project ?? UUID()) } == true
         shieldApproval = nil; unlockedProjects.removeAll(); privacyEpoch += 1
         if wasProtected {
+            excludedTurnIDs.removeAll(); includeInstructions = true
             library.lastThread = nil; focusEntry = nil
             if ephemeral { draftPhotos = photoDrafts["new"] ?? []; uploadDraft = uploadDrafts["new"] }
             else { loadDraftAttachments() }
             draft = drafts["new"] ?? ""
+        } else if let summary {
+            contextSummary = summary.rebound(to: privacyEpoch)
         }
     }
     var visibleDrives: [DriveGrant] { (library.driveGrants ?? []).filter {canAccess($0.project)} }
@@ -213,7 +220,7 @@ import UserNotifications
             library.draftText = nil; library.draftPhotos = nil; library.draftUploads = nil
             draft = ""; draftPhotos = []; uploadDraft = nil; sharedDrafts.removeAll(); hasSharedFiles = false
             pendingInstructions = nil; pendingEffort = nil; focusEntry = nil
-            excludedTurnIDs.removeAll(); includeInstructions = true
+            excludedTurnIDs.removeAll(); includeInstructions = true; contextSummary = nil
             assistantSheet = nil; pendingToolFromChat = nil; imagePromptSeed = nil; assistantInput = nil
             shieldApproval = nil; unlockedProjects.removeAll(); privacyEpoch += 1
             notice = "The damaged library was copied to a recovery file. Permuse is ready with an empty library."
@@ -258,7 +265,7 @@ import UserNotifications
         shieldApproval = nil
         loadDraftAttachments()
         if switched {
-            excludedTurnIDs.removeAll(); includeInstructions = true; focusEntry = nil
+            excludedTurnIDs.removeAll(); includeInstructions = true; contextSummary = nil; focusEntry = nil
             assistantInput = nil; pendingInstructions = nil; pendingEffort = nil
             draft = canAccessCurrentDraft ? drafts[draftKey] ?? thread?.sharedText ?? "" : ""
         }
@@ -442,7 +449,7 @@ import UserNotifications
         guard supported, !locked, !ephemeral,
               let i = library.providers.firstIndex(where: { $0.id == id && $0.selected == model }) else { return }
         var capabilities = library.providers[i].modelCapabilities ?? [:]
-        capabilities[model] = ModelCapabilities(supportsImages: true, contextWindow: capabilities[model]?.contextWindow)
+        capabilities[model, default: ModelCapabilities()].supportsImages = true
         library.providers[i].modelCapabilities = capabilities
         persist()
     }
@@ -549,7 +556,7 @@ import UserNotifications
         }
         guard saved else { return false }
         draftSession = UUID()
-        if oldID != id { shieldApproval = nil; excludedTurnIDs.removeAll(); includeInstructions = true; assistantInput = nil; imagePromptSeed = nil }
+        if oldID != id { shieldApproval = nil; excludedTurnIDs.removeAll(); includeInstructions = true; contextSummary = nil; assistantInput = nil; imagePromptSeed = nil }
         tab = .chat
         return true
     }
@@ -617,6 +624,66 @@ import UserNotifications
         }) else {
             throw LocalFailure("The new draft could not be saved. Your current draft is unchanged.")
         }
+    }
+
+    func switchToFavorite(_ route: ChatRoute) throws {
+        guard !locked, !ephemeral, working == nil, !preparingBrief, pendingPhotoImports.isEmpty,
+              library.lastThread == thread?.id, !draftAttachmentsUnavailable,
+              let destination = provider(route.providerID), destination.favorites?.contains(route.model) == true,
+              destination.models.contains(route.model) else { throw LocalFailure("This favorite is no longer available.") }
+        if !draftPhotos.isEmpty || uploadDraft.flatMap({ UploadContent.imageType($0.mime) }) != nil {
+            guard destination.supportsImages(route.model) != false else { throw LocalFailure("This model cannot accept the attached photos.") }
+        }
+        guard uploadDraft == nil || destination.fileParts == true else { throw LocalFailure("Choose a provider that accepts original files.") }
+        if let source = thread {
+            let copy = ChatThread(project: source.project, sharedText: draft, route: route,
+                                  title: "Draft · " + ModelName.display(route.model))
+            let photos = draftPhotos, file = uploadDraft
+            guard openCreated(copy, keepSource: true, configure: {
+                draftPhotos = photos; uploadDraft = file
+            }) else { throw LocalFailure("Could not copy the draft.") }
+        } else {
+            try useModel(route.model, provider: route.providerID)
+            shieldApproval = nil
+        }
+    }
+
+    var followUps: [QueuedPrompt] { thread?.followUps ?? [] }
+    // Advancing is opt-in for text follow-ups in the visible chat. Never
+    // implicitly send media, a location lookup, or previously omitted turns.
+    func allowsQueueAdvance(_ text: String) -> Bool {
+        guard let thread, let reply = thread.messages.last, reply.role == .assistant, reply.versions == nil,
+              reply.state == .writing || reply.state == .complete,
+              let scope = reply.replyScope, scope.omitted.isEmpty, scope.instructions, !scope.condensed,
+              !ephemeral, !locked, !RequestPolicy.localOnly, routeProvider != nil, pendingPhotoImports.isEmpty,
+              contextSummary == nil, excludedTurnIDs.isEmpty, includeInstructions,
+              !(autoLocationEnabled && LiveLocationIntent.needsLocation(text)),
+              AssistantCommand.parse(text, hasAttachments: false) == nil, OfflineCommand.parse(text) == nil,
+              !thread.messages.contains(where: { !$0.photoIDs.isEmpty || $0.upload != nil }) else { return false }
+        return true
+    }
+    var canEnqueue: Bool {
+        guard !ephemeral, !locked, busyHere, thread != nil, pendingPhotoImports.isEmpty,
+              !draftAttachmentsUnavailable, draftPhotos.isEmpty, uploadDraft == nil,
+              !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, draft.utf8.count <= 100_000,
+              offlineCommand == nil, AssistantCommand.parse(draft, hasAttachments: false) == nil else { return false }
+        return true
+    }
+    @discardableResult func enqueueFollowUp() -> Bool {
+        guard canEnqueue else { return false }
+        return updateFollowUps(followUps + [QueuedPrompt(text: draft)], replacingDraft: "")
+    }
+    @discardableResult func updateFollowUps(_ items: [QueuedPrompt], replacingDraft: String? = nil) -> Bool {
+        guard !locked, !ephemeral, let thread, let i = library.threads.firstIndex(where: { $0.id == thread.id }) else { return false }
+        return changeDraft {
+            library.threads[i].followUps = items.isEmpty ? nil : items
+            if let replacingDraft { draft = replacingDraft }
+        }
+    }
+    func loadFollowUp(_ id: UUID) -> Bool {
+        guard !hasUnsentDraft, pendingPhotoImports.isEmpty, !draftAttachmentsUnavailable,
+              let item = followUps.first(where: { $0.id == id }) else { return false }
+        return updateFollowUps(followUps.filter { $0.id != id }, replacingDraft: item.text)
     }
 
     func requestOpen(_ id: UUID?, afterOpen: @escaping () -> Void = {}) {
@@ -777,6 +844,7 @@ import UserNotifications
               let userIndex = library.threads[threadIndex].messages[..<failedIndex].lastIndex(where: { $0.role == .user }),
               routeProvider != nil, routeModel != nil else { return false }
         let source = library.threads[threadIndex].messages[userIndex]
+        let scope = library.threads[threadIndex].messages[failedIndex].replyScope
         let photos: [Data]
         let file: UploadContent?
         do {
@@ -791,6 +859,11 @@ import UserNotifications
         guard persist() else { return false }
         let savedLibrary = library
         let savedDraft = draft, savedPhotos = draftPhotos, savedUpload = uploadDraft
+        let savedExclusions = excludedTurnIDs, savedInstructions = includeInstructions
+        if let scope {
+            excludedTurnIDs.formUnion(scope.omitted)
+            includeInstructions = includeInstructions && scope.instructions
+        }
         library.threads[threadIndex].messages.removeSubrange(userIndex...failedIndex)
         draft = source.text
         draftPhotos = photos
@@ -798,6 +871,7 @@ import UserNotifications
         send(retrying: source.id)
         guard working == threadID else {
             library = savedLibrary
+            excludedTurnIDs = savedExclusions; includeInstructions = savedInstructions
             draft = savedDraft; draftPhotos = savedPhotos; uploadDraft = savedUpload
             return false
         }
@@ -805,6 +879,70 @@ import UserNotifications
         if !ephemeral { disk.pruneImages(for: library) }
         return true
     }
+    func selectReplyVersion(entryID: UUID, position: Int) {
+        guard !locked, working == nil, let thread, let i = library.threads.firstIndex(where: { $0.id == thread.id }),
+              let m = thread.messages.firstIndex(where: { $0.id == entryID }),
+              let versions = thread.messages[m].versions, (0...versions.others.count).contains(position),
+              position != versions.index else { return }
+        if activeContextSummary?.sourceIDs.contains(entryID) == true {
+            notice = "This answer is in your summary. Undo the summary in Send preview before switching answers."
+            return
+        }
+        _ = changeDraft { library.threads[i].messages[m].selectAlternative(position) }
+        shieldApproval = nil
+    }
+
+    /// Rebuild from the saved user turn, never from the live composer. Older
+    /// replies lack an omission record, so only their direct prompt is replayed.
+    func prepareRegeneration(_ entryID: UUID) throws -> ReviewedSend {
+        guard !locked, !ephemeral, !preparingBrief, working == nil, pendingPhotoImports.isEmpty,
+              let thread, let reply = thread.messages.last, reply.id == entryID, reply.state == .complete,
+              reply.role == .assistant, let source = thread.messages.dropLast().last, source.role == .user,
+              source.state == .complete, !excludedTurnIDs.contains(source.id),
+              let provider = routeProvider, let model = routeModel else {
+            throw LocalFailure("The original prompt is unavailable or excluded from this request.")
+        }
+        let scope = reply.replyScope
+        let allowed = Set(includedHistory.map(\.id))
+        let history = thread.messages.dropLast(2).filter {
+            $0.state == .complete && allowed.contains($0.id) && scope?.omitted.contains($0.id) == false
+        }
+        let instructions = includeInstructions && scope?.instructions == true ? turnInstructions : ""
+        let photos = try source.photoIDs.map(loadPhoto)
+        let file = try source.upload.map { try disk.upload($0) }
+        let turns = try buildTurns(provider: provider, model: model, question: source.text, draftPhotos: photos,
+                                   uploadDraft: file, instructions: instructions, history: history)
+        return ReviewedSend(provider: provider, model: model, threadID: thread.id, epoch: privacyEpoch, temporary: false,
+                            effort: reasoningEffort, history: history, instructions: instructions, turns: turns)
+    }
+
+    func regenerate(_ entryID: UUID, approved request: ReviewedSend, approveSensitive: Bool = false) throws {
+        let current = try prepareRegeneration(entryID)
+        guard current.turns == request.turns, current.provider == request.provider,
+              current.model == request.model, current.threadID == request.threadID, current.effort == request.effort,
+              current.epoch == request.epoch, let id = current.threadID,
+              let i = library.threads.firstIndex(where: { $0.id == id }), let m = library.threads[i].messages.indices.last
+        else { throw LocalFailure("The request changed. Review it again.") }
+        try RequestPolicy.checkNetwork()
+        guard !(client is PortalClient && ConnectionState.shared.offline) else { throw LocalFailure("Reconnect before regenerating.") }
+        let p = current.provider
+        let base = try Endpoint.base(p.base), key = try vault.get(p.id)
+        try checkChatLimit(p, model: current.model, turns: current.turns)
+        // Approval is limited to the displayed request and never transfers to the draft.
+        shieldApproval = approveSensitive ? current : nil
+        defer { shieldApproval = nil }
+        try validateShield(current.turns, provider: p, model: current.model)
+        let omitted = Set(library.threads[i].messages.dropLast(2).map(\.id)).subtracting(current.history.map(\.id))
+        guard changeDraft({
+            library.threads[i].messages[m].beginAlternative()
+            library.threads[i].messages[m].replyScope = ReplyScope(omitted: omitted, instructions: !current.instructions.isEmpty, condensed: false)
+        }) else {
+            throw LocalFailure("Could not save the previous reply.")
+        }
+        startReply(in: id, provider: p, model: current.model, base: base, key: key, context: current.turns,
+                   effort: current.effort, wantsLiveLocation: false, wantsLiveWeather: false)
+    }
+
     func deleteSource(_ source:SourceFile) {
         guard !ephemeral, !locked,canAccess(source.project) else {return}
         updateBench { $0.files.removeAll { $0.id == source.id } }
@@ -988,7 +1126,7 @@ import UserNotifications
         }
     }
     var completeHistory: [Entry] { thread?.messages.filter { $0.state == .complete } ?? [] }
-    var includedHistory: [Entry] { completeHistory.filter { !excludedTurnIDs.contains($0.id) } }
+    var includedHistory: [Entry] { contextHistory }
     func keepRecentExchanges(_ count: Int) {
         let history = completeHistory
         let questions = history.indices.filter { history[$0].role == .user }
@@ -1012,9 +1150,12 @@ import UserNotifications
         var imageBytes: Int { turns.reduce(0) { $0 + $1.imageBytes } }
     }
     private func prepareTurns(provider p: Provider, model: String, question: String) throws -> [Turn] {
+        try buildTurns(provider: p, model: model, question: question, draftPhotos: draftPhotos, uploadDraft: uploadDraft,
+                       instructions: includeInstructions ? turnInstructions : "", history: includedHistory)
+    }
+    private func buildTurns(provider p: Provider, model: String, question: String, draftPhotos: [Data],
+                            uploadDraft: UploadContent?, instructions: String, history: [Entry]) throws -> [Turn] {
         var context: [Turn] = []
-        let instructions = includeInstructions ? turnInstructions : ""
-        let history = includedHistory
         let originalImage = uploadDraft.flatMap { UploadContent.imageType($0.mime) } != nil
         if p.supportsImages(model) == false,
            !draftPhotos.isEmpty || originalImage || history.contains(where: {
@@ -1069,7 +1210,7 @@ import UserNotifications
     }
     @discardableResult func queueForReview() -> Bool {
         guard !ephemeral, canSend, let provider = routeProvider, let model = routeModel else { return false }
-        guard excludedTurnIDs.isEmpty, includeInstructions else {
+        guard excludedTurnIDs.isEmpty, includeInstructions, contextSummary == nil else {
             notice = "Outbox stores drafts, not one-time exclusions. Keep this draft here and use Send preview when online."
             return false
         }
@@ -1135,7 +1276,11 @@ import UserNotifications
             var prompt = Entry(role:.user,text:question,photoIDs:attachIDs,upload:uploadRef)
             if let entryID { prompt.id = entryID }
             chat.messages.append(prompt)
-            chat.messages.append(Entry(role:.assistant,text:"",state:.writing))
+            var reply = Entry(role: .assistant, text: "", state: .writing)
+            let included = Set(includedHistory.map(\.id))
+            reply.replyScope = ReplyScope(omitted: Set(completeHistory.map(\.id)).subtracting(included),
+                                          instructions: includeInstructions, condensed: activeContextSummary != nil)
+            chat.messages.append(reply)
             var candidate = library
             if let index = candidate.threads.firstIndex(where: { $0.id == id }) { candidate.threads[index] = chat }
             else { candidate.threads.insert(chat, at: 0) }
@@ -1171,13 +1316,18 @@ import UserNotifications
         shieldApproval = nil
         if !ephemeral && entryID == nil { queuedChats.remove(id) }
         inFlightDisclosure = nil
-        excludedTurnIDs.removeAll(); includeInstructions = true
+        excludedTurnIDs.removeAll(); includeInstructions = true; contextSummary = nil
         draft = ""; draftPhotos = []; uploadDraft = nil
         if entryID == nil { photoDrafts[oldKey] = nil; uploadDrafts[oldKey] = nil }
+        let wantsLiveLocation = reviewed == nil && !ephemeral && autoLocationEnabled && LiveLocationIntent.needsLocation(question)
+        startReply(in: id, provider: p, model: model, base: base, key: key, context: context, effort: effort,
+                   wantsLiveLocation: wantsLiveLocation, wantsLiveWeather: wantsLiveLocation && LiveLocationIntent.needsWeather(question))
+    }
+
+    private func startReply(in id: UUID, provider p: Provider, model: String, base: URL, key: String,
+                            context: [Turn], effort: ReasoningEffort?, wantsLiveLocation: Bool, wantsLiveWeather: Bool) {
         responseStart = Date()
         let token = UUID(); ticket = token; working = id
-        let wantsLiveLocation = reviewed == nil && !ephemeral && autoLocationEnabled && LiveLocationIntent.needsLocation(question)
-        let wantsLiveWeather = wantsLiveLocation && LiveLocationIntent.needsWeather(question)
         resolvingLiveContext = wantsLiveLocation
         response = Task { [weak self, client] in
             guard let self, self.ticket == token, !Task.isCancelled else { return }
@@ -1245,8 +1395,12 @@ import UserNotifications
             let row = library.threads[i].messages[m]; var route = library.threads[i].route
             route = ChatRoute(providerID:route.providerID,providerName:route.providerName,model:row.model ?? route.model)
             var b = library.workbench ?? Workbench(); let prior = b.month.compactMap(b.estimate).reduce(0,+)
-            b.events.append(.init(id:row.id,date:Date(),route:route,tokens:row.usage,disclosure:state == .complete || info != nil ? inFlightDisclosure : nil)); library.workbench = b
+            b.events.append(.init(id:row.versions?.requestID ?? row.id,date:Date(),route:route,tokens:row.usage,disclosure:state == .complete || info != nil ? inFlightDisclosure : nil)); library.workbench = b
             if b.budget > 0 && prior < b.budget && b.month.compactMap(b.estimate).reduce(0,+) >= b.budget { notice = "Estimated spending reached your monthly budget." }
+        }
+        if library.threads[i].messages[m].versions != nil {
+            library.threads[i].messages[m].finishAlternative(success: state == .complete)
+            if state != .complete { notice = note ?? "The previous answer was kept." }
         }
         library.threads[i].updated = Date(); ticket = nil; working = nil; response = nil; persist()
         if UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification:.announcement,argument: state == .complete ? "Reply complete" : (note ?? "Reply stopped")) }

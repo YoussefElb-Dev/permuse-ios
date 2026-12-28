@@ -1,0 +1,127 @@
+import SwiftUI
+
+@MainActor extension Studio {
+    var activeContextSummary: ChatContextSummary? {
+        guard !locked, let summary = contextSummary, let thread,
+              summary.applies(to: thread, epoch: privacyEpoch, excluded: excludedTurnIDs) else { return nil }
+        return summary
+    }
+
+    var contextHistory: [Entry] {
+        let included = completeHistory.filter { !excludedTurnIDs.contains($0.id) }
+        guard let summary = activeContextSummary else { return included }
+        return [summary.reference] + included
+    }
+
+    @discardableResult func useContextSummary(_ summary: ChatContextSummary) -> Bool {
+        guard !locked, working == nil, thread?.id == summary.threadID, privacyEpoch == summary.epoch,
+              activeContextSummary == nil, includedHistory.starts(with: summary.source) else { return false }
+        shieldApproval = nil
+        excludedTurnIDs.formUnion(summary.sourceIDs)
+        contextSummary = summary
+        return true
+    }
+
+    func undoContextSummary() {
+        guard let summary = activeContextSummary else { return }
+        shieldApproval = nil
+        contextSummary = nil
+        // Preserve exclusions made before the summary and later changes to recent turns.
+        excludedTurnIDs.subtract(summary.sourceIDs)
+    }
+}
+
+/// Open the same send preview used for exact request review. The meter never
+/// opens a sidecar, contacts a provider, or assumes a window for an unknown ID.
+struct ChatContextMeter: View {
+    @EnvironmentObject private var studio: Studio
+    @AppStorage("chat.replyReserve") private var reserve = 1024
+    @AppStorage("chat.contextWindows") private var limits = Data()
+
+    var body: some View {
+        if !studio.locked, !studio.ephemeral, !studio.busyHere, studio.thread?.id == studio.library.lastThread,
+           let provider = studio.routeProvider, let model = studio.routeModel,
+           studio.thread?.messages.isEmpty == false || !studio.draft.isEmpty || !studio.draftPhotos.isEmpty || studio.uploadDraft != nil {
+            let history = studio.includedHistory
+            let window = ContextWindowSettings.limit(provider: provider, model: model, data: limits)
+            let plan = ContextPlan(history: history, instructions: studio.includeInstructions ? studio.turnInstructions : "",
+                                   draft: studio.draft, window: window, reserve: reserve)
+            let media = !studio.draftPhotos.isEmpty || studio.uploadDraft != nil || history.contains { !$0.photoIDs.isEmpty || $0.upload != nil }
+            let summary = studio.activeContextSummary != nil
+            let detail = label(plan: plan, media: media)
+            Button { studio.showAssistant(.preview) } label: {
+                HStack(spacing: 8) {
+                    if summary { Image(systemName: "text.alignleft") }
+                    Text(summary ? "Summary" : "Context").fontWeight(.medium)
+                    if let window, window > 0 {
+                        ProgressView(value: min(1, Double(plan.estimated + reserve) / Double(window)))
+                            .tint((plan.remaining ?? 0) < 0 ? Ink.ember : Ink.accent)
+                    } else { Spacer(minLength: 0) }
+                    Text(verbatim: detail).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                    Image(systemName: "chevron.right").font(.caption2)
+                }
+                .font(.caption)
+                .foregroundStyle((plan.remaining ?? 0) < 0 ? Ink.ember : Ink.muted)
+                .padding(.horizontal, 10).frame(minHeight: 30).contentShape(Rectangle())
+            }
+            .accessibilityLabel(summary ? "Summary active. Context estimate" : "Context estimate")
+            .accessibilityValue(detail)
+            .accessibilityHint("Review the text budget, earlier messages and summary.")
+            .accessibilityIdentifier("chat-context-meter")
+        }
+    }
+
+    private func label(plan: ContextPlan, media: Bool) -> String {
+        let suffix = media ? " · text only" : ""
+        if let remaining = plan.remaining {
+            return "≈" + abs(remaining).formatted() + (remaining < 0 ? " over" : " tokens left") + suffix
+        }
+        return "≈" + plan.estimated.formatted() + " tokens used" + suffix
+    }
+}
+
+enum ContextWindowSettings {
+    static func limit(provider: Provider, model: String, data: Data) -> Int? {
+        if let reported = provider.contextWindow(model), reported > 0 { return reported }
+        guard !data.isEmpty else { return nil }
+        let limits = (try? JSONDecoder().decode([String: Int].self, from: data)) ?? [:]
+        return limits[key(provider, model)].flatMap { (1...100_000_000).contains($0) ? $0 : nil }
+    }
+
+    static func update(provider: Provider, model: String, data: Data, value: Int?) -> Data {
+        var limits = (try? JSONDecoder().decode([String: Int].self, from: data)) ?? [:]
+        limits[key(provider, model)] = value
+        return (try? JSONEncoder().encode(limits)) ?? data
+    }
+
+    private static func key(_ provider: Provider, _ model: String) -> String {
+        provider.id.uuidString + ":" + model
+    }
+}
+
+struct ManualContextWindow: View {
+    let provider: Provider
+    let model: String
+    @Binding var limits: Data
+    @State private var entry = ""
+    private var current: Int? { ContextWindowSettings.limit(provider: provider, model: model, data: limits) }
+    var body: some View {
+        DisclosureGroup(current.map { "Custom window · " + $0.formatted() + " tokens" } ?? "Set this model’s context window") {
+            Text("This provider did not report a context window. Enter the token limit for this model to see estimated space remaining.")
+                .font(.footnote).foregroundStyle(Ink.muted)
+            TextField("Token limit", text: $entry)
+                .keyboardType(.numberPad).accessibilityIdentifier("context-window-input")
+            Button("Save token limit") {
+                limits = ContextWindowSettings.update(provider: provider, model: model, data: limits, value: Int(entry))
+            }
+            .disabled(!(1...100_000_000).contains(Int(entry) ?? 0))
+            if current != nil {
+                Button("Clear custom limit") {
+                    entry = ""
+                    limits = ContextWindowSettings.update(provider: provider, model: model, data: limits, value: nil)
+                }
+            }
+        }
+        .onAppear { if let current { entry = String(current) } }
+    }
+}

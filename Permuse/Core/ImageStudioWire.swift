@@ -18,17 +18,45 @@ enum ImageStudioQuality: String, CaseIterable, Codable, Sendable {
     case automatic, low, medium, high, standard, hd
 }
 
+/// Style instructions travel in the prompt so compatible providers need no
+/// extra request fields. Keep the original text editable in the gallery.
+enum ImageStudioStyle: String, CaseIterable, Codable, Sendable {
+    case cinematic = "Cinematic", realistic = "Realistic", anime = "Anime"
+    case watercolor = "Watercolor", illustration = "Illustration", ink = "Ink"
+
+    var instruction: String {
+        switch self {
+        case .cinematic: return "Cinematic still with dramatic lighting, rich shadows and subtle film grain."
+        case .realistic: return "Realistic photography with natural lighting, lifelike textures and true-to-life colors."
+        case .anime: return "Anime illustration with expressive linework, cel shading and a vivid color palette."
+        case .watercolor: return "Watercolor on textured paper with translucent washes and soft, flowing edges."
+        case .illustration: return "Editorial illustration with bold shapes, flat colors and a clean silhouette."
+        case .ink: return "Black ink on white paper with fine crosshatching and bold areas of contrast."
+        }
+    }
+}
+
 struct ImageStudioRecipe: Codable, Equatable, Sendable {
     let model: String
     let prompt: String
     var aspect: ImageStudioAspect = .automatic
     var quality: ImageStudioQuality = .automatic
+    var style: ImageStudioStyle? = nil
+
+    var renderedPrompt: String {
+        guard let style else { return prompt }
+        return prompt + "\n\n" + style.instruction
+    }
+
+    static func validModel(_ model: String) -> Bool {
+        !model.isEmpty && model.utf8.count <= 512 &&
+        !model.contains(where: \.isWhitespace) && !model.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+    }
 
     func validate() throws {
-        guard !model.isEmpty, model.utf8.count <= 512,
-              !model.contains(where: \.isWhitespace), !model.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
+        guard Self.validModel(model),
               !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              prompt.utf8.count <= ImageStudioWire.maxPromptBytes else { throw ImageStudioError.badRecipe }
+              renderedPrompt.utf8.count <= ImageStudioWire.maxPromptBytes else { throw ImageStudioError.badRecipe }
     }
 }
 
@@ -36,7 +64,7 @@ enum ImageStudioError: Error, LocalizedError, Equatable {
     case badRecipe, invalidImage, tooLarge, badResponse, unsafeURL, credentials, galleryFull, unavailable, network
     var errorDescription: String? {
         switch self {
-        case .badRecipe: return "Enter an image model ID and a prompt of up to 32 KB."
+        case .badRecipe: return "Choose an image model and enter a prompt of up to 32 KB."
         case .invalidImage: return "Choose a supported still image. It may be damaged, animated, or too large to open safely."
         case .tooLarge: return "The image or provider response exceeds the size limit. Try a smaller image."
         case .badResponse: return "The provider did not return a compatible image. Check the image model and settings."
@@ -64,7 +92,7 @@ enum ImageStudioWire {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
-        var fields = [("model", recipe.model), ("prompt", recipe.prompt)]
+        var fields = [("model", recipe.model), ("prompt", recipe.renderedPrompt)]
         if let size = recipe.aspect.size(for: recipe.model) { fields.append(("size", size)) }
         if recipe.quality != .automatic { fields.append(("quality", recipe.quality.rawValue)) }
         // Leave response_format unset: GPT Image returns base64; DALL·E defaults to a URL.

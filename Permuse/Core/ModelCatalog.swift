@@ -2,6 +2,7 @@ import Foundation
 
 struct ModelCapabilities: Codable, Equatable, Sendable {
     var supportsImages: Bool? = nil
+    var generatesImages: Bool? = nil
     var contextWindow: Int? = nil
 }
 
@@ -25,6 +26,7 @@ extension Wire {
             models.insert(model)
             var metadata = capabilities[model] ?? ModelCapabilities()
             metadata.supportsImages = entry.capabilities.supportsImages ?? metadata.supportsImages
+            metadata.generatesImages = entry.capabilities.generatesImages ?? metadata.generatesImages
             metadata.contextWindow = entry.capabilities.contextWindow ?? metadata.contextWindow
             if metadata != ModelCapabilities() { capabilities[model] = metadata }
         }
@@ -38,29 +40,28 @@ private struct CatalogResponse: Decodable {
 }
 
 private struct CatalogEntry: Decodable {
-    private struct Architecture: Decodable {
-        let input_modalities: [String]?
-    }
-
     let id: String
     let capabilities: ModelCapabilities
 
-    private enum CodingKeys: String, CodingKey { case id, architecture, input_modalities, context_length }
+    private enum CodingKeys: String, CodingKey { case id, architecture, input_modalities, output_modalities, context_length }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(String.self, forKey: .id)
-        let architecture = try? values.decode(Architecture.self, forKey: .architecture)
+        let architecture = try? values.nestedContainer(keyedBy: CodingKeys.self, forKey: .architecture)
+        func includesImage(_ key: CodingKeys) -> Bool? {
+            for container in [architecture, values] {
+                guard let container, let list = try? container.decode([String].self, forKey: key), !list.isEmpty else { continue }
+                let modalities = list.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                guard !modalities.contains("") else { continue }
+                return modalities.contains("image")
+            }
+            return nil
+        }
         let context = try? values.decode(Int.self, forKey: .context_length)
         var metadata = ModelCapabilities()
-        let direct = try? values.decode([String].self, forKey: .input_modalities)
-        for list in [architecture?.input_modalities, direct] {
-            guard let list, !list.isEmpty else { continue }
-            let modalities = list.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-            guard !modalities.contains("") else { continue }
-            metadata.supportsImages = modalities.contains("image")
-            break
-        }
+        metadata.supportsImages = includesImage(.input_modalities)
+        metadata.generatesImages = includesImage(.output_modalities)
         if let context, context > 0 { metadata.contextWindow = context }
         capabilities = metadata
     }

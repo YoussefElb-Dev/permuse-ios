@@ -3,6 +3,57 @@ import XCTest
 @testable import PermuseCore
 
 final class ProviderMetadataTests: XCTestCase {
+    func testImageOutputIsIndependentOfVisionAndMalformedFields() throws {
+        let catalog = try Wire.modelCatalog(Data(#"""
+        {"data":[
+            {"id":"camera","architecture":{"input_modalities":["image"],"output_modalities":["text"]}},
+            {"id":"paint","architecture":{"input_modalities":42,"output_modalities":[" IMAGE "]}},
+            {"id":"paint","context_length":4096},
+            {"id":"both","architecture":{"input_modalities":["image"],"output_modalities":false},"output_modalities":["text","image"]},
+            {"id":"unknown","output_modalities":[]}
+        ]}
+        """#.utf8))
+        XCTAssertEqual(catalog.capabilities["camera"], ModelCapabilities(supportsImages: true, generatesImages: false))
+        XCTAssertEqual(catalog.capabilities["paint"], ModelCapabilities(generatesImages: true, contextWindow: 4096))
+        XCTAssertEqual(catalog.capabilities["both"], ModelCapabilities(supportsImages: true, generatesImages: true))
+        XCTAssertNil(catalog.capabilities["unknown"])
+    }
+
+    func testAutomaticImageChoicePreservesExactIDAndChatSelection() throws {
+        var provider = Provider(name: "Test", base: "https://example.test/v1")
+        provider.updateCatalog(ModelCatalog(
+            models: ["chat", "vendor/gpt-image-1", "lab/Paint", "gpt-image-disabled", "invalid id", "vision"],
+            capabilities: [
+                "chat": ModelCapabilities(supportsImages: true, generatesImages: false),
+                "lab/Paint": ModelCapabilities(supportsImages: false, generatesImages: true),
+                "gpt-image-disabled": ModelCapabilities(generatesImages: false),
+                "invalid id": ModelCapabilities(generatesImages: true),
+                "vision": ModelCapabilities(supportsImages: true)
+            ]))
+        provider.selected = "chat"
+        let choices = ImageModelChoices(provider: provider, editing: false)
+        XCTAssertEqual(choices.suggested, ["lab/Paint", "vendor/gpt-image-1"])
+        XCTAssertEqual(choices.unconfirmed, ["vision"])
+        let recipe = ImageStudioRecipe(model: try XCTUnwrap(choices.automatic), prompt: "Spring")
+        let request = try ImageStudioWire.request(base: provider.base, key: "", recipe: recipe, editPNG: nil)
+        let json = try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any]
+        XCTAssertEqual(json?["model"] as? String, "lab/Paint")
+        XCTAssertEqual(ImageModelChoices(provider: provider, editing: true).automatic, "vendor/gpt-image-1")
+        XCTAssertEqual(provider.selected, "chat")
+    }
+
+    func testUnlistedPresetsAndVisionOnlyModelsAreNeverPickedAutomatically() {
+        var provider = Provider(name: "Test", base: "https://example.test/v1")
+        provider.updateCatalog(["vision", "image-embedding", "gpt-image-1"])
+        provider.modelCapabilities = ["vision": ModelCapabilities(supportsImages: true),
+                                      "gpt-image-1": ModelCapabilities(generatesImages: false)]
+        let choices = ImageModelChoices(provider: provider, editing: false)
+        XCTAssertNil(choices.automatic)
+        XCTAssertFalse(choices.presets.contains("gpt-image-1"))
+        XCTAssertTrue(choices.presets.contains("gpt-image-1-mini"))
+        XCTAssertNil(ImageModelChoices(provider: Provider(name: "Other", base: provider.base), editing: false).automatic)
+    }
+
     func testCatalogReadsOnlyExplicitImageAndContextMetadata() throws {
         let data = Data(#"{"data":[{"id":"lab/vision","architecture":{"input_modalities":["text","image"]},"context_length":32768},{"id":"lab/audio","architecture":{"input_modalities":["text","audio"]},"context_length":8192},{"id":"lab/unknown"}]}"#.utf8)
         let catalog = try Wire.modelCatalog(data)
