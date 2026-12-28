@@ -37,10 +37,15 @@ struct ChatDraftEditor: View {
                 .accessibilityLabel("Message")
                 .accessibilityIdentifier("composer")
             if text.isEmpty {
-                Text(placeholder).font(.body).foregroundStyle(Ink.muted).lineLimit(1)
-                    .padding(.horizontal, 5).padding(.top, 8)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .allowsHitTesting(false).accessibilityHidden(true)
+                ViewThatFits(in: .horizontal) {
+                    Text(placeholder).fixedSize()
+                    Text("Message").fixedSize()
+                    Text("Ask…")
+                }
+                .font(.body).foregroundStyle(Ink.muted).lineLimit(1)
+                .padding(.horizontal, 5).padding(.top, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
     }

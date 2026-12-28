@@ -199,12 +199,14 @@ final class GlassWorkspaceUITests: XCTestCase {
 
     func testLandscapePhotoDraftAndKeyboardKeepSendVisible() {
         let device = XCUIDevice.shared
-        let original = device.orientation
-        defer { device.orientation = original }
+        // XCTest can abort a failing test through an Objective-C exception,
+        // which bypasses Swift defer. Isolate the orientation of later tests.
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
         let app = launch(["-ChatPhotosFixture"])
         device.orientation = .landscapeLeft
         let editor = app.textViews["composer"]
         XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        capture("Landscape photo draft")
         enter("Photo question", in: editor)
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 8))

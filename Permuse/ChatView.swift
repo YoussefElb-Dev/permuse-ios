@@ -259,7 +259,9 @@ struct ChatView: View {
                 .background(Ink.paper.opacity(0.065), in: Capsule())
                 .frame(minHeight: 44)
                 ComposerGlyph(name: "slider.horizontal.3")
-            }.foregroundStyle(studio.reasoningEffort == nil ? Ink.muted : Ink.accent)
+            }
+            .frame(maxWidth: heightClass == .compact ? 44 : nil)
+            .foregroundStyle(studio.reasoningEffort == nil ? Ink.muted : Ink.accent)
         }
         .accessibilityLabel("Reasoning effort")
         .accessibilityValue(selected)
