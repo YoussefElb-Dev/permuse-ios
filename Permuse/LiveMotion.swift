@@ -87,7 +87,7 @@ struct LivingHalo: View {
             .init(color: .clear, location: 0.92),
             .init(color: color.opacity(0.96), location: 1)
         ])
-        context.stroke(Path(ellipseIn: rect), with: .conicGradient(AnyGradient(trail), center: .zero, angle: .radians(angle)), lineWidth: width)
+        context.stroke(Path(ellipseIn: rect), with: .conicGradient(trail, center: .zero, angle: .radians(angle)), lineWidth: width)
     }
 }
 

@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class GlassWorkspaceUITests: XCTestCase {
     override func setUp() {
@@ -27,6 +28,57 @@ final class GlassWorkspaceUITests: XCTestCase {
             (field.value as? String) == content
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [complete], timeout: 10), .completed)
+    }
+
+    func testLiveLogoMovesWithoutShiftingTheComposer() throws {
+        let app = launch()
+        let route = app.buttons["route"], editor = app.textViews["composer"]
+        XCTAssertTrue(route.waitForExistence(timeout: 6))
+        XCTAssertTrue(editor.waitForExistence(timeout: 6))
+        let start = editor.frame
+        let bounds = CGRect(x: app.frame.midX - 105, y: route.frame.minY - 203, width: 210, height: 141)
+        let before = try sampleLogo(in: bounds)
+        capture("Live motion first frame")
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard let next = try? self.sampleLogo(in: bounds) else { return false }
+            return zip(before, next).filter { abs(Int($0.0) - Int($0.1)) > 8 }.count > 25
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 7), .completed)
+        capture("Live motion second frame")
+        // Save a short real-device-coordinate sequence for motion review.
+        // Recording is confined to this isolated simulator fixture.
+        for index in 0..<18 {
+            capture(String(format: "Halo sample %02d", index))
+        }
+        XCTAssertEqual(editor.frame, start)
+        XCTAssertTrue(app.buttons["chat-photo-menu"].isHittable)
+    }
+
+    func testReducedMotionLeavesLogoStationary() throws {
+        let app = launch(["-ReduceMotionFixture"])
+        let route = app.buttons["route"]
+        XCTAssertTrue(route.waitForExistence(timeout: 8))
+        let bounds = CGRect(x: app.frame.midX - 105, y: route.frame.minY - 203, width: 210, height: 141)
+        let first = try sampleLogo(in: bounds)
+        capture("Reduced motion")
+        let second = try sampleLogo(in: bounds)
+        let differences = zip(first, second).filter { abs(Int($0.0) - Int($0.1)) > 8 }
+        XCTAssertLessThan(differences.count, 8)
+        XCTAssertTrue(app.textViews["composer"].isHittable)
+    }
+
+    private func sampleLogo(in box: CGRect) throws -> [UInt8] {
+        let screen = XCUIScreen.main.screenshot().image
+        let image = try XCTUnwrap(screen.cgImage)
+        let scale = CGFloat(image.width) / screen.size.width
+        let frame = try XCTUnwrap(image.cropping(to: box.applying(CGAffineTransform(scaleX: scale, y: scale))))
+        var values = [UInt8](repeating: 0, count: 210 * 141)
+        try values.withUnsafeMutableBytes { bytes in
+            let bitmap = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 210, height: 141, bitsPerComponent: 8,
+                                                 bytesPerRow: 210, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+            bitmap.draw(frame, in: CGRect(x: 0, y: 0, width: 210, height: 141))
+        }
+        return values
     }
 
     func testSystemPickerPhotoOnlySendAndTextFollowUp() {

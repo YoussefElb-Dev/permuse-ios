@@ -1,6 +1,6 @@
 # Permuse release status
 
-Version 2.3.0 (16) introduces the Black glass theme, a new icon, a wider chat composer, zoomable photo previews, a compact landscape layout, and new tools for moving unsent photo drafts between models. The Images workspace preserves prompts and active renders across tab changes. For installation and signing details, see [Sideloading](SIDeloading.md).
+Version 2.3.1 (17) introduces the Black glass theme, a new icon, a wider chat composer, zoomable photo previews, a compact landscape layout, and new tools for moving unsent photo drafts between models. The Images workspace preserves prompts and active renders across tab changes. For installation and signing details, see [Sideloading](SIDeloading.md).
 
 ## What the tests cover
 

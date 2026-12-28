@@ -22,6 +22,8 @@ On iOS 26 the tab bar uses UIKit, and the header and composer use [SwiftUI Liqui
 
 The photo menu keeps library, camera, Files and paste together. An import belongs to the selected draft. A changed route or privacy session invalidates the import. The user can inspect thumbnails, change their order and zoom in before sending. Generated examples in Images only fill the editable prompt.
 
-Motion belongs to a change a person can point to: switch sections, open a drawer, reveal image options or confirm an action. Direct drags follow the finger, and the drawer settles without a bounce. Reduce Motion removes press scaling and panel travel. A streaming reply should never animate every word or pull someone away from an earlier passage.
+The live halo uses two light paths on a tilted ellipse. The timing stays local to the drawn layer, and the composer and transcript do not redraw with the clock. Continuous motion stops when a view is inactive or the phone enters Low Power Mode. The same motion setting controls the entry transitions on photo tiles, Explore and Images.
+
+Motion follows a specific change. Users can switch sections, open a drawer, reveal image options or confirm an action. Direct drags follow the finger, and the drawer settles without a bounce. Reduce Motion removes press scaling and panel travel. A streaming reply should never animate every word or pull someone away from an earlier passage.
 
 Permuse has no hosted account, no shared relay, no provider marketplace, and no automatic cross-provider routing. Discovery is scoped to the saved provider URL, and the route is pinned per conversation so a model change never silently changes where old context is sent.
