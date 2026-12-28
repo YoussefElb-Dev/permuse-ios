@@ -189,9 +189,12 @@ final class GlassWorkspaceUITests: XCTestCase {
         confirm.tap()
         let reply = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "4 photos received.")).firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["chat-tools"].isHittable)
-        XCTAssertFalse(confirm.exists)
-        XCTAssertFalse(review.exists)
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(review.waitForNonExistence(timeout: 5))
+        let available = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.buttons["chat-tools"].isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [available], timeout: 5), .completed)
     }
 
     func testLandscapePhotoDraftAndKeyboardKeepSendVisible() {

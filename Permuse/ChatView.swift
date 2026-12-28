@@ -396,7 +396,6 @@ struct ChatView: View {
         }
         .buttonStyle(Press())
         .bottomPillWidth(nativeDock: usesNativeDock)
-        .animation(motion.arrival, value: studio.draftPhotos.count)
         .padding(.top, 4)
         .padding(.bottom, heightClass == .compact ? 2 : 8)
     }
@@ -428,7 +427,7 @@ struct ChatView: View {
             attachment(file.name, icon: "doc", removal: "Remove original file") { studio.uploadDraft = nil }
         }
         if !studio.draftPhotos.isEmpty {
-            DraftPhotoStrip(photos: $studio.draftPhotos).transition(motion.attachment)
+            DraftPhotoStrip(photos: $studio.draftPhotos).revealItem().transition(motion.attachment)
         }
         PhotoRouteHint(selectRoute: chooseRoute)
     }

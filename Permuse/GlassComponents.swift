@@ -63,8 +63,15 @@ struct ComposerPanel<Editor: View, Actions: View>: View {
         .padding(.horizontal, 6)
         .padding(.top, horizontal ? 4 : 5)
         .padding(.bottom, horizontal ? 4 : 6)
+        // Keep the decorative stroke behind every control and out of the
+        // accessibility hit-test tree, including during keyboard transitions.
+        .background {
+            if focused || busy {
+                ComposerLight(focused: focused, busy: busy)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
         .floating(28, prominent: true)
-        .overlay { ComposerLight(focused: focused, busy: busy) }
         .buttonStyle(Press())
     }
 }
