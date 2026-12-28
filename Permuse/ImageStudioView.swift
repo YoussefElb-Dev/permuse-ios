@@ -97,6 +97,9 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
 
     private var gallery: ImageStudioGallery { ImageStudioGallery(libraryFolder: studio.disk.folder) }
     private var provider: Provider? { studio.provider(UUID(uuidString: providerID)) }
+    private var needsConnection: Bool { studio.library.providers.isEmpty }
+    // Keep an applied style and its actual prompt additions visible before sending.
+    private var styleInSettings: Bool { type.isAccessibilitySize || needsConnection }
     private var providerSelection: Binding<String> {
         Binding(get: { providerID }, set: { next in
             guard next != providerID else { return }
@@ -108,17 +111,17 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
     var body: some View {
         ScrollViewReader { reader in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 20) {
+                    LazyVStack(alignment: .leading, spacing: Space.lg) {
                         header
                         composer.id(Field.prompt)
-                        if !editing && !session.busy && session.items.isEmpty {
+                        if !editing && !session.busy && session.ready && session.items.isEmpty {
                             inspiration
                         }
                         ImageStudioShelf(session: session, gallery: gallery, selectedPrint: $selectedPrint)
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 12)
-                    .padding(.bottom, 24)
+                    .padding(.horizontal, Space.md)
+                    .padding(.top, Space.md)
+                    .padding(.bottom, Space.lg)
                     .frame(maxWidth: 700)
                     .frame(maxWidth: .infinity)
                 }
@@ -174,28 +177,43 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
         choose(nil)
     }
 
-    private var header: some View {
-        let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-                                     : AnyLayout(HStackLayout(alignment: .center, spacing: 10))
-        return layout {
-            Text("Images").font(.largeTitle.bold()).tracking(-0.8)
-                .foregroundStyle(Ink.paper).accessibilityAddTraits(.isHeader)
-            if type < .xxLarge { Spacer(minLength: 0) }
-            Picker("Mode", selection: $draft.editing) {
-                Text("Generate").tag(false)
-                Text("Edit").tag(true)
+    @ViewBuilder private var header: some View {
+        let title = Text("Images").font(.largeTitle.bold()).tracking(-0.8)
+            .foregroundStyle(Ink.paper).accessibilityAddTraits(.isHeader)
+        let stacked = VStack(alignment: .leading, spacing: Space.sm) {
+            title
+            if type.isAccessibilitySize {
+                modePicker.pickerStyle(.menu).frame(minHeight: 44)
+            } else {
+                modePicker.pickerStyle(.segmented)
             }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: type >= .xxLarge ? .infinity : 172)
-            .disabled(session.busy)
-        }.padding(.top, 2)
+        }
+        if type >= .xxLarge {
+            stacked
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.sm) {
+                    title.fixedSize()
+                    Spacer(minLength: 0)
+                    modePicker.pickerStyle(.segmented).frame(width: 176)
+                }
+                stacked
+            }
+        }
+    }
+
+    private var modePicker: some View {
+        Picker("Mode", selection: $draft.editing) {
+            Text("Generate").tag(false)
+            Text("Edit").tag(true)
+        }.disabled(session.busy)
     }
 
     private var inspiration: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.sm) {
             Text("Try a prompt").font(.title3.weight(.semibold)).tracking(-0.4).accessibilityAddTraits(.isHeader)
-            let columns = type.isAccessibilitySize ? 1 : 3
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 12) {
+            let columns = type >= .xxLarge ? 1 : 3
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.sm), count: columns), spacing: Space.sm) {
                 example("Prism", prompt: "A sculptural loop of clear glass ribbon twisting into a knot. Crisp silver reflections against a pure black studio backdrop.")
                 example("Lunar", prompt: "A silver moon rising above snowcapped mountains and a sea of midnight-blue clouds. A quiet telephoto landscape on film.")
                 example("Bloom", prompt: "A close-up of a single white parrot tulip against deep black. Light shines through the ruffled petals like champagne silk.")
@@ -208,15 +226,18 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
             if prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { usePrompt(sample) }
             else if prompt != sample { proposedPrompt = sample }
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
+            let singleColumn = type >= .xxLarge
+            let layout = singleColumn ? AnyLayout(HStackLayout(spacing: Space.md)) : AnyLayout(VStackLayout(alignment: .leading, spacing: Space.sm))
+            layout {
                 Image(name).resizable().scaledToFit().aspectRatio(1, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Ink.line, lineWidth: 0.7) }
-                HStack(spacing: 4) {
+                    .frame(width: singleColumn ? 64 : nil)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.line, lineWidth: 0.7) }
+                HStack(spacing: Space.xs) {
                     Text(name).font(.subheadline.weight(.medium))
-                    Image(systemName: "arrow.up.left").font(.system(size: 10, weight: .semibold))
-                }.foregroundStyle(Ink.muted).padding(.leading, 4)
-            }
+                    Image(systemName: "arrow.up.left").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
+                }.foregroundStyle(Ink.paper)
+            }.frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(Press()).revealItem(name == "Prism" ? 0 : (name == "Lunar" ? 1 : 2))
         .accessibilityLabel("Try " + name)
@@ -230,7 +251,7 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
         let recipe = ImageStudioRecipe(model: selected ?? "", prompt: prompt.trimmingCharacters(in: .whitespacesAndNewlines),
                                        aspect: draft.aspect, quality: draft.quality, style: draft.style)
         let modelTitle = selected.map { pinned.isEmpty ? "Auto · " + $0 : $0 } ?? "Choose model"
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: Space.md) {
             if editing { editInput }
             else if let variationID, let parent = session.items.first(where: { $0.id == variationID }) {
                 HStack {
@@ -242,34 +263,44 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
                 }
             }
 
-            let hint = editing ? "Describe what to change…" : "Describe the image you want…"
+            let hint = editing ? "Describe your changes…" : "Describe your image…"
             TextField("Image prompt", text: $draft.prompt, prompt: Text(hint).foregroundColor(Ink.muted), axis: .vertical)
                 .font(.body)
-                .lineLimit(3...8)
+                .lineLimit((type.isAccessibilitySize ? 2 : 3)...8)
                 .focused($focused, equals: .prompt)
                 .textFieldStyle(.plain)
-                .padding(14)
+                .padding(Space.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Ink.canvas.opacity(0.65), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(focused == .prompt ? Ink.accent.opacity(0.7) : Ink.line, lineWidth: 0.8)
+                        .strokeBorder(focused == .prompt ? Ink.focusRing : Ink.line, lineWidth: focused == .prompt ? 1.5 : 0.8)
                         .allowsHitTesting(false)
                 }
                 .accessibilityLabel("Image prompt")
                 .accessibilityIdentifier("image-prompt")
                 .disabled(session.busy)
 
-            stylePicker.disabled(session.busy)
-            settings(modelTitle: modelTitle).disabled(session.busy)
+            if needsConnection && !session.busy {
+                Button { focused = nil; studio.tab = .providers } label: {
+                    ImageStudioActionFace(title: "Connect an image provider", symbol: "plus.circle", primary: true)
+                }
+                .buttonStyle(Press())
+                .accessibilityHint("Opens Providers. Your image draft stays here.")
+                .accessibilityIdentifier("image-connect")
+            }
+            VStack(alignment: .leading, spacing: Space.sm) {
+                if !styleInSettings || (!optionsOpen && draft.style != nil) { stylePicker }
+                settings(modelTitle: modelTitle)
+            }.disabled(session.busy)
             requestControls(recipe: recipe)
         }
-        .padding(14)
-        .floating(26, prominent: true)
+        .padding(Space.md)
+        .floating(24, prominent: true)
     }
 
     private var stylePicker: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: Space.xs) {
             optionMenu("Style", draft.style?.rawValue ?? "No preset") {
                 Picker("Style", selection: $draft.style) {
                     Text("No preset").tag(nil as ImageStudioStyle?)
@@ -287,43 +318,53 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
     }
 
     private func settings(modelTitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let title = needsConnection ? "Style and output" : provider == nil ? "Choose provider" : "Image settings"
+        return VStack(alignment: .leading, spacing: 0) {
             Button {
                 focused = nil
                 withAnimation(motion.reduced ? nil : motion.selection) { optionsOpen.toggle() }
             } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "slider.horizontal.3").foregroundStyle(Ink.muted).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(provider == nil ? "Choose provider" : "Image settings")
-                            .font(.body.weight(.medium)).foregroundStyle(Ink.paper)
-                        Text(provider.map { $0.name + " · " + modelTitle } ?? "Model, aspect and quality")
-                            .font(.caption).foregroundStyle(Ink.muted).lineLimit(type.isAccessibilitySize ? nil : 1)
+                HStack(spacing: Space.sm) {
+                    if !type.isAccessibilitySize {
+                        Image(systemName: "slider.horizontal.3").foregroundStyle(Ink.muted).accessibilityHidden(true)
                     }
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        Text(title).font(.body.weight(.semibold)).foregroundStyle(Ink.paper)
+                        if let provider {
+                            Text(provider.name + " · " + modelTitle)
+                                .font(.caption).foregroundStyle(Ink.muted).lineLimit(type.isAccessibilitySize ? nil : 2)
+                        } else if !needsConnection && !type.isAccessibilitySize {
+                            Text("Model, aspect and quality").font(.caption).foregroundStyle(Ink.muted)
+                        }
+                    }
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Image(systemName: optionsOpen ? "chevron.up" : "chevron.down")
+                    Image(systemName: "chevron.down")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Ink.muted)
+                        .rotationEffect(.degrees(optionsOpen ? 180 : 0))
                         .accessibilityHidden(true)
                 }
-                .padding(.vertical, 3)
+                .padding(.vertical, Space.xs)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(Press())
             .accessibilityIdentifier("image-settings")
-            .accessibilityHint(optionsOpen ? "Collapses image settings" : "Expands provider, model, aspect and quality options")
+            .accessibilityHint(optionsOpen ? "Collapses image settings" : "Expands image settings")
 
             if optionsOpen {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: Space.sm) {
                     Divider().overlay(Ink.line)
-                    optionMenu("Provider", provider?.name ?? "Choose provider") {
-                        Picker("Provider", selection: providerSelection) {
-                            Text("Choose provider").tag("")
-                            ForEach(studio.library.providers) { Text($0.name).tag($0.id.uuidString) }
+                    if !needsConnection {
+                        optionMenu("Provider", provider?.name ?? "Choose provider") {
+                            Picker("Provider", selection: providerSelection) {
+                                Text("Choose provider").tag("")
+                                ForEach(studio.library.providers) { Text($0.name).tag($0.id.uuidString) }
+                            }
                         }
+                        .accessibilityIdentifier("image-provider")
                     }
-                    .accessibilityIdentifier("image-provider")
                     if let provider {
                         Button { focused = nil; choosingModel = true } label: {
                             ImageStudioFact(title: "Model", value: modelTitle, disclosure: true)
@@ -336,6 +377,7 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
                             Text("Checking available models…").font(.footnote).foregroundStyle(Ink.muted)
                         }
                     }
+                    if styleInSettings { stylePicker }
                     optionMenu("Aspect", draft.aspect.rawValue) {
                         Picker("Aspect", selection: $draft.aspect) {
                             ForEach(ImageStudioAspect.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -351,7 +393,7 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
                     ImageStudioNoticeToggle()
                     Text("Only the selected provider receives your prompt and edit image.")
                         .font(.footnote).foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
-                }.padding(.top, 6)
+                }.padding(.top, Space.sm)
             }
         }
     }
@@ -364,11 +406,11 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
 
     @ViewBuilder private func requestControls(recipe: ImageStudioRecipe) -> some View {
         if session.busy {
-            let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                                          : AnyLayout(HStackLayout(spacing: 10))
+            let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.sm))
+                                          : AnyLayout(HStackLayout(spacing: Space.sm))
             layout {
                 ImageStudioDevelopingPrint(editing: editing).revealItem()
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: Space.xs) {
                     Text(session.status).font(.subheadline.weight(.medium))
                         .fixedSize(horizontal: false, vertical: true)
                         .contentTransition(.opacity).animation(motion.feedback, value: session.status)
@@ -387,7 +429,7 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
         } else {
             let valid = (try? recipe.validate()) != nil && provider != nil && (!editing || editPNG != nil)
             let available = valid && session.ready
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: Space.sm) {
                 Button {
                     guard let provider, valid else { return }
                     focused = nil
@@ -399,11 +441,8 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
                 .disabled(!available)
                 .accessibilityIdentifier("image-submit")
 
-                if studio.library.providers.isEmpty {
-                    Button("Connect an image provider", systemImage: "plus.circle") { focused = nil; studio.tab = .providers }
-                        .font(.subheadline.weight(.medium)).frame(minHeight: 44).frame(maxWidth: .infinity)
-                } else if recipe.renderedPrompt.utf8.count > ImageStudioWire.maxPromptBytes {
-                    Text("Shorten the prompt to 32 KB or less, including the style preset.").font(.footnote).foregroundStyle(Ink.muted)
+                if recipe.renderedPrompt.utf8.count > ImageStudioWire.maxPromptBytes {
+                    Text("Shorten the prompt to 32 KB or less, including the style preset.").font(.footnote).foregroundStyle(Ink.warning)
                 }
             }
             if !session.status.isEmpty {
@@ -412,13 +451,13 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
                         ImageStudioPicture(item: item, gallery: gallery, thumbnail: true, crops: true, revealOnLoad: true)
                             .frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 12))
                             .accessibilityHidden(true)
-                        ImageStudioMessage(symbol: "checkmark.circle.fill", text: session.status)
+                        ImageStudioMessage(symbol: "checkmark.circle.fill", text: session.status, tint: Ink.success)
                     }
                 } else { ImageStudioMessage(symbol: "info.circle", text: session.status) }
             }
         }
         if let error = session.error {
-            ImageStudioMessage(symbol: "exclamationmark.circle", text: error)
+            ImageStudioMessage(symbol: "exclamationmark.circle", text: error, tint: Ink.warning)
             if !session.ready {
                 Button { Task { await session.reload(gallery) } } label: {
                     ImageStudioActionFace(title: "Retry gallery", symbol: "arrow.clockwise")
@@ -457,7 +496,7 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
             if source != nil, editPNG == nil, pickingError == nil {
                 HStack(spacing: 8) { ImageStudioWorkingMark(); Text("Preparing image…").font(.footnote).foregroundStyle(Ink.muted) }
             }
-            if let pickingError { ImageStudioMessage(symbol: "exclamationmark.circle", text: pickingError) }
+            if let pickingError { ImageStudioMessage(symbol: "exclamationmark.circle", text: pickingError, tint: Ink.warning) }
         }
     }
 
@@ -505,19 +544,23 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
 
     var body: some View {
         let results = filter.matches(in: session.items)
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Text("Saved")
-                    .font(.title3.weight(.semibold)).tracking(-0.4)
-                    .foregroundStyle(Ink.paper)
-                    .accessibilityAddTraits(.isHeader)
-                if !session.items.isEmpty {
-                    Text(results.count.formatted())
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(Ink.muted)
-                        .accessibilityLabel("\(results.count) saved images")
+        let header = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.sm))
+                                              : AnyLayout(HStackLayout(spacing: Space.sm))
+        VStack(alignment: .leading, spacing: Space.md) {
+            header {
+                HStack(spacing: Space.sm) {
+                    Text("Saved")
+                        .font(.title3.weight(.semibold)).tracking(-0.4)
+                        .foregroundStyle(Ink.paper)
+                        .accessibilityAddTraits(.isHeader)
+                    if !session.items.isEmpty {
+                        Text(results.count.formatted())
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(Ink.muted)
+                            .accessibilityLabel("\(results.count) saved images")
+                    }
                 }
-                Spacer(minLength: 0)
+                if !type.isAccessibilitySize { Spacer(minLength: 0) }
                 if session.items.count >= 2 {
                     Button {
                         comparing.toggle()
@@ -532,10 +575,11 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
 
             if !session.items.isEmpty {
                 ImageStudioSearch(filter: $filter)
-                Picker("Gallery layout", selection: $showingTree) {
-                    Text("Grid").tag(false)
-                    Text("Version tree").tag(true)
-                }.pickerStyle(.segmented)
+                if type.isAccessibilitySize {
+                    galleryPicker.pickerStyle(.menu).frame(minHeight: 44)
+                } else {
+                    galleryPicker.pickerStyle(.segmented)
+                }
                 if comparing {
                     HStack(spacing: 10) {
                         if let first {
@@ -565,23 +609,20 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
                     galleryGrid(results)
                 }
             } else if session.ready {
-                HStack(spacing: 12) {
-                    Image(systemName: "photo.on.rectangle")
-                        .font(.title3)
-                        .foregroundStyle(Ink.muted)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("No saved images yet").font(.subheadline.weight(.medium)).foregroundStyle(Ink.paper)
-                        Text("Finished images are saved locally on this iPhone.").font(.footnote).foregroundStyle(Ink.muted)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(16)
-                .panel(Ink.surface, radius: 18)
+                Text("New images will be saved here on this iPhone.")
+                    .font(.subheadline).foregroundStyle(Ink.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             } else if session.error != nil {
-                ImageStudioMessage(symbol: "lock", text: "Gallery unavailable.")
+                ImageStudioMessage(symbol: "lock", text: "Gallery unavailable.", tint: Ink.warning)
             } else {
-                HStack(spacing: 8) { ImageStudioWorkingMark(); Text("Loading gallery…").font(.subheadline).foregroundStyle(Ink.muted) }
+                LazyVGrid(columns: galleryColumns, alignment: .leading, spacing: Space.sm) {
+                    ForEach(0..<(type >= .xxxLarge ? 1 : 2), id: \.self) { _ in
+                        LoadingPlaceholder(radius: 16).aspectRatio(1, contentMode: .fit)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Loading saved images")
             }
         }
         .sheet(item: $pair) { ImageStudioComparison(pair: $0, gallery: gallery) }
@@ -605,11 +646,21 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
         }
     }
 
-    private func galleryGrid(_ results: [ImageStudioItem]) -> some View {
-        let columns = type >= .xxxLarge
+    private var galleryPicker: some View {
+        Picker("Gallery layout", selection: $showingTree) {
+            Text("Grid").tag(false)
+            Text("Version tree").tag(true)
+        }
+    }
+
+    private var galleryColumns: [GridItem] {
+        type >= .xxxLarge
             ? [GridItem(.flexible())]
-            : [GridItem(.adaptive(minimum: 155), spacing: 12)]
-        return LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+            : [GridItem(.adaptive(minimum: 152), spacing: Space.sm)]
+    }
+
+    private func galleryGrid(_ results: [ImageStudioItem]) -> some View {
+        LazyVGrid(columns: galleryColumns, alignment: .leading, spacing: Space.sm) {
             ForEach(results) { item in galleryCard(item) }
         }
     }
@@ -658,7 +709,7 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
                     }
                     .clipped()
                     .overlay(alignment: .topTrailing) { checkmark(for: item) }
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: Space.xs) {
                     Text(verbatim: item.recipe.prompt)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Ink.paper)
@@ -669,7 +720,7 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
                         .font(.caption)
                         .foregroundStyle(Ink.muted)
                 }
-                .padding(11)
+                .padding(Space.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .panel(Ink.surface, radius: 16)
@@ -702,7 +753,12 @@ struct ImageStudioPicture: View {
                     .transition(revealOnLoad ? motion.attachment : .identity)
             }
             else if failed { Label("Preview unavailable", systemImage: "photo").font(.caption).foregroundStyle(Ink.muted).padding(8) }
-            else { HStack { ImageStudioWorkingMark() }.accessibilityElement(children: .ignore).accessibilityLabel("Loading image") }
+            else {
+                ZStack {
+                    if thumbnail { LoadingPlaceholder().accessibilityHidden(true) }
+                    else { ImageStudioWorkingMark() }
+                }.accessibilityElement(children: .ignore).accessibilityLabel("Loading image")
+            }
         }.task(id: item.id) {
             image = nil; failed = false
             do {
@@ -794,8 +850,8 @@ struct ImageStudioPicture: View {
                     ImageStudioActionFace(title: "Share image", symbol: "square.and.arrow.up")
                 }.buttonStyle(Press())
             }
-            if let attachmentError { ImageStudioMessage(symbol: "exclamationmark.circle", text: attachmentError) }
-            if let error = session.error { ImageStudioMessage(symbol: "exclamationmark.circle", text: error) }
+            if let attachmentError { ImageStudioMessage(symbol: "exclamationmark.circle", text: attachmentError, tint: Ink.warning) }
+            if let error = session.error { ImageStudioMessage(symbol: "exclamationmark.circle", text: error, tint: Ink.warning) }
         }.disabled(attaching != nil)
     }
 

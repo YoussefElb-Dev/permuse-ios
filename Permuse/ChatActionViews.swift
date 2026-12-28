@@ -65,18 +65,10 @@ struct ChatMessageLongPressModifier<MenuItems: View>: ViewModifier {
 struct ChatActivityStatusView: View {
     let title: String
     var streaming = false
-    @ReadingPreferences private var style
-    @AppMotion private var motion
-
     var body: some View {
-        HStack(spacing: 6) {
-            if !style.streamingEffects || motion.reduced {
-                Image(systemName: streaming ? "waveform" : "clock").accessibilityHidden(true)
-            } else if streaming {
-                Image(systemName: "waveform").accessibilityHidden(true)
-            } else {
-                ProgressView().controlSize(.mini).tint(Ink.accent)
-            }
+        HStack(spacing: Space.xs) {
+            Image(systemName: streaming ? "waveform" : "clock")
+                .font(.caption).foregroundStyle(Ink.muted).accessibilityHidden(true)
             Text(verbatim: title)
                 .font(.caption)
                 .foregroundStyle(Ink.muted)

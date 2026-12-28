@@ -179,9 +179,10 @@ struct HistoryView: View {
 
     private func quickFilter(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(selected ? Ink.canvas : Ink.muted)
-                .padding(.horizontal, 14).frame(minHeight: 40)
-                .background(selected ? Ink.paper : Ink.surface, in: Capsule())
+            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(selected ? Ink.canvas : Ink.paper)
+                .padding(.horizontal, Space.md).frame(minHeight: 40)
+                .background(selected ? Ink.accent : Ink.surface, in: Capsule())
+                .animation(motion.feedback, value: selected)
                 .frame(minHeight: 44)
         }
         .buttonStyle(Press()).accessibilityAddTraits(selected ? .isSelected : [])
@@ -213,11 +214,8 @@ struct HistoryView: View {
         let isCurrent = studio.library.lastThread == thread.id
         return Button { withAnimation(motion.selection) { studio.requestOpen(thread.id) } } label: {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        if isCurrent {
-                            Circle().fill(Ink.accent).frame(width: 7, height: 7).accessibilityLabel("Current conversation")
-                        }
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
                         Text(verbatim: thread.title).font(.body.weight(.semibold)).foregroundStyle(Ink.paper)
                             .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         if !typeSize.isAccessibilitySize {
@@ -243,11 +241,13 @@ struct HistoryView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if !typeSize.isAccessibilitySize { Image(systemName: "chevron.right").font(.footnote.weight(.medium)).foregroundStyle(Ink.accent).accessibilityHidden(true) }
+                if isCurrent { Image(systemName: "checkmark.circle.fill").foregroundStyle(Ink.accent).accessibilityLabel("Current conversation") }
+                else if !typeSize.isAccessibilitySize { Image(systemName: "chevron.right").font(.footnote.weight(.medium)).foregroundStyle(Ink.accent).accessibilityHidden(true) }
             }
-            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).padding(.vertical, 5).frame(minHeight: 44)
+            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).padding(.vertical, Space.sm).frame(minHeight: 44)
         }
-        .buttonStyle(Press()).listRowBackground(Ink.surface)
+        .buttonStyle(Press()).listRowBackground(isCurrent ? Ink.selectedSurface : Ink.surface)
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
         .accessibilityIdentifier("thread-\(thread.id.uuidString)").accessibilityHint("Opens this conversation")
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) { deleteID = thread.id } label: { Label("Delete", systemImage: "trash") }

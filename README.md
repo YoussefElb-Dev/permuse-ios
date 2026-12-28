@@ -4,13 +4,13 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 
 There is also an [Android edition](android/README.md). The two apps have different feature sets; the list below describes the iPhone app.
 
-## Permuse 2.4.4 for iPhone
+## Permuse 2.4.5 for iPhone
 
 The default **Black glass** theme uses a near-black canvas, silver controls and a new version of the Permuse mark. Open **Providers → Appearance** to choose OLED black, a light theme, a custom accent or less transparency. iOS 26 uses native Liquid Glass. iOS 17 and 18 use material controls with the same layout.
 
 ### Live motion
 
-The Permuse mark turns and floats inside two moving rings, even while you type. Tap it for a double ripple. A countdown ring shows the time left to undo. When you send, the message lifts into the chat and the button pulses. Three lights weave together while you wait, then a wave moves beneath the streaming reply.
+The Permuse mark turns inside two smooth vector rings, even while you type. The logo requests 60 frames per second while it’s visible. Tap it for a double ripple. A countdown ring shows the time left to undo. When you send, the message lifts into the chat and the button pulses. Three lights weave together while you wait, then a wave moves beneath the streaming reply.
 
 During image generation and editing, a beam travels across a small moonlit landscape. The timer shows elapsed time. A thumbnail of the result appears after it saves to your gallery.
 
@@ -32,7 +32,7 @@ Follow-up messages include earlier photos unless you exclude their turns in **Ch
 - **Long-press the current model** to pick a starred model. In a pinned conversation, this opens a new chat with a copy of your draft and attachments. The original thread retains its history and draft. No message is sent by switching.
 - **Queue & send next** appears while a reply streams. Type a follow-up and tap it to send after a successful answer, with a five-second countdown. Start typing another draft, pause, open the queue, or leave Chat to hold remaining messages for review. Media, location requests and one-time exclusions require manual review. **Add to queue** stores text without scheduling a send. Tap the count to edit, reorder, or delete queued text. **Load next** moves one item into an empty composer.
 - **Regenerate** below the latest completed answer opens a review of the exact request. Approve to request another answer, which may incur a charge. Swipe the answer counter or use its arrows to switch versions. The displayed answer is used for follow-ups. Only the selected answer goes into Markdown exports and portable backups. Alternate replies and queued text stay in the local library.
-- Tap the **context ring** beside your message to open Send preview. The arc shows how much of the model’s context window your text and reply reserve take up. If the provider omits its limit, the ring stays empty until you set a token limit in Send preview. Estimates exclude media and live lookups. **Summarize earlier messages** selects excerpts on device, prioritizing goals, constraints and decisions. Choose how many recent exchanges to keep, edit the summary, then apply it for one send or undo it. The original messages and their attachments remain in your library.
+- Tap the **context ring** beside your message to open Send preview. The arc shows how much of the model’s context window your text and reply reserve take up. A question mark means the limit is unknown. You can set it in Send preview. An exclamation mark means the estimate exceeds the limit. Estimates exclude media and live lookups. **Summarize earlier messages** selects excerpts on device, prioritizing goals, constraints and decisions. Choose how many recent exchanges to keep, edit the summary, then apply it for one send or undo it. The original messages and their attachments remain in your library.
 
 The message field grows upward to three lines in portrait. Tap the expand icon for a full-screen editor, including attachment previews. You can keep typing while a photo loads. Replacing the draft, changing the destination or locking the workspace cancels pending imports.
 
@@ -79,7 +79,7 @@ The drawer follows your finger from the leading edge, including in right-to-left
 
 ## Creating and editing images
 
-Open **Images**, tap **Choose provider**, and select a saved provider. **Auto** shows the model it will use. It prefers models the provider lists with image output, then looks for familiar image model names. Tap **Model** to search, refresh the list, or pick a specific model. If the provider omits image models, you can try a common ID or enter a custom one. Selecting a different provider resets the image model to Auto. Your chat model stays the same.
+Open **Images**. If you haven’t set up a provider, tap **Connect an image provider**. The app keeps your draft when you switch tabs. With a saved connection, tap **Choose provider** and select it. **Auto** shows the model it will use. It prefers models the provider lists with image output, then looks for familiar image model names. Tap **Model** to search, refresh the list, or pick a specific model. If the provider omits image models, you can try a common ID or enter a custom one. Selecting a different provider resets the image model to Auto. Your chat model stays the same.
 
 Choose a **Style** underneath the prompt to preview optional instructions for Cinematic, Realistic, Anime, Watercolor, Illustration or Ink. The original prompt stays editable. An elapsed timer runs during generation and editing. Enable **Image settings → Notify when saved** for a generic completion alert. You can change tabs while a render runs. Keep Permuse open because moving it to the background cancels the render.
 

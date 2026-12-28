@@ -2,6 +2,29 @@ import XCTest
 @testable import PermuseCore
 
 final class FolioPresentationTests: XCTestCase {
+    func testEmblemRimAndMarkLoopAtTheSameFrame() {
+        XCTAssertEqual(EmblemPose.framesPerSecond, 60)
+        let rate = Double(EmblemPose.framesPerSecond)
+        let frameCount = Int((EmblemPose.loopDuration * rate).rounded())
+        XCTAssertEqual(frameCount, 648)
+        for engaged in [false, true] {
+            // Use sine and cosine because an angle can wrap through 2π.
+            let start = EmblemPose(seconds: 0, engaged: engaged)
+            let end = EmblemPose(seconds: Double(frameCount) / rate, engaged: engaged)
+            XCTAssertEqual(start.rotation, end.rotation, accuracy: 1e-8)
+            XCTAssertEqual(start.tilt, end.tilt, accuracy: 1e-8)
+            XCTAssertEqual(sin(start.orbit), sin(end.orbit), accuracy: 1e-8)
+            XCTAssertEqual(cos(start.orbit), cos(end.orbit), accuracy: 1e-8)
+            for frame in 0..<frameCount {
+                let a = EmblemPose(seconds: Double(frame) / rate, engaged: engaged)
+                let b = EmblemPose(seconds: Double(frame + 1) / rate, engaged: engaged)
+                let delta = atan2(sin(b.orbit - a.orbit), cos(b.orbit - a.orbit))
+                XCTAssertGreaterThan(delta, 0)
+                XCTAssertLessThan(delta, 0.06)
+            }
+        }
+    }
+
     func testEmblemTurnsAndLiftsWithoutChangingItsLayout() {
         let still = EmblemPose(seconds: 0, engaged: false)
         XCTAssertEqual(still.rotation, 0)

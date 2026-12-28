@@ -45,8 +45,8 @@ struct WorkspaceDrawer: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.sm) {
+            HStack(spacing: Space.sm) {
                 Seal(size: 25, tint: WorkspaceAppearance.shared.theme.scheme == .dark ? nil : Ink.paper)
                 Text("Permuse").font(.title3.weight(.semibold)).tracking(-0.5)
                     .foregroundStyle(Ink.paper).lineLimit(1).minimumScaleFactor(0.7)
@@ -58,7 +58,7 @@ struct WorkspaceDrawer: View {
             }
             .padding(.top, 4)
 
-            HStack(spacing: 9) {
+            HStack(spacing: Space.sm) {
                 Image(systemName: "magnifyingglass").font(.subheadline).foregroundStyle(Ink.muted)
                 TextField("Search chats", text: $query)
                     .focused($searching)
@@ -76,10 +76,14 @@ struct WorkspaceDrawer: View {
                     .transition(motion.appear)
                 }
             }
-            .padding(.leading, 14)
+            .padding(.leading, Space.md)
             .padding(.trailing, query.isEmpty ? 12 : 2)
             .frame(minHeight: 44)
-            .background(Ink.paper.opacity(0.07), in: Capsule())
+            .background(Ink.controlSurface, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(searching ? Ink.focusRing : .clear, lineWidth: 1.25)
+                    .animation(motion.feedback, value: searching).allowsHitTesting(false)
+            }
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
@@ -113,12 +117,12 @@ struct WorkspaceDrawer: View {
                 Button { studio.requestNewChat { close() } } label: {
                     Label("New chat", systemImage: "square.and.pencil")
                         .font(.body.weight(.semibold)).foregroundStyle(Ink.canvas)
-                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .frame(maxWidth: .infinity, minHeight: 48)
                         .padding(.horizontal, 12)
                         .background(Ink.paper, in: Capsule())
                 }
                 .accessibilityIdentifier("drawer-new-chat")
-                .padding(.bottom, 6)
+                .padding(.bottom, Space.sm)
             }
         }
         .padding(.horizontal, 16)
@@ -145,11 +149,11 @@ struct WorkspaceDrawer: View {
 
     private func heading(_ title: String) -> some View {
         Text(title)
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(Ink.muted)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Ink.paper)
             .accessibilityAddTraits(.isHeader)
-            .padding(.leading, 8)
-            .padding(.top, 10)
+            .padding(.leading, Space.md)
+            .padding(.top, Space.sm)
             .padding(.bottom, 4)
     }
 
@@ -168,9 +172,8 @@ struct WorkspaceDrawer: View {
         let active = studio.library.lastThread == t.id
         return HStack(spacing: 0) {
             Button { guard interactive else { return }; studio.requestOpen(t.id) { close() } } label: {
-                HStack(spacing: 11) {
-                    if active { Circle().fill(Ink.accent).frame(width: 6, height: 6) }
-                    VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: Space.sm) {
+                    VStack(alignment: .leading, spacing: Space.xs) {
                         Text(t.title).font(.body.weight(.medium)).foregroundStyle(Ink.paper).lineLimit(1)
                         Text(ModelName.display(t.route.model)).font(.caption).foregroundStyle(Ink.muted).lineLimit(1)
                         let unread = studio.unreadCount(in: t.id)
@@ -182,10 +185,11 @@ struct WorkspaceDrawer: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.vertical, 7)
+                .padding(.vertical, Space.sm)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(minHeight: 44)
             }
+            .accessibilityAddTraits(active ? .isSelected : [])
             .accessibilityIdentifier("drawer-thread-" + t.id.uuidString)
 
             Button { guard interactive else { return }; studio.togglePin(t.id) } label: {
@@ -201,7 +205,13 @@ struct WorkspaceDrawer: View {
             .accessibilityIdentifier("drawer-pin-" + t.id.uuidString)
             .accessibilityValue(t.title)
         }
-        .padding(.leading, 8)
-        .background(active ? Ink.paper.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.leading, Space.md)
+        .background(active ? Ink.selectedSurface : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(alignment: .leading) {
+            if active {
+                Capsule().fill(Ink.accent).frame(width: 3, height: Space.lg)
+                    .padding(.leading, Space.xs).allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
     }
 }

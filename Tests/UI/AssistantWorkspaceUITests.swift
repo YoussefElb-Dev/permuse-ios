@@ -20,6 +20,14 @@ final class AssistantWorkspaceUITests: XCTestCase {
         XCTAssertTrue(prompt.waitForExistence(timeout:5));XCTAssertEqual(prompt.value as? String,"A blue bicycle")
         XCTAssertFalse(a.buttons["image-submit"].isEnabled)
         let shot=XCTAttachment(screenshot:a.screenshot());shot.name="Permuse Images";shot.lifetime = .keepAlways;add(shot)
+        let connect = a.buttons["image-connect"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 5))
+        connect.tap()
+        XCTAssertTrue(a.buttons["addCustom"].waitForExistence(timeout: 5))
+        a.buttons["tab-Images"].tap()
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        XCTAssertEqual(prompt.value as? String, "A blue bicycle")
+        XCTAssertFalse(a.buttons["image-submit"].isEnabled)
     }
     func testLocalPluginRunsAndAddsResultWithoutAProvider() {
         let a=app(), composer=a.descendants(matching:.any).matching(identifier:"composer").firstMatch

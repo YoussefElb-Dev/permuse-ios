@@ -7,7 +7,6 @@ struct AssistantToolEntry: View {
     let icon: String
     var command: String? = nil
     @Environment(\.dynamicTypeSize) private var type
-    @AppMotion private var motion
 
     init(title: String, detail: String, icon: String, command: String? = nil) {
         self.title = title
@@ -17,16 +16,16 @@ struct AssistantToolEntry: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: Space.md) {
             if !type.isAccessibilitySize { ToolSymbol(name: icon) }
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Space.xs) {
                 Text(verbatim: title).font(.body.weight(.semibold)).foregroundStyle(Ink.paper)
                 Text(verbatim: detail).font(.subheadline).foregroundStyle(Ink.muted)
                 if let command {
                     Text(verbatim: command).font(.caption.monospaced()).foregroundStyle(Ink.muted)
                 }
             }.fixedSize(horizontal: false, vertical: true)
-        }.padding(.vertical, 3).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        }.padding(.vertical, Space.xs).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .multilineTextAlignment(.leading)
     }
 }
@@ -52,12 +51,8 @@ struct AssistantExploreView: View {
             List {
                 if query.isEmpty {
                     Section {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10),
-                                                count: type >= .xxLarge ? 1 : 2), spacing: 10) {
-                            ForEach([AssistantDestination.canvas, .images, .web, .voice]) { item in
-                                featured(item).revealItem([AssistantDestination.canvas, .images, .web, .voice].firstIndex(of: item) ?? 0)
-                            }
-                        }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                        featuredTools
+                            .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     }
                     Section("On this iPhone") { localTools }.listRowBackground(Ink.surface)
@@ -77,24 +72,61 @@ struct AssistantExploreView: View {
         }
     }
 
-    private func featured(_ item: AssistantDestination) -> some View {
-        Button { studio.showAssistant(item) } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .center, spacing: 6) {
-                    Image(systemName: item.icon).font(.system(size: 21, weight: .medium))
-                        .frame(height: 26).accessibilityHidden(true)
-                    Spacer()
-                    Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
-                }
-                Text(item.title).font(.subheadline.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
-                Text(item.command).font(.caption.monospaced()).foregroundStyle(Ink.muted)
+    // Give the two creative tools room for context. The shorter actions can
+    // share a row until the user's text size needs the whole reading column.
+    private var featuredTools: some View {
+        VStack(spacing: Space.sm) {
+            featured(.canvas, detail: studio.draft.isEmpty ? "Draft and revise a paragraph." : "Continue your chat draft.")
+                .revealItem(0)
+            if type >= .xxLarge {
+                featured(.web, detail: AssistantDestination.web.detail).revealItem(1)
+                featured(.voice, detail: AssistantDestination.voice.detail).revealItem(2)
+            } else {
+                HStack(alignment: .top, spacing: Space.sm) {
+                    featured(.web).revealItem(1)
+                    featured(.voice).revealItem(2)
+                }.fixedSize(horizontal: false, vertical: true)
             }
-            .foregroundStyle(Ink.paper).frame(maxWidth: .infinity, minHeight: 86, alignment: .leading)
-            .padding(14).panel(radius: 21)
+            featured(.images, detail: AssistantDestination.images.detail).revealItem(3)
+        }
+    }
+
+    private func featured(_ item: AssistantDestination, detail: String? = nil) -> some View {
+        Button { studio.showAssistant(item) } label: {
+            HStack(spacing: Space.md) {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    if detail == nil {
+                        Image(systemName: item.icon).font(.title3.weight(.medium))
+                            .foregroundStyle(Ink.accent).accessibilityHidden(true)
+                            .padding(.bottom, Space.xs)
+                    }
+                    Text(item.title).font(detail == nil ? .subheadline.weight(.semibold) : .headline)
+                    if let detail {
+                        Text(detail).font(.subheadline).foregroundStyle(Ink.muted)
+                    } else {
+                        Text(item.command).font(.caption.monospaced()).foregroundStyle(Ink.muted)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !type.isAccessibilitySize {
+                    if item == .images {
+                        Image("Lunar").resizable().scaledToFill().frame(width: 80, height: 56)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .accessibilityHidden(true)
+                    } else if item == .canvas {
+                        Image(systemName: item.icon).font(.title.weight(.medium))
+                            .foregroundStyle(Ink.accent).frame(width: 56, height: 56)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+            .foregroundStyle(Ink.paper).multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, minHeight: 56, maxHeight: detail == nil ? .infinity : nil, alignment: .topLeading)
+            .padding(Space.md).panel(item == .canvas ? Ink.raised : Ink.surface, radius: 20)
         }
         .buttonStyle(Press())
-        .accessibilityLabel(item.title).accessibilityHint(item.detail + " " + item.command)
+        .accessibilityLabel(item.title).accessibilityHint((detail ?? item.detail) + " " + item.command)
         .accessibilityIdentifier("explore-" + item.rawValue)
     }
 

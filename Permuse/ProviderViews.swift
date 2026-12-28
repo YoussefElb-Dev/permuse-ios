@@ -62,8 +62,8 @@ struct ProvidersView: View {
 
     private func connection(_ p: Provider) -> some View {
         let chosen = studio.library.chosen == p.id
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 7) {
+        return VStack(alignment: .leading, spacing: Space.sm) {
+            HStack(spacing: Space.sm) {
                 Text(verbatim: p.name).font(.headline).foregroundStyle(Ink.paper)
                 if chosen {
                     Image(systemName: "checkmark.circle.fill").font(.subheadline).foregroundStyle(Ink.accent)
@@ -78,16 +78,16 @@ struct ProvidersView: View {
             if studio.scanning.contains(p.id) {
                 Label("Discovering models…", systemImage: "magnifyingglass").font(.footnote).foregroundStyle(Ink.muted)
             } else if studio.discoveryNotes[p.id] != nil {
-                Label("Discovery needs attention", systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Ink.ember)
+                Label("Discovery needs attention", systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(Ink.warning)
             }
-        }.fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
+        }.fixedSize(horizontal: false, vertical: true).padding(.vertical, Space.sm)
     }
 
     private func addConnection(_ name: String, _ detail: String, _ icon: String, _ testID: String, _ request: EditorRequest) -> some View {
         Button { withAnimation(motion.selection) { editor = request } } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: Space.md) {
                 ToolSymbol(name: icon)
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: Space.xs) {
                     Text(name).font(.body.weight(.semibold)).foregroundStyle(Ink.paper)
                     Text(detail).font(.subheadline).foregroundStyle(Ink.muted)
                 }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
@@ -107,19 +107,20 @@ private struct ProviderCatalogStatus: View {
     @AppMotion private var motion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: Space.sm) {
             if scanning {
-                HStack(spacing: 10) {
-                    ProgressView().controlSize(.small).tint(Ink.accent).accessibilityHidden(true)
-                    Text("Discovering models…").font(.subheadline.weight(.semibold))
+                Label("Discovering models…", systemImage: "magnifyingglass").font(.subheadline.weight(.semibold))
+                if provider.models.isEmpty {
+                    LoadingPlaceholder().frame(maxWidth: 224).frame(height: 12)
+                    LoadingPlaceholder().frame(maxWidth: 136).frame(height: 12)
                 }
             } else if let note {
-                Label("Discovery needs attention", systemImage: "exclamationmark.circle").font(.subheadline.weight(.semibold))
+                Label("Discovery needs attention", systemImage: "exclamationmark.circle").font(.subheadline.weight(.semibold)).foregroundStyle(Ink.warning)
                 Text(verbatim: note).foregroundStyle(Ink.paper)
                 Text(provider.models.isEmpty ? "Choose or enter model lets you save an exact ID without a catalog." : "Keep a cached model or enter an exact model ID.")
                     .foregroundStyle(Ink.muted)
             } else if let checked = provider.checked {
-                Label("\(provider.discovered.count) discovered", systemImage: "checkmark.circle").font(.subheadline.weight(.semibold))
+                Label("\(provider.discovered.count) discovered", systemImage: "checkmark.circle").font(.subheadline.weight(.semibold)).foregroundStyle(Ink.success)
                 Text("Updated \(checked.formatted(date: .abbreviated, time: .shortened))").foregroundStyle(Ink.muted)
                 if provider.discovered.isEmpty { Text("No model IDs were listed. Enter the provider’s exact chat model ID.") }
             } else {

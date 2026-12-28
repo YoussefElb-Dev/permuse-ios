@@ -36,6 +36,7 @@ struct ComposerGlyph: View {
     var iconSize: CGFloat = 22
     @AppMotion private var motion
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.composerGlyphShift) private var shift
     @Environment(\.layoutDirection) private var direction
     var body: some View {
@@ -46,6 +47,12 @@ struct ComposerGlyph: View {
             .animation(motion.feedback, value: name)
             .frame(width: primary ? 38 : 36, height: primary ? 38 : 36)
             .background(primary ? (enabled ? Ink.accent : Ink.paper.opacity(0.11)) : .clear, in: Circle())
+            .background {
+                if primary && enabled && !solid && WorkspaceAppearance.shared.glassStrength > 0 {
+                    Circle().fill(Color.black.opacity(0.22)).blur(radius: 3).offset(y: 2)
+                        .allowsHitTesting(false)
+                }
+            }
             .overlay { if pulse { SendPulse() } }
             .scaleEffect(primary && !enabled && !motion.reduced ? 0.97 : 1)
             .animation(motion.arrival, value: enabled)
@@ -82,15 +89,9 @@ struct ComposerPanel<Editor: View, Actions: View>: View {
         .padding(.horizontal, 6)
         .padding(.top, horizontal ? 4 : 5)
         .padding(.bottom, horizontal ? 4 : 6)
-        // Keep the decorative stroke behind every control and out of the
-        // accessibility hit-test tree, including during keyboard transitions.
-        .background {
-            if focused || busy {
-                ComposerLight(focused: focused, busy: busy)
-                    .allowsHitTesting(false).accessibilityHidden(true)
-            }
-        }
         .floating(28, prominent: true)
+        // A single stationary rim remains visible on both glass and solid backgrounds.
+        .overlay { ComposerLight(focused: focused, busy: busy) }
         .buttonStyle(Press())
     }
 }

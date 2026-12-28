@@ -126,11 +126,13 @@ struct AppearancePanel: View {
     @Bindable private var appearance = WorkspaceAppearance.shared
     @AppStorage("liveStatus.enabled") private var liveEnabled = true
     @AppStorage("appearance.liveMotion") private var liveMotion = true
+    @Environment(\.dynamicTypeSize) private var type
+    @AppMotion private var motion
 
     var body: some View {
         Form {
             Section("Palette") {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 116), spacing: 12)], spacing: 12) {
+                LazyVGrid(columns: type.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 116), spacing: Space.md)], spacing: Space.md) {
                     ForEach(WorkspaceTheme.allCases, id: \.self) { theme in
                         Button { appearance.theme = theme } label: {
                             VStack(alignment: .leading, spacing: 8) {
@@ -141,14 +143,17 @@ struct AppearancePanel: View {
                                         Image(systemName: "checkmark.circle.fill")
                                             .foregroundStyle(WorkspaceAppearance.color(theme.palette.paper))
                                     }
-                                }.padding(12).frame(height: 58)
+                                }.padding(Space.md).frame(height: 64)
                                 .background(WorkspaceAppearance.color(theme.palette.canvas), in: RoundedRectangle(cornerRadius: 15))
                                 .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(theme == appearance.theme ? Ink.paper : Ink.line, lineWidth: theme == appearance.theme ? 1.5 : 0.6) }
                                 Text(theme.title).font(.subheadline.weight(.medium)).foregroundStyle(Ink.paper)
+                                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                             }
                         }.buttonStyle(Press()).accessibilityAddTraits(theme == appearance.theme ? .isSelected : [])
                     }
-                }.padding(.vertical, 6)
+                }.padding(.vertical, Space.sm)
+                .sensoryFeedback(.selection, trigger: appearance.theme)
+                .animation(motion.feedback, value: appearance.theme)
                 ColorPicker("Accent", selection: $appearance.accent, supportsOpacity: false)
                 if appearance.accentRGB != nil { Button("Use theme accent") { appearance.accentRGB = nil } }
             }.listRowBackground(Ink.surface)
@@ -157,6 +162,8 @@ struct AppearancePanel: View {
                     Label("Glass", systemImage: "square.stack.3d.up")
                     Spacer()
                     Text(appearance.glassStrength, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                        .contentTransition(motion.reduced ? .identity : .numericText())
+                        .animation(motion.feedback, value: appearance.glassStrength)
                 }
                 Slider(value: $appearance.glassStrength, in: 0...1, step: 0.05).accessibilityLabel("Glass strength")
                 Toggle(isOn: $liveMotion) { Label("Live motion", systemImage: "waveform") }

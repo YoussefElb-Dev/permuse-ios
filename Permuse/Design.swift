@@ -1,6 +1,15 @@
 import SwiftUI
 import UIKit
 
+/// Hit targets and system insets stay independent of the eight-point scale.
+enum Space {
+    static let xs: CGFloat = 4
+    static let sm: CGFloat = 8
+    static let md: CGFloat = 16
+    static let lg: CGFloat = 24
+    static let xl: CGFloat = 32
+}
+
 enum Ink {
     private static var palette: WorkspacePalette { WorkspaceAppearance.shared.palette }
     static var canvas: Color { WorkspaceAppearance.color(palette.canvas) }
@@ -12,6 +21,28 @@ enum Ink {
     static var muted: Color { WorkspaceAppearance.color(palette.muted) }
     static var accent: Color { WorkspaceAppearance.shared.controlAccent }
     static var ember: Color { WorkspaceAppearance.color(palette.ember) }
+    static var warning: Color { ember }
+    static var selectedSurface: Color { accent.opacity(0.11) }
+    static var controlSurface: Color { paper.opacity(0.08) }
+    static var placeholder: Color { paper.opacity(0.14) }
+    static var focusRing: Color { accent.opacity(0.52) }
+    static var success: Color {
+        WorkspaceAppearance.color(WorkspaceAppearance.shared.theme.scheme == .dark ? 0x8FDCBC : 0x225D48)
+    }
+}
+
+/// The parent describes the pending action once, including for groups of photos.
+struct LoadingPlaceholder: View {
+    var radius: CGFloat = Space.sm
+
+    var body: some View {
+        let fill = Ink.placeholder
+        MotionClock(running: true) { time in
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(fill)
+                .opacity(time == 0 ? 1 : 0.8 + 0.2 * cos(time * .pi))
+        }
+    }
 }
 
 /// Keep neighboring controls in a single sampling pass and keep their edges separate.
@@ -38,7 +69,7 @@ struct ToolSymbol: View {
             .symbolRenderingMode(.hierarchical)
             .foregroundStyle(Ink.paper)
             .frame(width: size, height: size)
-            .background(Ink.paper.opacity(0.075), in: RoundedRectangle(cornerRadius: size * 0.32, style: .continuous))
+            .background(Ink.controlSurface, in: RoundedRectangle(cornerRadius: size * 0.32, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: size * 0.32, style: .continuous).strokeBorder(Ink.line, lineWidth: 0.6) }
             .accessibilityHidden(true)
     }
@@ -177,7 +208,7 @@ extension View {
         scrollContentBackground(.hidden)
             .background(Ink.canvas)
             .tint(Ink.accent)
-            .listSectionSpacing(20)
+            .listSectionSpacing(Space.lg)
             .environment(\.defaultMinListRowHeight, 48)
             .scrollDismissesKeyboard(.interactively)
     }
@@ -216,13 +247,15 @@ struct Seal: View {
     var size: CGFloat = 56
     var tint: Color? = nil
     var body: some View {
-        if let tint {
-            Image("Seal").renderingMode(.template).resizable().scaledToFit()
-                .foregroundStyle(tint).frame(width: size, height: size).accessibilityHidden(true)
-        } else {
-            Image("Seal").resizable().scaledToFit()
-                .frame(width: size, height: size).accessibilityHidden(true)
+        let ink = tint ?? Ink.paper
+        let solid = tint != nil
+        Canvas { context, bounds in
+            context.translateBy(x: bounds.width / 2, y: bounds.height / 2)
+            // The tips of the rotated arms extend beyond the 400-unit design square.
+            let side = min(bounds.width, bounds.height) * 0.91
+            EmblemArtwork.drawSeal(in: context, side: side, ink: ink, solid: solid)
         }
+        .frame(width: size, height: size).accessibilityHidden(true)
     }
 }
 
@@ -268,7 +301,7 @@ struct CopyControl: View {
         } label: {
             Label(copied ? "Copied" : label, systemImage: copied ? "checkmark" : "doc.on.doc")
                 .font(.caption.weight(.medium))
-                .foregroundStyle(copied ? Ink.accent : Ink.muted)
+                .foregroundStyle(copied ? Ink.success : Ink.muted)
                 .frame(minHeight: 44)
                 .contentTransition(motion.glyph)
         }

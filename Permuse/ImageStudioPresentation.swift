@@ -87,9 +87,10 @@ struct ImageStudioDevelopingPrint: View {
 struct ImageStudioMessage: View {
     let symbol: String
     let text: String
+    var tint: Color = Ink.accent
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 9) {
-            Image(systemName: symbol).foregroundStyle(Ink.accent).accessibilityHidden(true)
+        HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
+            Image(systemName: symbol).foregroundStyle(tint).accessibilityHidden(true)
             Text(verbatim: text).foregroundStyle(Ink.paper).fixedSize(horizontal: false, vertical: true)
         }.font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -100,18 +101,21 @@ struct ImageStudioActionFace: View {
     let symbol: String
     var primary = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.dynamicTypeSize) private var type
     var body: some View {
-        Label {
-            Text(title).fixedSize(horizontal: false, vertical: true)
-        } icon: { Image(systemName: symbol).accessibilityHidden(true) }
+        let shape = RoundedRectangle(cornerRadius: type.isAccessibilitySize ? 16 : 24, style: .continuous)
+        HStack(spacing: Space.sm) {
+            if !type.isAccessibilitySize { Image(systemName: symbol).accessibilityHidden(true) }
+            Text(title).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.center)
+        }
         .font(.headline)
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 48)
+        .padding(.horizontal, Space.md).padding(.vertical, Space.sm).frame(minHeight: 48)
         .foregroundStyle(primary && enabled ? Ink.canvas : (enabled ? Ink.paper : Ink.muted))
-        .background(primary ? (enabled ? Ink.paper : Ink.raised) : Ink.raised, in: Capsule())
+        .background(primary && enabled ? Ink.paper : Ink.raised, in: shape)
         .overlay {
             if !primary || !enabled {
-                Capsule().strokeBorder(Ink.line, lineWidth: 0.8).allowsHitTesting(false)
+                shape.strokeBorder(Ink.line, lineWidth: 0.8).allowsHitTesting(false)
             }
         }
         .contentShape(Rectangle())
@@ -125,15 +129,15 @@ struct ImageStudioFact: View {
     var disclosure = false
     @Environment(\.dynamicTypeSize) private var type
     var body: some View {
-        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.xs)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Space.md))
         layout {
             Text(title).foregroundStyle(Ink.muted)
             if !type.isAccessibilitySize { Spacer(minLength: 0) }
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                 Text(verbatim: value).foregroundStyle(Ink.paper).multilineTextAlignment(type.isAccessibilitySize ? .leading : .trailing)
                 if disclosure { Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted).accessibilityHidden(true) }
             }
-        }.font(.subheadline).fixedSize(horizontal: false, vertical: true).padding(.vertical, 5)
+        }.font(.subheadline).fixedSize(horizontal: false, vertical: true).padding(.vertical, Space.xs)
         .frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
     }
 }

@@ -19,6 +19,8 @@ struct FolioMotion: Equatable {
 /// The mark has three arms. Ease through a third of a turn per beat, keeping
 /// the speed continuous where three beats wrap back to the original pose.
 struct EmblemPose {
+    static let framesPerSecond = 60
+    static let loopDuration: TimeInterval = 10.8
     let rotation: Double
     let scale: CGFloat
     let lift: CGFloat
@@ -27,13 +29,13 @@ struct EmblemPose {
 
     init(seconds: TimeInterval, engaged: Bool) {
         let t = seconds.isFinite ? max(0, seconds) : 0
-        let beat = t.truncatingRemainder(dividingBy: 10.8) / 3.6
+        let beat = t.truncatingRemainder(dividingBy: Self.loopDuration) / 3.6
         let phase = beat * 2 * Double.pi
         rotation = 120 * beat - 14 * sin(phase)
         scale = 1 + 0.065 * sin(phase)
         lift = -0.019 * sin(phase)
-        tilt = 9 * sin(2 * .pi * t / 5.4)
-        let period = engaged ? 1.7 : 3.2
+        tilt = 5 * sin(2 * .pi * t / 5.4)
+        let period = engaged ? 1.8 : 3.6
         orbit = 2 * .pi * t.truncatingRemainder(dividingBy: period) / period
     }
 }

@@ -160,7 +160,7 @@ struct ChatView: View {
 
     private var header: some View {
         GlassGroup {
-            HStack(spacing: 10) {
+            HStack(spacing: Space.sm) {
                 if drawerObscuresChat {
                     burgerButton.accessibilityHidden(true)
                 } else {
@@ -296,10 +296,10 @@ struct ChatView: View {
         GeometryReader { viewport in
             let compact = viewport.size.height < 270
             ScrollView {
-                VStack(spacing: compact ? 10 : 16) {
+                VStack(spacing: compact ? Space.sm : Space.md) {
                     if !compact || (heightClass != .compact && viewport.size.height >= 148 && !type.isAccessibilitySize) {
                         PermuseEmblem(width: compact ? 108 : (viewport.size.height > 400 ? 204 : 144), active: transcriptVisible)
-                            .padding(.bottom, -6)
+                            .padding(.bottom, -Space.xs)
                     }
                     if !compact || !composing {
                         Text(studio.draftPhotos.isEmpty ? "What’s on your mind?" : "Ask about your photos")
@@ -314,7 +314,10 @@ struct ChatView: View {
                             studio.showAssistant(.capabilities)
                         }.font(.subheadline).foregroundStyle(Ink.muted).frame(minHeight: 44)
                     } else if !studio.draftPhotos.isEmpty && studio.composerText.isEmpty && !compact {
-                        HStack(spacing: 12) {
+                        let layout = type.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(spacing: Space.sm))
+                            : AnyLayout(HStackLayout(spacing: Space.sm))
+                        layout {
                             starter("Describe", studio.draftPhotos.count == 1 ? "Describe what you see in this photo." : "Describe what you see in these photos.")
                             if studio.draftPhotos.count > 1 {
                                 starter("Compare", "Compare these photos and explain the differences.")
@@ -325,7 +328,7 @@ struct ChatView: View {
                     }
                 }
                 .frame(maxWidth: 470)
-                .padding(.horizontal, 20).padding(.vertical, compact ? 6 : 18)
+                .padding(.horizontal, Space.lg).padding(.vertical, compact ? Space.sm : Space.md)
                 .frame(maxWidth: .infinity, minHeight: max(0, viewport.size.height), alignment: .center)
             }
             .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
@@ -339,7 +342,7 @@ struct ChatView: View {
             studio.composerText = prompt
         } label: {
             Text(title).font(.subheadline.weight(.medium))
-                .padding(.horizontal, 14).frame(minHeight: 44).background(Ink.surface, in: Capsule())
+                .padding(.horizontal, Space.md).frame(minHeight: 44).background(Ink.surface, in: Capsule())
         }.buttonStyle(Press()).accessibilityHint("Adds a question to the draft for review.")
     }
 
@@ -368,11 +371,11 @@ struct ChatView: View {
                 }
             }
             .foregroundStyle(empty ? Ink.canvas : Ink.paper)
-            .padding(.horizontal, 18).padding(.vertical, 9)
+            .padding(.horizontal, Space.md).padding(.vertical, Space.sm)
             .frame(minHeight: 44)
             .background {
                 if empty { Capsule().fill(Ink.paper) }
-                else { Color.clear.floatingCapsule() }
+                else { Color.clear.floatingCapsule(interactive: true) }
             }
         }
         .buttonStyle(Press())
@@ -389,7 +392,7 @@ struct ChatView: View {
     private var compactEditing: Bool { composing && heightClass == .compact }
 
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Space.sm) {
             if let pendingSend {
                 UndoSendBar(pending: pendingSend, undo: { pauseSending(); composing = true },
                             commit: { commit(pendingSend) })
@@ -819,9 +822,12 @@ private struct ChatTranscript: View {
                 Button { retry(entry.id) } label: {
                     Label("Retry", systemImage: "arrow.clockwise")
                         .font(.subheadline.weight(.medium))
-                        .frame(minWidth: 100, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain).foregroundStyle(Ink.accent)
+                        .padding(.horizontal, Space.md)
+                        .frame(minWidth: 100, minHeight: 44)
+                        .background(Ink.raised, in: Capsule())
+                        .contentShape(Capsule())
+                }.buttonStyle(Press()).foregroundStyle(Ink.accent)
+                    .padding(.top, Space.sm)
                     .accessibilityLabel("Retry")
                     .transaction { $0.disablesAnimations = true; $0.animation = nil }
                     .disabled(studio.locked || studio.working != nil || studio.preparingBrief || !studio.pendingPhotoImports.isEmpty)
@@ -955,7 +961,7 @@ struct MessageRow: View, Equatable {
     var body: some View {
         if entry.role == .user {
             let minimal = style.layout == .minimal
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Space.sm) {
                 if minimal || (style.avatars && style.layout == .bubble) {
                     HStack {
                         if style.avatars { Image(systemName: "person.crop.circle").accessibilityHidden(true) }
@@ -976,9 +982,9 @@ struct MessageRow: View, Equatable {
                 if !entry.photoIDs.isEmpty { MessagePhotoStrip(ids: entry.photoIDs) }
                 if !entry.text.isEmpty { plainText }
             }
-            .padding(.horizontal, minimal ? 0 : 15).padding(.vertical, minimal ? 0 : style.blockSpacing)
+            .padding(.horizontal, minimal ? 0 : Space.md).padding(.vertical, minimal ? 0 : style.blockSpacing)
             .background(minimal ? Color.clear : Ink.raised, in: RoundedRectangle(cornerRadius: 21, style: .continuous))
-            .padding(.leading, type.isAccessibilitySize || minimal ? 0 : 28)
+            .padding(.leading, type.isAccessibilitySize || minimal ? 0 : Space.xl)
             .frame(maxWidth: .infinity, alignment: minimal ? .leading : .trailing)
         } else {
             VStack(alignment: .leading, spacing: style.blockSpacing) {
@@ -1000,12 +1006,15 @@ struct MessageRow: View, Equatable {
                     AnswerView(text: entry.text, entry: entry, readingSize: readingSize, style: style)
                 }
                 if let note = entry.note {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
                         Image(systemName: entry.state == .stopped ? "stop.circle" : "exclamationmark.circle").accessibilityHidden(true)
                         Text(verbatim: note)
-                    }.font(.footnote).foregroundStyle(Ink.accent)
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(entry.state == .failed ? Ink.warning : Ink.muted)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                if entry.state != .writing { footer }
+                if entry.state != .writing && !entry.text.isEmpty { footer }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(style.layout == .bubble ? 12 : 0)
@@ -1019,20 +1028,18 @@ struct MessageRow: View, Equatable {
     }
 
     private var footer: some View {
-        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 10))
+        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.md))
         return VStack(alignment: .leading, spacing: 0) {
             layout {
-                if !entry.text.isEmpty {
-                    CopyControl(text: entry.text, label: "Copy reply")
-                    Button(action: quote) {
-                        Label("Quote", systemImage: "quote.bubble")
-                            .font(.caption.weight(.medium)).foregroundStyle(Ink.muted).frame(minHeight: 44)
-                    }.buttonStyle(Press()).accessibilityLabel("Quote reply")
-                    if canAsk {
-                        Button(action: askAside) {
-                            Image(systemName: "text.magnifyingglass").frame(minWidth: 44, minHeight: 44)
-                        }.buttonStyle(Press()).accessibilityLabel("Ask Aside").accessibilityIdentifier("ask-aside")
-                    }
+                CopyControl(text: entry.text, label: "Copy reply")
+                Button(action: quote) {
+                    Label("Quote", systemImage: "quote.bubble")
+                        .font(.caption.weight(.medium)).foregroundStyle(Ink.muted).frame(minHeight: 44)
+                }.buttonStyle(Press()).accessibilityLabel("Quote reply")
+                if canAsk {
+                    Button(action: askAside) {
+                        Image(systemName: "text.magnifyingglass").frame(minWidth: 44, minHeight: 44)
+                    }.buttonStyle(Press()).accessibilityLabel("Ask Aside").accessibilityIdentifier("ask-aside")
                 }
             }
             if let elapsed = entry.elapsed {

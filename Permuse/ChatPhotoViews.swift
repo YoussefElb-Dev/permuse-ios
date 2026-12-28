@@ -23,12 +23,12 @@ struct DraftPhotoStrip: View {
     var body: some View {
         GeometryReader { frame in
             let count = CGFloat(max(1, photos.count))
-            let gap: CGFloat = 6
+            let gap = Space.sm
             let available = frame.size.width - 4 - gap * (count - 1)
             // Keep every thumbnail visible when the phone is wide enough.
             // The photo menu always offers local reading on narrower screens.
-            let showReader = available >= count * 72 + 100
-            let tile = min(102, max(62, floor((available - (showReader ? 100 : 0)) / count)))
+            let showReader = available >= count * 72 + 104
+            let tile = min(102, max(62, floor((available - (showReader ? 104 : 0)) / count)))
             ScrollView(.horizontal) {
                 HStack(spacing: gap) {
                     ForEach(Array(photos.enumerated()), id: \.offset) { index, data in
@@ -89,7 +89,7 @@ struct DraftPhotoStrip: View {
                 Image(systemName: "text.viewfinder").font(.system(size: 20))
                 Text("Read locally").font(.caption.weight(.medium)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .multilineTextAlignment(.center)
-            }.frame(width: 94, height: 92).panel(radius: 16)
+            }.frame(width: 96, height: 92).panel(radius: 16)
         }
         .disabled(!studio.pendingPhotoImports.isEmpty)
         .accessibilityIdentifier("read-draft-photos")
@@ -155,7 +155,7 @@ struct MessagePhotoStrip: View {
 
     var body: some View {
         let columns = ids.count == 1 ? 1 : 2
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: columns), spacing: 5) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.sm), count: columns), spacing: Space.sm) {
             ForEach(Array(ids.enumerated()), id: \.element) { index, id in
                 MessagePhoto(id: id, number: index + 1, single: ids.count == 1) { preview = ChatPhotoPreview(data: $0) }
             }
@@ -183,15 +183,17 @@ private struct MessagePhoto: View {
                 .aspectRatio(single ? 1.4 : 1.24, contentMode: .fit)
                 .overlay {
                     if let data { ChatPhotoThumbnail(data: data, width: nil, height: nil) }
-                    else {
-                        Label(failed ? "Photo unavailable" : "Loading photo", systemImage: "photo")
-                            .font(.caption).foregroundStyle(Ink.muted).padding(8)
+                    else if failed {
+                        Label("Photo unavailable", systemImage: "exclamationmark.circle")
+                            .font(.caption).foregroundStyle(Ink.warning).padding(Space.sm)
+                    } else {
+                        LoadingPlaceholder(radius: Space.md)
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         }
         .disabled(data == nil)
-        .accessibilityLabel("Preview attached photo \(number)")
+        .accessibilityLabel(failed ? "Photo \(number) unavailable" : (data == nil ? "Loading photo \(number)" : "Preview attached photo \(number)"))
         .accessibilityIdentifier("message-photo-\(id.uuidString)")
         .task(id: studio.privacyEpoch) {
             data = nil; failed = false
@@ -208,22 +210,27 @@ struct ChatPhotoThumbnail: View {
     var width: CGFloat? = 100
     var height: CGFloat? = 80
     @State private var image: CGImage?
+    @State private var decodeFailed = false
 
     var body: some View {
         Group {
             if let image { Image(image, scale: 1, label: Text("Attached photo")).resizable().scaledToFill() }
-            else { Image(systemName: "photo").foregroundStyle(Ink.muted) }
+            else if decodeFailed {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(Ink.warning)
+                    .accessibilityLabel("Photo unavailable")
+            }
+            else { LoadingPlaceholder(radius: Space.md) }
         }
         .frame(width: width, height: height)
         .background(Ink.raised)
         .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         .task(id: data) {
-            image = nil
+            image = nil; decodeFailed = false
             let edge = width == nil ? 720 : 320
             let result = await Task.detached(priority: .userInitiated) {
                 try? ImageStudioMedia.raster(data, maxSide: edge)
             }.value
-            if !Task.isCancelled { image = result }
+            if !Task.isCancelled { image = result; decodeFailed = result == nil }
         }
     }
 }
