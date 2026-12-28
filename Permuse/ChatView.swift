@@ -21,6 +21,7 @@ struct ChatView: View {
     @State private var routeSheet = false
     @AppStorage("chat.shortcuts") private var shortcuts = ComposerShortcut.standard
     @AppStorage("chat.undoSend") private var undoSend = true
+    @AppStorage("chat.hasOpenedPreview") private var hasOpenedPreview = false
     @State private var pendingSend: PendingChatSend?
     @State private var queueAfter: UUID?
     @State private var showingQueue = false
@@ -84,6 +85,7 @@ struct ChatView: View {
                 .onDisappear { pauseSending() }
         }
         .environment(\.motionSurfaceVisible, transcriptVisible)
+        .preference(key: ChatEditorFocus.self, value: composing)
         .task(id: launchedPrompt) {
             guard launchedPrompt != nil else { return }
             do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
@@ -204,13 +206,10 @@ struct ChatView: View {
                 Text(verbatim: thread.title)
                     .font(.body.weight(.semibold)).tracking(-0.2).lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
-                if let status = activityStatus(in: thread) { status }
-                else {
-                    HStack(spacing: 4) {
-                        Text(verbatim: ModelName.display(thread.route.model)).lineLimit(1)
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
-                    }.font(.caption.weight(.medium)).foregroundStyle(Ink.muted)
-                }
+                HStack(spacing: Space.xs) {
+                    Text(verbatim: ModelName.display(thread.route.model)).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                }.font(.caption.weight(.medium)).foregroundStyle(Ink.muted)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         }
@@ -248,18 +247,17 @@ struct ChatView: View {
         } label: { ComposerGlyph(name: "ellipsis", iconSize: 19) }
         .buttonStyle(.plain)
         .accessibilityLabel("Conversation options, \(thread.title)")
-        .accessibilityValue(activityStatus(in: thread)?.title ?? "")
+        .accessibilityValue(activityStatus(in: thread) ?? "")
         .accessibilityHint("Rename, jump through the timeline, review ratings or choose the long-press action.")
         .accessibilityIdentifier("conversation-options")
     }
 
-    private func activityStatus(in thread: ChatThread) -> ChatActivityStatusView? {
+    private func activityStatus(in thread: ChatThread) -> String? {
         guard studio.busyHere, let entry = thread.messages.last,
               entry.role == .assistant, entry.state == .writing else { return nil }
-        if studio.resolvingLiveContext { return ChatActivityStatusView(title: "Checking live location and weather…") }
-        if entry.text.isEmpty { return ChatActivityStatusView(title: "Waiting for reply…") }
-        if studio.routeProvider?.stream == true { return ChatActivityStatusView(title: "Streaming response…", streaming: true) }
-        return ChatActivityStatusView(title: "Receiving response…")
+        if studio.resolvingLiveContext { return "Checking live location and weather…" }
+        if entry.text.isEmpty { return "Waiting for reply…" }
+        return studio.routeProvider?.stream == true ? "Streaming response…" : "Receiving response…"
     }
 
     private var burgerButton: some View {
@@ -295,19 +293,29 @@ struct ChatView: View {
     private var welcome: some View {
         GeometryReader { viewport in
             let compact = viewport.size.height < 270
+            let drafting = composing || !studio.composerText.isEmpty
+            let photos = !studio.draftPhotos.isEmpty
             ScrollView {
-                VStack(spacing: compact ? Space.sm : Space.md) {
-                    if !compact || (heightClass != .compact && viewport.size.height >= 148 && !type.isAccessibilitySize) {
-                        PermuseEmblem(width: compact ? 108 : (viewport.size.height > 400 ? 204 : 144), active: transcriptVisible)
+                VStack(spacing: compact || drafting ? Space.sm : Space.md) {
+                    if !compact || (heightClass != .compact && viewport.size.height >= 148 && !type.isAccessibilitySize && !photos) {
+                        PermuseEmblem(width: drafting || photos ? 132 : (viewport.size.height > 400 ? 204 : 144),
+                                      active: transcriptVisible, composing: drafting)
                             .padding(.bottom, -Space.xs)
                     }
-                    if !compact || !composing {
+                    if !drafting && !compact {
                         Text(studio.draftPhotos.isEmpty ? "What’s on your mind?" : "Ask about your photos")
                             .font(.title.weight(.semibold)).tracking(-0.8)
                             .multilineTextAlignment(.center).foregroundStyle(Ink.paper)
                             .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                     }
-                    routeButton
+                    if compactEditing {
+                        HStack(spacing: Space.md) {
+                            routeButton
+                            Button { composing = false; studio.tab = .library } label: {
+                                Label("Library", systemImage: "books.vertical").frame(minHeight: 44)
+                            }.buttonStyle(Press()).accessibilityIdentifier("compact-library")
+                        }
+                    } else { routeButton }
                     if studio.routeModel == nil {
                         Button("Offline tools", systemImage: "cpu") {
                             composing = false
@@ -322,9 +330,16 @@ struct ChatView: View {
                             if studio.draftPhotos.count > 1 {
                                 starter("Compare", "Compare these photos and explain the differences.")
                             } else {
-                                starter("Read text", "Transcribe the text in this photo.")
+                                starter("Ask model to read text", "Transcribe the text in this photo.")
                             }
                         }
+                    } else if !hasOpenedPreview && drafting && !compact && !photos && heightClass != .compact {
+                        Button(action: previewDraft) {
+                            Label("Review what will be sent", systemImage: "doc.text")
+                                .font(.footnote.weight(.medium)).foregroundStyle(Ink.muted)
+                                .frame(minHeight: 44)
+                        }
+                        .buttonStyle(Press())
                     }
                 }
                 .frame(maxWidth: 470)
@@ -405,7 +420,14 @@ struct ChatView: View {
         .buttonStyle(Press())
         .bottomPillWidth(nativeDock: usesNativeDock)
         .padding(.top, 4)
-        .padding(.bottom, heightClass == .compact ? 2 : 8)
+        .padding(.bottom, Space.sm)
+    }
+
+    private func previewDraft() {
+        guard !studio.locked, !studio.busyHere else { return }
+        composing = false
+        hasOpenedPreview = true
+        studio.showAssistant(.preview)
     }
 
     private var messagePanel: some View {
@@ -418,7 +440,7 @@ struct ChatView: View {
             HStack(alignment: .top, spacing: 0) {
                 ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: placeholder)
                     .focusedValue(\.permuseSendMessage, composing && (studio.canSend || studio.canRunOffline || studio.composerCommand != nil) ? send : nil)
-                if heightClass != .compact { ChatContextMeter() }
+                if heightClass != .compact { ChatContextMeter(openPreview: previewDraft) }
             }
         } actions: {
             Button { composing = false; toolsSheet = true } label: {
@@ -499,9 +521,7 @@ struct ChatView: View {
         if let file = studio.uploadDraft {
             attachment(file.name, icon: "doc", removal: "Remove original file") { studio.uploadDraft = nil }
         }
-        if !studio.draftPhotos.isEmpty {
-            DraftPhotoStrip(photos: $studio.draftPhotos).revealItem().transition(motion.attachment)
-        }
+        DraftPhotoStrip(photos: $studio.draftPhotos)
         PhotoRouteHint(selectRoute: chooseRoute)
     }
 
@@ -798,16 +818,18 @@ private struct ChatTranscript: View {
                 .accessibilityLabel(entry.role == .user ? "Expand message from you" : "Expand message from assistant")
             } else {
                 MessageRow(entry: entry, model: ModelName.display(entry.model ?? thread.route.model),
-                           readingSize: environmentReadingSize, style: style, quote: { quote(entry) },
-                           askAside: { readingSheet = .aside(entry.id) }, canAsk: studio.routeProvider != nil)
+                           readingSize: environmentReadingSize, style: style,
+                           checkingLocation: entry.state == .writing && studio.resolvingLiveContext)
                     .equatable()
                     .modifier(SentMessageArrival(active: entry.id == launchedPrompt))
                     .accessibilityActions { messageMenu(entry) }
                     .modifier(ChatMessageLongPressModifier(quickAction: quickAction, menuItems: { messageMenu(entry) }))
                     .modifier(ReplySwipe(entry: entry, inAnswer: true))
-                if entry.role == .assistant, entry.state == .complete,
-                   entry.versions != nil || entry.id == thread.messages.last?.id {
-                    ReplyVersionControls(entry: entry, latest: entry.id == thread.messages.last?.id)
+                if entry.role == .assistant, entry.state != .writing, !entry.text.isEmpty {
+                    replyActions(entry, hasMenu: quickAction != nil)
+                }
+                if entry.role == .assistant, entry.state == .complete, entry.versions != nil {
+                    ReplyVersionControls(entry: entry)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                         .modifier(ReplySwipe(entry: entry, inAnswer: false))
@@ -846,9 +868,39 @@ private struct ChatTranscript: View {
         .background(highlighted == entry.id ? Ink.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    @ViewBuilder private func messageMenu(_ entry: Entry) -> some View {
+    @ViewBuilder private func replyActions(_ entry: Entry, hasMenu: Bool) -> some View {
+        let latest = entry.id == thread.messages.last?.id
+        let strip = HStack(spacing: Space.sm) {
+            if latest {
+                CopyControl(text: entry.text, label: "Copy reply")
+                Button { quote(entry) } label: {
+                    Label("Quote", systemImage: "quote.bubble").frame(minWidth: 44, minHeight: 44)
+                }.accessibilityLabel("Quote reply")
+                if entry.state == .complete, studio.routeProvider != nil {
+                    RegenerateButton(entry: entry)
+                }
+            }
+            if !hasMenu {
+                Menu {
+                    messageMenu(entry, inlineActions: latest)
+                } label: {
+                    Image(systemName: "ellipsis").font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("More reply actions")
+                .accessibilityIdentifier("reply-actions")
+            }
+        }
+        .font(.caption.weight(.medium)).foregroundStyle(Ink.muted).buttonStyle(Press())
+        ViewThatFits(in: .horizontal) {
+            strip.fixedSize()
+            strip.labelStyle(.iconOnly)
+        }
+    }
+
+    @ViewBuilder private func messageMenu(_ entry: Entry, inlineActions: Bool = false) -> some View {
         ForEach(ChatLongPressAction.allCases) { action in
-            if action.isAvailable(for: entry) {
+            if action.isAvailable(for: entry) && !(inlineActions && (action == .copy || action == .quote)) {
                 Button { perform(action, on: entry) } label: { Label(action.title, systemImage: action.symbol) }
             }
         }
@@ -857,6 +909,12 @@ private struct ChatTranscript: View {
             Button("Share reply as image", systemImage: "photo") { readingSheet = .image(entry.id) }
             Button("Ask Aside", systemImage: "text.magnifyingglass") { readingSheet = .aside(entry.id) }
                 .disabled(studio.routeProvider == nil)
+                .accessibilityIdentifier("ask-aside")
+            if let elapsed = entry.elapsed {
+                let duration = String(format: "%.1f s", elapsed)
+                let stats = (entry.usage?.total).map { "\(duration) · \($0) tokens" } ?? duration
+                Label(stats, systemImage: "clock").accessibilityLabel("Reply details, \(stats)")
+            }
         }
         if entry.state != .writing {
             Button("Collapse message", systemImage: "chevron.up") { collapsed.insert(entry.id) }
@@ -947,15 +1005,13 @@ struct MessageRow: View, Equatable {
     let model: String
     let readingSize: ChatReadingSize
     let style: ReadingStyle
-    let quote: () -> Void
-    let askAside: () -> Void
-    let canAsk: Bool
+    let checkingLocation: Bool
     @State private var selectedAttachment: ConversationAttachment?
     @AppMotion private var motion
     @Environment(\.dynamicTypeSize) private var type
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.entry == rhs.entry && lhs.model == rhs.model && lhs.readingSize == rhs.readingSize &&
-        lhs.style == rhs.style && lhs.canAsk == rhs.canAsk
+        lhs.style == rhs.style && lhs.checkingLocation == rhs.checkingLocation
     }
 
     var body: some View {
@@ -994,7 +1050,10 @@ struct MessageRow: View, Equatable {
                 }.accessibilityElement(children: .combine).accessibilityLabel("Assistant, \(model)")
                 if entry.state == .writing {
                     if entry.text.isEmpty {
-                        if style.streamingEffects && !motion.reduced { Waiting() }
+                        if checkingLocation {
+                            Label("Checking live location and weather…", systemImage: "location")
+                                .font(.subheadline).foregroundStyle(Ink.muted)
+                        } else if style.streamingEffects && !motion.reduced { Waiting() }
                         else { Text("Waiting for reply…").font(.subheadline).foregroundStyle(Ink.muted) }
                     } else {
                         plainText
@@ -1011,10 +1070,9 @@ struct MessageRow: View, Equatable {
                         Text(verbatim: note)
                     }
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(entry.state == .failed ? Ink.warning : Ink.muted)
+                    .foregroundStyle(entry.state == .failed ? Ink.error : Ink.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 }
-                if entry.state != .writing && !entry.text.isEmpty { footer }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(style.layout == .bubble ? 12 : 0)
@@ -1027,28 +1085,6 @@ struct MessageRow: View, Equatable {
             .lineSpacing(style.lineSpacing(readingSize)).textSelection(.enabled)
     }
 
-    private var footer: some View {
-        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.md))
-        return VStack(alignment: .leading, spacing: 0) {
-            layout {
-                CopyControl(text: entry.text, label: "Copy reply")
-                Button(action: quote) {
-                    Label("Quote", systemImage: "quote.bubble")
-                        .font(.caption.weight(.medium)).foregroundStyle(Ink.muted).frame(minHeight: 44)
-                }.buttonStyle(Press()).accessibilityLabel("Quote reply")
-                if canAsk {
-                    Button(action: askAside) {
-                        Image(systemName: "text.magnifyingglass").frame(minWidth: 44, minHeight: 44)
-                    }.buttonStyle(Press()).accessibilityLabel("Ask Aside").accessibilityIdentifier("ask-aside")
-                }
-            }
-            if let elapsed = entry.elapsed {
-                let duration = String(format: "%.1f s", elapsed)
-                Text(verbatim: (entry.usage?.total).map { "\(duration) · \($0) tokens" } ?? duration)
-                    .font(.caption).monospacedDigit().foregroundStyle(Ink.muted)
-            }
-        }
-    }
 }
 
 struct RouteSheet: View {

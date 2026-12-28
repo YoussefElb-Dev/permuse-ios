@@ -21,7 +21,12 @@ enum Ink {
     static var muted: Color { WorkspaceAppearance.color(palette.muted) }
     static var accent: Color { WorkspaceAppearance.shared.controlAccent }
     static var ember: Color { WorkspaceAppearance.color(palette.ember) }
-    static var warning: Color { ember }
+    static var warning: Color {
+        WorkspaceAppearance.color(WorkspaceAppearance.shared.theme.scheme == .dark ? 0xFFBB75 : 0x815011)
+    }
+    static var error: Color {
+        WorkspaceAppearance.color(WorkspaceAppearance.shared.theme.scheme == .dark ? 0xFF928C : 0x942E28)
+    }
     static var selectedSurface: Color { accent.opacity(0.11) }
     static var controlSurface: Color { paper.opacity(0.08) }
     static var placeholder: Color { paper.opacity(0.14) }
@@ -302,7 +307,7 @@ struct CopyControl: View {
             Label(copied ? "Copied" : label, systemImage: copied ? "checkmark" : "doc.on.doc")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(copied ? Ink.success : Ink.muted)
-                .frame(minHeight: 44)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentTransition(motion.glyph)
         }
         .buttonStyle(Press())

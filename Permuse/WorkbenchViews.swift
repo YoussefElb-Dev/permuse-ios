@@ -83,7 +83,7 @@ struct TemporaryRoom: View {
                     if state == .complete, let id = studio.thread?.messages.last?.id { proxy.scrollTo(id, anchor: .bottom) }
                 }
             }
-            if !studio.draftPhotos.isEmpty && !compactEditing { DraftPhotoStrip(photos: $studio.draftPhotos) }
+            if !compactEditing { DraftPhotoStrip(photos: $studio.draftPhotos) }
             if studio.routeProvider != nil, studio.thread == nil, !compactEditing {
                 PhotoRouteHint { composing = false; route = true }
             }

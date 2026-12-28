@@ -2,6 +2,59 @@ import SwiftUI
 import Vision
 import Network
 
+/// Only the frozen, validated payload drives the confirmation count. A photo
+/// attached as an original file is still one image and must never count twice.
+extension Studio.ReviewedSend {
+    var reviewAction: String {
+        let photos = turns.reduce(0) { $0 + $1.imageCount }
+        let files = turns.filter { $0.file != nil && $0.imageUpload == nil }.count
+        let attachments = photos + files
+        if photos > 0 && files == 0 { return photos == 1 ? "Send 1 photo" : "Send \(photos) photos" }
+        if files > 0 && photos == 0 { return files == 1 ? "Send 1 file" : "Send \(files) files" }
+        return attachments == 0 ? "Send message" : "Send \(attachments) attachments"
+    }
+
+    func reviewTitle(at index: Int) -> String {
+        if index == turns.count - 1 { return "Your message" }
+        switch turns[index].role {
+        case .system: return "Instructions"
+        case .user: return "Earlier message from you"
+        case .assistant: return "Earlier reply"
+        }
+    }
+}
+
+struct ReviewedDestination: View {
+    let request: Studio.ReviewedSend
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: Space.sm) {
+                Text(verbatim: "\(request.reviewAction) to \(request.provider.name)?")
+                    .font(.headline).accessibilityAddTraits(.isHeader)
+                Text(verbatim: request.provider.host).font(.subheadline.monospaced()).textSelection(.enabled)
+                Text(verbatim: request.model).font(.subheadline).textSelection(.enabled).foregroundStyle(Ink.muted)
+                if request.historyPhotos > 0 {
+                    Text(request.historyPhotos == 1 ? "Includes 1 photo from earlier messages."
+                         : "Includes \(request.historyPhotos) photos from earlier messages.")
+                        .font(.footnote.weight(.medium)).foregroundStyle(Ink.warning)
+                }
+            }.fixedSize(horizontal: false, vertical: true)
+            DisclosureGroup("Request details") {
+                Text(verbatim: request.provider.base).font(.footnote.monospaced()).textSelection(.enabled)
+                ForEach(request.turns.indices, id: \.self) { i in
+                    let turn = request.turns[i]
+                    ForEach(turn.images.indices, id: \.self) { n in
+                        LabeledContent("Turn \(i + 1) · Photo \(n + 1)", value: turn.images[n].count.formatted() + " bytes")
+                    }
+                    if let file = turn.file {
+                        LabeledContent(file.name, value: file.data.count.formatted() + " bytes")
+                    }
+                }
+            }.font(.subheadline)
+        }
+    }
+}
+
 @MainActor final class ConnectionState: ObservableObject {
     static let shared = ConnectionState()
     private let monitor = NWPathMonitor()

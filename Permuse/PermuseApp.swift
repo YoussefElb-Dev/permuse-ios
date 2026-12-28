@@ -353,12 +353,19 @@ private struct Workspace: View {
     }
 
     @ViewBuilder private func page(for tab: Studio.Tab) -> some View {
-        switch tab {
-        case .chat: LandscapeChatLibrary(drawerObscuresChat: drawer != .closed) { setDrawer(true) }
-        case .images: ImageStudioView(session: imageSession)
-        case .explore: AssistantExploreView()
-        case .library: NavigationStack { HistoryView() }
-        case .providers: ProvidersView()
+        if tab == .chat {
+            LandscapeChatLibrary(drawerObscuresChat: drawer != .closed) { setDrawer(true) }
+        } else {
+            Group {
+                switch tab {
+                case .images: ImageStudioView(session: imageSession)
+                case .explore: AssistantExploreView()
+                case .library: NavigationStack { HistoryView() }
+                case .providers: ProvidersView()
+                case .chat: EmptyView()
+                }
+            }
+            .modifier(DockClearance())
         }
     }
 
@@ -403,6 +410,8 @@ private struct Workspace: View {
         }
         .bottomPillWidth()
         .padding(.top, 4)
+        .frame(maxWidth: .infinity)
+        .background(Ink.canvas, ignoresSafeAreaEdges: .bottom)
     }
 
     private func destination(_ tab: Studio.Tab, _ name: String, _ icon: String) -> some View {
@@ -441,27 +450,54 @@ private struct Workspace: View {
     }
 }
 
+/// Use the host's measured safe area (UIKit's tab bar or the material
+/// safeAreaInset). Do not add an estimated dock height a second time.
+private struct DockClearance: ViewModifier {
+    func body(content: Content) -> some View {
+        GeometryReader { area in
+            content
+                .frame(width: area.size.width, height: max(0, area.size.height - Space.sm))
+                .clipped()
+                .overlay(alignment: .bottom) {
+                    LinearGradient(colors: [Ink.canvas.opacity(0), Ink.canvas.opacity(0.88)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: Space.sm)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+        }
+        .background(Ink.canvas, ignoresSafeAreaEdges: .bottom)
+    }
+}
+
+struct ChatEditorFocus: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 private struct LandscapeChatLibrary: View {
     let drawerObscuresChat: Bool
     let showDrawer: () -> Void
     @Environment(\.dynamicTypeSize) private var type
+    @State private var editing = false
 
     var body: some View {
         GeometryReader { geometry in
-            if geometry.size.width > geometry.size.height,
-               geometry.size.width >= 740,
-               !type.isAccessibilitySize {
-                HStack(spacing: 0) {
-                    ChatView(drawerObscuresChat: drawerObscuresChat, showDrawer: showDrawer)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Rectangle().fill(Ink.line).frame(width: 1).padding(.vertical, 12)
+            let split = !editing && geometry.size.width > geometry.size.height &&
+                geometry.size.width >= 740 && !type.isAccessibilitySize
+            // Keep the editor at a stable structural position while rotating,
+            // changing focus, and dismissing the keyboard.
+            HStack(spacing: 0) {
+                ChatView(drawerObscuresChat: drawerObscuresChat, showDrawer: showDrawer)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if split {
+                    Rectangle().fill(Ink.line).frame(width: 1).padding(.vertical, Space.md)
                     NavigationStack { HistoryView(allowSearchShortcutFocus: false) }
+                        .modifier(DockClearance())
                         .frame(width: min(420, max(320, geometry.size.width * 0.38)))
                         .frame(maxHeight: .infinity)
                 }
-            } else {
-                ChatView(drawerObscuresChat: drawerObscuresChat, showDrawer: showDrawer)
             }
+            .onPreferenceChange(ChatEditorFocus.self) { editing = $0 }
         }
     }
 }

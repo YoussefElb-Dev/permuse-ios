@@ -36,7 +36,7 @@ struct LongComposer: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 10) {
-                if !studio.draftPhotos.isEmpty { DraftPhotoStrip(photos: $studio.draftPhotos) }
+                DraftPhotoStrip(photos: $studio.draftPhotos)
                 DraftTextArea(text: $studio.composerText, editor: editor)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .panel(radius: 22)

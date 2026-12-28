@@ -34,6 +34,7 @@ import SwiftUI
 /// Open the same send preview used for exact request review. The meter never
 /// opens a sidecar, contacts a provider, or assumes a window for an unknown ID.
 struct ChatContextMeter: View {
+    let openPreview: () -> Void
     @EnvironmentObject private var studio: Studio
     @AppMotion private var motion
     @AppStorage("chat.replyReserve") private var reserve = 1024
@@ -50,27 +51,27 @@ struct ChatContextMeter: View {
             let summary = studio.activeContextSummary != nil
             let detail = label(plan: plan, media: media)
             let over = (plan.remaining ?? 0) < 0
-            Button { studio.showAssistant(.preview) } label: {
+            Button(action: openPreview) {
                 ZStack {
-                    Circle().stroke(Ink.muted.opacity(window == nil ? 0.82 : 0.46), lineWidth: window == nil ? 1.6 : 2.5)
                     if let fraction = plan.fractionUsed {
+                        Circle().stroke(Ink.muted.opacity(0.5), lineWidth: 2.5)
                         Circle().trim(from: 0, to: CGFloat(fraction))
                             .stroke(over ? Ink.warning : Ink.accent,
                                     style: StrokeStyle(lineWidth: 3, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                             .animation(motion.feedback, value: fraction)
                     }
-                    if summary || over || window == nil {
-                        Image(systemName: over ? "exclamationmark" : (summary ? "text.alignleft" : "questionmark"))
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(over ? Ink.warning : Ink.muted)
-                    }
+                    Image(systemName: over ? "exclamationmark" : (summary ? "text.alignleft" : "doc.text"))
+                        .font(.system(size: window == nil ? 17 : 10, weight: .medium))
+                        .foregroundStyle(over ? Ink.warning : Ink.muted)
                 }
-                .frame(width: 18, height: 18)
+                .frame(width: 22, height: 22)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .fixedSize().layoutPriority(1)
             .disabled(studio.busyHere)
-            .accessibilityLabel(summary ? "Summary active. Context estimate" : "Context estimate")
+            .accessibilityLabel(summary ? "Send preview, summary active" : "Send preview, context estimate")
             .accessibilityValue(detail)
             .accessibilityHint(window == nil ? "Set this model’s token limit in Send preview." : "Review the text budget, earlier messages and summary.")
             .accessibilityIdentifier("chat-context-meter")

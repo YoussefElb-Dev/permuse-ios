@@ -20,12 +20,18 @@ final class ChatContextUITests: XCTestCase {
         add(capture)
         editor.tap()
         editor.typeText("Review this draft")
+        let focused = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        focused.name = "Focused context meter"
+        focused.lifetime = .keepAlways
+        add(focused)
         XCTAssertEqual(meter.frame.midX, position.midX, accuracy: 1)
         XCTAssertGreaterThanOrEqual(meter.frame.minX, editor.frame.maxX - 1)
         XCTAssertTrue(meter.isHittable)
+        XCTAssertTrue(meter.isEnabled)
         meter.tap()
         XCTAssertTrue(app.navigationBars["Send preview"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Context including reserve"].exists)
+        XCTAssertTrue(app.staticTexts["Estimated text input"].exists)
         app.buttons["close-assistant-tool"].tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         XCTAssertEqual(editor.value as? String, "Review this draft")

@@ -122,6 +122,52 @@ struct TabLayout {
     }
 }
 
+/// A small, content-free chat specimen lets people compare the canvas,
+/// message, composer and dock without revealing a conversation in Settings.
+private struct ThemePreview: View {
+    let theme: WorkspaceTheme
+    let selected: Bool
+    let strength: Double
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let palette = theme.palette
+        let paper = WorkspaceAppearance.color(palette.paper)
+        let raised = WorkspaceAppearance.color(palette.raised)
+        let glass = solid || contrast == .increased ? 0 : strength
+        let shape = RoundedRectangle(cornerRadius: Space.md, style: .continuous)
+        VStack(spacing: Space.sm) {
+            HStack {
+                Seal(size: 18, tint: paper)
+                Spacer()
+                Capsule().fill(raised).frame(width: 36, height: 12)
+            }
+            HStack(spacing: Space.xs) {
+                Image(systemName: "plus").font(.system(size: 9, weight: .semibold))
+                Spacer(minLength: Space.xs)
+                Circle().fill(paper).frame(width: 10, height: 10)
+            }
+            .foregroundStyle(paper)
+            .padding(.horizontal, Space.sm).frame(height: 20)
+            .background(raised.opacity(1 - 0.35 * glass), in: Capsule())
+            .overlay { Capsule().strokeBorder(paper.opacity(0.08 + 0.22 * glass), lineWidth: 1) }
+            HStack(spacing: Space.sm) {
+                Capsule().fill(paper.opacity(0.75)).frame(width: 16, height: 5)
+                ForEach(0..<3, id: \.self) { _ in
+                    Circle().fill(paper.opacity(0.5)).frame(width: 4, height: 4)
+                }
+            }
+            .frame(maxWidth: .infinity).frame(height: 12)
+            .background(raised.opacity(1 - 0.45 * glass), in: Capsule())
+        }
+        .padding(Space.sm)
+        .background(WorkspaceAppearance.color(palette.canvas), in: shape)
+        .overlay { shape.strokeBorder(selected ? Ink.accent : Ink.line, lineWidth: selected ? 2 : 1) }
+        .accessibilityHidden(true).allowsHitTesting(false)
+    }
+}
+
 struct AppearancePanel: View {
     @Bindable private var appearance = WorkspaceAppearance.shared
     @AppStorage("liveStatus.enabled") private var liveEnabled = true
@@ -131,31 +177,35 @@ struct AppearancePanel: View {
 
     var body: some View {
         Form {
-            Section("Palette") {
-                LazyVGrid(columns: type.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 116), spacing: Space.md)], spacing: Space.md) {
+            Section {
+                LazyVGrid(columns: type >= .xxLarge ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 116), spacing: Space.md)], spacing: Space.md) {
                     ForEach(WorkspaceTheme.allCases, id: \.self) { theme in
+                        let selected = theme == appearance.theme
                         Button { appearance.theme = theme } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Seal(size: 26, tint: WorkspaceAppearance.color(theme.palette.paper))
-                                    Spacer()
-                                    if theme == appearance.theme {
+                            VStack(alignment: .leading, spacing: Space.sm) {
+                                ThemePreview(theme: theme, selected: selected, strength: appearance.glassStrength)
+                                HStack(spacing: Space.xs) {
+                                    Text(theme.title).font(.subheadline.weight(.medium)).foregroundStyle(Ink.paper)
+                                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                                    if selected {
                                         Image(systemName: "checkmark.circle.fill")
-                                            .foregroundStyle(WorkspaceAppearance.color(theme.palette.paper))
+                                            .font(.footnote).foregroundStyle(Ink.accent).accessibilityHidden(true)
                                     }
-                                }.padding(Space.md).frame(height: 64)
-                                .background(WorkspaceAppearance.color(theme.palette.canvas), in: RoundedRectangle(cornerRadius: 15))
-                                .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(theme == appearance.theme ? Ink.paper : Ink.line, lineWidth: theme == appearance.theme ? 1.5 : 0.6) }
-                                Text(theme.title).font(.subheadline.weight(.medium)).foregroundStyle(Ink.paper)
-                                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                                }
                             }
-                        }.buttonStyle(Press()).accessibilityAddTraits(theme == appearance.theme ? .isSelected : [])
+                        }
+                        .buttonStyle(Press()).accessibilityLabel(theme.title)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }.padding(.vertical, Space.sm)
                 .sensoryFeedback(.selection, trigger: appearance.theme)
                 .animation(motion.feedback, value: appearance.theme)
                 ColorPicker("Accent", selection: $appearance.accent, supportsOpacity: false)
                 if appearance.accentRGB != nil { Button("Use theme accent") { appearance.accentRGB = nil } }
+            } header: {
+                Text("Palette")
+            } footer: {
+                Text("Black glass uses a charcoal canvas. OLED uses pure black.")
             }.listRowBackground(Ink.surface)
             Section {
                 HStack {

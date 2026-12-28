@@ -82,6 +82,7 @@ struct LivingHalo: View {
     var engaged = false
     var tilt: Double = -12
     var markWidth: CGFloat?
+    var subdued = false
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
     @AppMotion private var motion
@@ -94,7 +95,7 @@ struct LivingHalo: View {
         let width = markWidth
         let angle = tilt
         MotionClock(running: active && (glass || width != nil), displayLinked: true) { time in
-            let pose = EmblemPose(seconds: time - origin, engaged: engaged)
+            let pose = EmblemPose(seconds: time - origin, engaged: engaged, subdued: subdued)
             let touch = lastTouch.map { time - $0 } ?? -1
             Canvas { context, size in
                 context.translateBy(x: size.width / 2, y: size.height / 2)

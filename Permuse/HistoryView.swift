@@ -1,11 +1,42 @@
 import SwiftUI
 
+/// Never persist excerpts. Resolve the last completed reply only while the
+/// corresponding unlocked list is visible, and never for protected projects.
+struct ConversationSubtitle: View {
+    let thread: ChatThread
+    var compact = false
+    @EnvironmentObject private var studio: Studio
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var type
+    @AppStorage("library.replyPreviews") private var previews = false
+    @AppStorage("privacy.shield") private var shield = false
+
+    static func excerpt(in thread: ChatThread, permitted: Bool, protected: Bool) -> String? {
+        guard permitted, !protected, thread.expiresAt.map({ $0 > Date() }) ?? true,
+              let last = thread.messages.last, last.role == .assistant, last.state == .complete else { return nil }
+        let text = last.text.prefix(120).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        return text.isEmpty ? nil : text
+    }
+
+    var body: some View {
+        let allowed = previews && !shield && phase == .active && studio.canManageConversations
+        let excerpt = Self.excerpt(in: thread, permitted: allowed, protected: studio.isProtectedConversation(thread))
+        let model = ModelName.display(thread.route.model)
+        Text(verbatim: excerpt ?? (compact ? model : "\(thread.route.providerName) · \(model)"))
+            .font(compact ? .caption : .subheadline).foregroundStyle(Ink.muted)
+            .lineLimit(type.isAccessibilitySize ? nil : (compact ? 1 : 2))
+            .multilineTextAlignment(.leading).privacySensitive()
+    }
+}
+
 struct HistoryView: View {
     var allowSearchShortcutFocus = true
     @EnvironmentObject private var studio: Studio
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppMotion private var motion
     @AppStorage("library.sortOrder") private var order = LibraryOrder.recent
+    @AppStorage("library.replyPreviews") private var previews = false
+    @AppStorage("privacy.shield") private var shield = false
     @State private var query = ""
     @State private var renameID: UUID?
     @State private var title = ""
@@ -69,6 +100,11 @@ struct HistoryView: View {
             Section {
                 filterBar.listRowBackground(Color.clear).listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+            } header: {
+                if allowSearchShortcutFocus {
+                    Text("Conversations").textCase(nil).font(.headline).foregroundStyle(Ink.paper)
+                        .accessibilityAddTraits(.isHeader)
+                }
             }
             if matches.isEmpty {
                 emptyShelf.listRowBackground(Ink.surface).listRowSeparator(.hidden)
@@ -90,7 +126,8 @@ struct HistoryView: View {
             }
         }
         .folioForm()
-        .navigationTitle("Conversations").navigationBarTitleDisplayMode(.large)
+        .navigationTitle(allowSearchShortcutFocus ? "Library" : "Conversations")
+        .navigationBarTitleDisplayMode(allowSearchShortcutFocus ? .large : .inline)
         .searchable(text: $query, isPresented: $searchPresented, prompt: "Search conversations")
         .onAppear { presentRequestedSearch() }
         .onChange(of: studio.focusLibrarySearch) { _, _ in presentRequestedSearch() }
@@ -109,6 +146,13 @@ struct HistoryView: View {
                     Button("Archive", systemImage: "archivebox") { manager = .archive }
                     Button("Recently Deleted", systemImage: "trash") { manager = .trash }
                     Button("Storage", systemImage: "internaldrive") { manager = .storage }
+                    Divider()
+                    if shield {
+                        Label("Privacy Shield hides previews", systemImage: "eye.slash")
+                    } else {
+                        Toggle("Show reply previews in Library and sidebar", isOn: $previews)
+                            .accessibilityIdentifier("library-reply-previews")
+                    }
                 } label: { Image(systemName: "ellipsis") }
                     .accessibilityLabel("Manage conversations").accessibilityIdentifier("manage-conversations")
             }
@@ -224,8 +268,7 @@ struct HistoryView: View {
                                 .font(.caption).foregroundStyle(Ink.muted).fixedSize()
                         }
                     }
-                    Text(verbatim: "\(thread.route.providerName) · \(ModelName.display(thread.route.model))")
-                        .font(.subheadline).foregroundStyle(Ink.muted)
+                    ConversationSubtitle(thread: thread)
                     if typeSize.isAccessibilitySize {
                         Text(thread.updated.formatted(date: .abbreviated, time: .shortened)).font(.footnote).foregroundStyle(Ink.muted)
                     }

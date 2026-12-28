@@ -31,6 +31,20 @@ import XCTest
         XCTAssertEqual(WorkspaceAppearance.clamp(.nan), 1)
     }
 
+    func testLibraryReplyPreviewsRequirePermissionAndAnEligibleReply() {
+        let route = ChatRoute(providerID: UUID(), providerName: "Test", model: "Test")
+        var chat = ChatThread(route: route, messages: [Entry(role: .user, text: "Private prompt")])
+        XCTAssertNil(ConversationSubtitle.excerpt(in: chat, permitted: true, protected: false))
+        chat.messages.append(Entry(role: .assistant, text: "First\n  line", state: .writing))
+        XCTAssertNil(ConversationSubtitle.excerpt(in: chat, permitted: true, protected: false))
+        chat.messages[1].state = .complete
+        XCTAssertNil(ConversationSubtitle.excerpt(in: chat, permitted: false, protected: false))
+        XCTAssertNil(ConversationSubtitle.excerpt(in: chat, permitted: true, protected: true))
+        XCTAssertEqual(ConversationSubtitle.excerpt(in: chat, permitted: true, protected: false), "First line")
+        chat.expiresAt = .distantPast
+        XCTAssertNil(ConversationSubtitle.excerpt(in: chat, permitted: true, protected: false))
+    }
+
     func testCustomAccentRemainsVisibleWhenSwitchingThemes() {
         let dark = WorkspaceTheme.graphite.palette.raised
         let light = WorkspaceTheme.warm.palette.raised

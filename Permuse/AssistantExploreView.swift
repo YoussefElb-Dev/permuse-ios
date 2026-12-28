@@ -45,19 +45,55 @@ struct AssistantToolNote: View {
 struct AssistantExploreView: View {
     @EnvironmentObject private var studio: Studio
     @State private var query = ""
+    @AppStorage("explore.pins") private var savedPins = ""
     @Environment(\.dynamicTypeSize) private var type
+
+    private let localID = "local-ai"
+    private var pinned: Set<String> { Set(savedPins.split(separator: ",").map(String.init)) }
+    private func pin(_ id: String) -> Binding<Bool> {
+        Binding(get: { pinned.contains(id) }, set: { enabled in
+            var ids = pinned
+            if enabled { ids.insert(id) } else { ids.remove(id) }
+            savedPins = ids.sorted().joined(separator: ",")
+        })
+    }
+
+    private var pinMenu: some View {
+        Menu {
+            Section("Pin to the top") {
+                ForEach(AssistantDestination.allCases) { item in
+                    Toggle(item.title, isOn: pin(item.rawValue))
+                }
+                Toggle("On-device AI & Workflows", isOn: pin(localID))
+            }
+        } label: { Label("Pin tools", systemImage: pinned.isEmpty ? "pin" : "pin.fill") }
+        .menuActionDismissBehavior(.disabled)
+        .accessibilityIdentifier("explore-pins")
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 if query.isEmpty {
-                    Section {
-                        featuredTools
-                            .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
+                    let favorites = AssistantDestination.allCases.filter { pinned.contains($0.rawValue) }
+                    if !favorites.isEmpty || pinned.contains(localID) {
+                        Section("Pinned") {
+                            rows(favorites)
+                            if pinned.contains(localID) { localTools }
+                        }.listRowBackground(Ink.surface)
                     }
-                    Section("On this iPhone") { localTools }.listRowBackground(Ink.surface)
-                    Section("Customize") { rows([.skills, .plugins]) }.listRowBackground(Ink.surface)
-                    Section("Review") { rows([.preview, .capabilities]) }.listRowBackground(Ink.surface)
+                    if ![AssistantDestination.canvas, .web, .voice, .images].allSatisfy({ pinned.contains($0.rawValue) }) {
+                        Section {
+                            featuredTools
+                                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                        }
+                    }
+                    if !pinned.contains(localID) {
+                        Section("On this iPhone") { localTools }.listRowBackground(Ink.surface)
+                    }
+                    group("Customize", [.skills, .plugins])
+                    group("Review", [.preview, .capabilities])
                 } else {
                     let matches = AssistantDestination.allCases.filter { ($0.title + " " + $0.detail + " " + $0.command).localizedCaseInsensitiveContains(query) }
                     let showsLocal = "On-device AI offline Apple Intelligence AI Workflows research summarize translate document".localizedCaseInsensitiveContains(query)
@@ -68,66 +104,74 @@ struct AssistantExploreView: View {
                     } else if !matches.isEmpty { Section("Search results") { rows(matches) } }
                 }
             }.folioForm().navigationTitle("Explore").navigationBarTitleDisplayMode(.large)
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { pinMenu } }
                 .searchable(text:$query,prompt:"Search tools and commands")
+        }
+    }
+
+    @ViewBuilder private func group(_ heading: String, _ items: [AssistantDestination]) -> some View {
+        let remaining = items.filter { !pinned.contains($0.rawValue) }
+        if !remaining.isEmpty {
+            Section(heading) { rows(remaining) }.listRowBackground(Ink.surface)
         }
     }
 
     // Give the two creative tools room for context. The shorter actions can
     // share a row until the user's text size needs the whole reading column.
     private var featuredTools: some View {
-        VStack(spacing: Space.sm) {
-            featured(.canvas, detail: studio.draft.isEmpty ? "Draft and revise a paragraph." : "Continue your chat draft.")
-                .revealItem(0)
-            if type >= .xxLarge {
-                featured(.web, detail: AssistantDestination.web.detail).revealItem(1)
-                featured(.voice, detail: AssistantDestination.voice.detail).revealItem(2)
-            } else {
-                HStack(alignment: .top, spacing: Space.sm) {
-                    featured(.web).revealItem(1)
-                    featured(.voice).revealItem(2)
-                }.fixedSize(horizontal: false, vertical: true)
+        let paired = [AssistantDestination.web, .voice].filter { !pinned.contains($0.rawValue) }
+        let compact = type < .xxLarge && paired.count == 2
+        let layout = compact ? AnyLayout(HStackLayout(alignment: .top, spacing: Space.sm))
+                             : AnyLayout(VStackLayout(spacing: Space.sm))
+        return VStack(spacing: Space.sm) {
+            if !pinned.contains(AssistantDestination.canvas.rawValue) {
+                featured(.canvas, detail: studio.draft.isEmpty ? "Draft and revise a paragraph." : "Continue your chat draft.").revealItem(0)
             }
-            featured(.images, detail: AssistantDestination.images.detail).revealItem(3)
+            if !paired.isEmpty {
+                layout {
+                    ForEach(paired) { item in
+                        featured(item, detail: item == .web ? "Find sources" : "Talk hands-free", compact: compact)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true).revealItem(1)
+            }
+            if !pinned.contains(AssistantDestination.images.rawValue) {
+                featured(.images, detail: AssistantDestination.images.detail).revealItem(2)
+            }
         }
     }
 
-    private func featured(_ item: AssistantDestination, detail: String? = nil) -> some View {
-        Button { studio.showAssistant(item) } label: {
-            HStack(spacing: Space.md) {
+    private func featured(_ item: AssistantDestination, detail: String, compact: Bool = false) -> some View {
+        let title = compact ? (item == .web ? "Web" : "Voice") : item.title
+        return Button { studio.showAssistant(item) } label: {
+            HStack(alignment: .top, spacing: Space.sm) {
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    if detail == nil {
-                        Image(systemName: item.icon).font(.title3.weight(.medium))
-                            .foregroundStyle(Ink.accent).accessibilityHidden(true)
-                            .padding(.bottom, Space.xs)
+                    HStack(spacing: Space.xs) {
+                        Text(title).font(.headline)
+                        Spacer(minLength: 0)
+                        if !type.isAccessibilitySize && item != .images {
+                            Image(systemName: item.icon).font(.title3.weight(.medium))
+                                .foregroundStyle(Ink.accent).accessibilityHidden(true)
+                        }
                     }
-                    Text(item.title).font(detail == nil ? .subheadline.weight(.semibold) : .headline)
-                    if let detail {
-                        Text(detail).font(.subheadline).foregroundStyle(Ink.muted)
-                    } else {
-                        Text(item.command).font(.caption.monospaced()).foregroundStyle(Ink.muted)
-                    }
+                    Text(detail).font(.subheadline).foregroundStyle(Ink.muted)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if !type.isAccessibilitySize {
-                    if item == .images {
-                        Image("Lunar").resizable().scaledToFill().frame(width: 80, height: 56)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .accessibilityHidden(true)
-                    } else if item == .canvas {
-                        Image(systemName: item.icon).font(.title.weight(.medium))
-                            .foregroundStyle(Ink.accent).frame(width: 56, height: 56)
-                            .accessibilityHidden(true)
-                    }
+                if !type.isAccessibilitySize && item == .images {
+                    Image("Lunar").resizable().scaledToFill().frame(width: 72, height: 48)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .accessibilityHidden(true)
                 }
             }
             .foregroundStyle(Ink.paper).multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, minHeight: 56, maxHeight: detail == nil ? .infinity : nil, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 48, maxHeight: compact ? .infinity : nil, alignment: .topLeading)
             .padding(Space.md).panel(item == .canvas ? Ink.raised : Ink.surface, radius: 20)
         }
         .buttonStyle(Press())
-        .accessibilityLabel(item.title).accessibilityHint((detail ?? item.detail) + " " + item.command)
+        .accessibilityLabel(item.title).accessibilityHint(detail)
         .accessibilityIdentifier("explore-" + item.rawValue)
+        .contextMenu { toolMenu(item) }
     }
 
     private var localTools: some View {
@@ -136,13 +180,28 @@ struct AssistantExploreView: View {
         } label: {
             AssistantToolEntry(title: "On-device AI & Workflows", detail: "Ask offline or build a step-by-step workflow.", icon: "cpu")
         }.accessibilityIdentifier("explore-local-ai")
+            .contextMenu { pinAction(localID) }
     }
 
     private func rows(_ items: [AssistantDestination]) -> some View {
         ForEach(items) { item in
             Button { studio.showAssistant(item) } label: {
-                AssistantToolEntry(title: item.title, detail: item.detail, icon: item.icon, command: item.command)
-            }.accessibilityIdentifier("explore-" + item.rawValue)
+                AssistantToolEntry(title: item.title, detail: item.detail, icon: item.icon, command: query.isEmpty ? nil : item.command)
+            }
+            .accessibilityIdentifier("explore-" + item.rawValue)
+            .contextMenu { toolMenu(item) }
+        }
+    }
+
+    @ViewBuilder private func toolMenu(_ item: AssistantDestination) -> some View {
+        pinAction(item.rawValue)
+        Text("Chat command \(item.command)")
+    }
+
+    private func pinAction(_ id: String) -> some View {
+        let value = pin(id)
+        return Button(value.wrappedValue ? "Unpin" : "Pin to top", systemImage: value.wrappedValue ? "pin.slash" : "pin") {
+            value.wrappedValue.toggle()
         }
     }
 }
@@ -230,8 +289,16 @@ private struct AssistantSendPreview: View {
     var body: some View {
         Form {
             Section {
-                Text(studio.routeProvider?.base ?? "Choose a provider in chat.").font(.callout.monospaced()).textSelection(.enabled)
-                Text(studio.routeModel ?? "No model selected").font(.subheadline).foregroundStyle(Ink.muted)
+                if let provider = studio.routeProvider {
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        Text(verbatim: provider.name).font(.headline)
+                        Text(verbatim: studio.routeModel ?? "No model selected").font(.subheadline)
+                        Text(verbatim: provider.host).font(.footnote.monospaced()).foregroundStyle(Ink.muted)
+                    }.textSelection(.enabled)
+                    DisclosureGroup("Full endpoint") {
+                        Text(verbatim: provider.base).font(.footnote.monospaced()).textSelection(.enabled)
+                    }
+                } else { Text("Choose a provider in chat.") }
             } header: { Text("Destination") } footer: { Text("Review the selection, then confirm before sending. Preparing the review is local.") }
             let instructions = studio.turnInstructions
             requestSizeSection(instructions: instructions)
@@ -270,7 +337,7 @@ private struct AssistantSendPreview: View {
             }
             Section("Your next message") {
                 TextField("Edit your draft",text:$studio.draft,axis:.vertical).lineLimit(2...12)
-                if !studio.draftPhotos.isEmpty { DraftPhotoStrip(photos: $studio.draftPhotos) }
+                DraftPhotoStrip(photos: $studio.draftPhotos)
                 if let file = studio.uploadDraft { Button("Remove " + file.name,role:.destructive) { studio.uploadDraft = nil } }
             }
         }.folioForm().navigationTitle("Send preview").navigationBarTitleDisplayMode(.inline)
@@ -296,16 +363,16 @@ private struct AssistantSendPreview: View {
         }) { request in
             NavigationStack {
                 List {
-                    Section("Destination") { Text(verbatim: request.provider.base); Text(verbatim: request.model) }
+                    ReviewedDestination(request: request)
                     ForEach(request.turns.indices, id: \.self) { index in
                         let turn = request.turns[index]
-                        Section(turn.role.rawValue.capitalized) {
+                        Section(request.reviewTitle(at: index)) {
                             if !turn.content.isEmpty { Text(verbatim: turn.content).textSelection(.enabled) }
                             ForEach(turn.images.indices, id: \.self) { n in
-                                RequestPhotoRow(data: turn.images[n], name: "Photo \(n + 1)")
+                                RequestPhotoRow(data: turn.images[n], name: "Photo \(n + 1)", compact: true)
                             }
                             if let photo = turn.imageUpload {
-                                RequestPhotoRow(data: photo.data, name: photo.name, original: true)
+                                RequestPhotoRow(data: photo.data, name: photo.name, original: true, compact: true)
                             } else if let file = turn.file {
                                 LabeledContent(file.name, value: file.data.count.formatted() + " bytes")
                             }
@@ -321,7 +388,7 @@ private struct AssistantSendPreview: View {
                             studio.send(reviewed: request)
                             reviewed = nil
                         } label: {
-                            ActionLabel(title: "Send this request", icon: "arrow.up", filled: true)
+                            ActionLabel(title: request.reviewAction, icon: "arrow.up", filled: true)
                         }.buttonStyle(Press()).disabled(confirmed).accessibilityIdentifier("confirm-reviewed-send")
                     }.padding(16).background(Ink.canvas)
                 }
@@ -341,6 +408,10 @@ private struct AssistantSendPreview: View {
         let estimate = plan.estimated
         let hasMedia = !studio.draftPhotos.isEmpty || studio.uploadDraft != nil || included.contains { !$0.photoIDs.isEmpty || $0.upload != nil }
         return Section {
+            if let remaining = plan.remaining {
+                LabeledContent("Estimated space left after reserve", value: max(0, remaining).formatted() + " tokens")
+                    .font(.headline).foregroundStyle(remaining < 0 ? Ink.warning : Ink.paper)
+            }
             if let provider = studio.routeProvider, let model = studio.routeModel, provider.contextWindow(model) == nil {
                 ManualContextWindow(provider: provider, model: model, limits: $limits).id(provider.id.uuidString + model)
             } else {
@@ -348,10 +419,9 @@ private struct AssistantSendPreview: View {
             }
             LabeledContent("Estimated text input", value: "About " + estimate.formatted() + " tokens")
             Stepper("Reply reserve: \(reserve) tokens", value: $reserve, in: 256...8192, step: 256)
-            if let remaining = plan.remaining, let fraction = plan.fractionUsed {
+            if let fraction = plan.fractionUsed {
                 LabeledContent("Context including reserve", value: fraction.formatted(.percent.precision(.fractionLength(0...1))))
                 ProgressView(value: fraction)
-                LabeledContent("Estimated space left after reserve", value: max(0, remaining).formatted() + " tokens")
             }
             if let summary = studio.activeContextSummary {
                 DisclosureGroup("Summary for this send") {

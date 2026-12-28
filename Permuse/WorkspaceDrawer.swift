@@ -30,6 +30,7 @@ private struct DrawerDismissButton: UIViewRepresentable {
 
 struct WorkspaceDrawer: View {
     @EnvironmentObject private var studio: Studio
+    @Environment(\.dynamicTypeSize) private var type
     @State private var query = ""
     @FocusState private var searching: Bool
     @AppMotion private var motion
@@ -85,25 +86,18 @@ struct WorkspaceDrawer: View {
                     .animation(motion.feedback, value: searching).allowsHitTesting(false)
             }
 
+            // Put the conversation list directly after search. Section shortcuts
+            // stay reachable even if the list is long or a tab is hidden.
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
+                LazyVStack(alignment: .leading, spacing: Space.xs) {
                     let items = matches
-                    if term.isEmpty {
-                        VStack(spacing: 0) {
-                            nav("Images", "photo.on.rectangle", .images).accessibilityIdentifier("drawer-images")
-                            nav("Explore", "square.grid.2x2", .explore).accessibilityIdentifier("drawer-explore")
-                            nav("Library", "books.vertical", .library).accessibilityIdentifier("drawer-library")
-                            nav("Providers", "slider.horizontal.3", .providers).accessibilityIdentifier("drawer-providers")
-                        }
-                        Divider().overlay(Ink.line).padding(.vertical, 8)
-                    }
                     if items.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: Space.sm) {
                             Text(term.isEmpty ? "Recents" : "No matching chats")
                                 .font(.subheadline.weight(.semibold)).foregroundStyle(Ink.paper)
                             Text(term.isEmpty ? "Your conversations will appear here." : "Try another title, model, or message.")
                                 .font(.footnote).foregroundStyle(Ink.muted)
-                        }.padding(8)
+                        }.padding(Space.md)
                     } else {
                         conversationRows(items)
                     }
@@ -114,6 +108,12 @@ struct WorkspaceDrawer: View {
             .scrollDismissesKeyboard(.interactively)
 
             if !searching {
+                Divider().overlay(Ink.line)
+                HStack(spacing: Space.xs) {
+                    ForEach(WorkspaceAppearance.shared.layout.all.filter { $0 != .chat }, id: \.self) { tab in
+                        shortcut(tab)
+                    }
+                }
                 Button { studio.requestNewChat { close() } } label: {
                     Label("New chat", systemImage: "square.and.pencil")
                         .font(.body.weight(.semibold)).foregroundStyle(Ink.canvas)
@@ -135,16 +135,21 @@ struct WorkspaceDrawer: View {
         .animation(motion.feedback, value: studio.library.lastThread)
     }
 
-    private func nav(_ title: String, _ symbol: String, _ tab: Studio.Tab) -> some View {
-        Button { navigate(tab) } label: {
-            HStack(spacing: 12) {
-                Image(systemName: symbol).font(.system(size: 18, weight: .medium)).foregroundStyle(Ink.paper).frame(width: 24)
-                Text(title).font(.body.weight(.medium)).foregroundStyle(Ink.paper)
-                Spacer()
+    private func shortcut(_ tab: Studio.Tab) -> some View {
+        Button { guard interactive else { return }; navigate(tab) } label: {
+            VStack(spacing: Space.xs) {
+                Image(systemName: tab.glyph).font(.system(size: 20, weight: .medium))
+                if !type.isAccessibilitySize {
+                    Text(tab.title).font(.caption2.weight(.medium)).lineLimit(1)
+                        .minimumScaleFactor(0.83).foregroundStyle(Ink.muted)
+                }
             }
-            .padding(.horizontal, 8)
-            .frame(minHeight: 44)
+            .frame(minWidth: 44, maxWidth: .infinity, minHeight: 48)
+            .contentShape(Rectangle())
         }
+        .accessibilityLabel(tab.title)
+        .accessibilityIdentifier("drawer-" + tab.title.lowercased())
+        .accessibilityShowsLargeContentViewer { Label(tab.title, systemImage: tab.glyph) }
     }
 
     private func heading(_ title: String) -> some View {
@@ -174,8 +179,13 @@ struct WorkspaceDrawer: View {
             Button { guard interactive else { return }; studio.requestOpen(t.id) { close() } } label: {
                 HStack(spacing: Space.sm) {
                     VStack(alignment: .leading, spacing: Space.xs) {
-                        Text(t.title).font(.body.weight(.medium)).foregroundStyle(Ink.paper).lineLimit(1)
-                        Text(ModelName.display(t.route.model)).font(.caption).foregroundStyle(Ink.muted).lineLimit(1)
+                        Text(verbatim: t.title).font(.body.weight(.medium)).foregroundStyle(Ink.paper)
+                            .lineLimit(type.isAccessibilitySize ? nil : 2).multilineTextAlignment(.leading)
+                        ConversationSubtitle(thread: t, compact: true)
+                        if studio.hasUnsentDraft(in: t.id) {
+                            Label("Unsent draft", systemImage: "pencil")
+                                .font(.caption.weight(.semibold)).foregroundStyle(Ink.accent)
+                        }
                         let unread = studio.unreadCount(in: t.id)
                         if unread > 0 {
                             Text(unread == 1 ? "1 new message" : "\(unread) new messages")

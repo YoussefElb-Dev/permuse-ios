@@ -18,16 +18,19 @@ final class AssistantWorkspaceUITests: XCTestCase {
         composer.tap();composer.typeText("/image A blue bicycle");a.buttons["run-command"].tap()
         let prompt=a.descendants(matching:.any).matching(identifier:"image-prompt").firstMatch
         XCTAssertTrue(prompt.waitForExistence(timeout:5));XCTAssertEqual(prompt.value as? String,"A blue bicycle")
-        XCTAssertFalse(a.buttons["image-submit"].isEnabled)
-        let shot=XCTAttachment(screenshot:a.screenshot());shot.name="Permuse Images";shot.lifetime = .keepAlways;add(shot)
         let connect = a.buttons["image-connect"]
         XCTAssertTrue(connect.waitForExistence(timeout: 5))
+        XCTAssertFalse(a.buttons["image-submit"].exists)
+        XCTAssertFalse(a.buttons["image-stop"].exists)
+        let shot=XCTAttachment(screenshot:a.screenshot());shot.name="Permuse Images";shot.lifetime = .keepAlways;add(shot)
         connect.tap()
         XCTAssertTrue(a.buttons["addCustom"].waitForExistence(timeout: 5))
         a.buttons["tab-Images"].tap()
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         XCTAssertEqual(prompt.value as? String, "A blue bicycle")
-        XCTAssertFalse(a.buttons["image-submit"].isEnabled)
+        XCTAssertTrue(connect.waitForExistence(timeout: 5))
+        XCTAssertFalse(a.buttons["image-submit"].exists)
+        XCTAssertFalse(a.buttons["image-stop"].exists)
     }
     func testLocalPluginRunsAndAddsResultWithoutAProvider() {
         let a=app(), composer=a.descendants(matching:.any).matching(identifier:"composer").firstMatch

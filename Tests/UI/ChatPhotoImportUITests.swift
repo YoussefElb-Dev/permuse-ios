@@ -82,6 +82,12 @@ final class ChatPhotoImportUITests: XCTestCase {
         for _ in 0..<4 { app.buttons["remove-draft-photo-0"].tap() }
         XCTAssertFalse(app.buttons["draft-photo-0"].exists)
         XCTAssertTrue(app.buttons["open-voice"].exists)
+        let undo = app.buttons["undo-photo-removal"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 2))
+        undo.tap()
+        XCTAssertTrue(app.buttons["draft-photo-0"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["draft-photo-1"].exists)
+        XCTAssertFalse(app.buttons["open-voice"].exists)
     }
 
     func testFourPhotoLimitDisablesBothImportActionsAtLargeType() {

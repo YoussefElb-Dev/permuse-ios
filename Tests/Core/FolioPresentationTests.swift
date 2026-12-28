@@ -2,6 +2,20 @@ import XCTest
 @testable import PermuseCore
 
 final class FolioPresentationTests: XCTestCase {
+    func testComposingSoftensTheEmblemWithoutRestartingItsClock() {
+        let rate = Double(EmblemPose.framesPerSecond)
+        for frame in 0..<Int(rate * EmblemPose.loopDuration) {
+            let time = Double(frame) / rate
+            let normal = EmblemPose(seconds: time, engaged: false)
+            let editing = EmblemPose(seconds: time, engaged: false, subdued: true)
+            XCTAssertEqual(editing.rotation, normal.rotation)
+            XCTAssertEqual(editing.orbit, normal.orbit)
+            XCTAssertEqual(editing.lift, normal.lift * 0.4, accuracy: 1e-6)
+            XCTAssertEqual(editing.scale - 1, (normal.scale - 1) * 0.4, accuracy: 1e-6)
+            XCTAssertEqual(editing.tilt, normal.tilt * 0.4, accuracy: 1e-6)
+        }
+    }
+
     func testEmblemRimAndMarkLoopAtTheSameFrame() {
         XCTAssertEqual(EmblemPose.framesPerSecond, 60)
         let rate = Double(EmblemPose.framesPerSecond)

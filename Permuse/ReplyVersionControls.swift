@@ -3,8 +3,6 @@ import SwiftUI
 struct ReplyVersionControls: View {
     @EnvironmentObject private var studio: Studio
     let entry: Entry
-    let latest: Bool
-    @State private var review: Studio.ReviewedSend?
 
     var body: some View {
         HStack(spacing: 4) {
@@ -20,19 +18,26 @@ struct ReplyVersionControls: View {
                 }
                 .disabled(versions.index == versions.others.count).accessibilityLabel("Next answer")
             }
-            if latest, studio.routeProvider != nil {
-                Button {
-                    do { review = try studio.prepareRegeneration(entry.id) }
-                    catch { studio.notice = error.localizedDescription }
-                } label: {
-                    Label("Regenerate", systemImage: "arrow.clockwise").frame(minHeight: 44)
-                }
-                .accessibilityIdentifier("regenerate")
-                .disabled(!studio.pendingPhotoImports.isEmpty || studio.preparingBrief)
-            }
         }
         .buttonStyle(Press()).font(.caption.weight(.medium)).foregroundStyle(Ink.muted)
         .disabled(studio.working != nil)
+    }
+}
+
+struct RegenerateButton: View {
+    @EnvironmentObject private var studio: Studio
+    let entry: Entry
+    @State private var review: Studio.ReviewedSend?
+
+    var body: some View {
+        Button {
+            do { review = try studio.prepareRegeneration(entry.id) }
+            catch { studio.notice = error.localizedDescription }
+        } label: {
+            Label("Regenerate", systemImage: "arrow.clockwise").frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityIdentifier("regenerate")
+        .disabled(studio.working != nil || !studio.pendingPhotoImports.isEmpty || studio.preparingBrief)
         .sheet(item: $review) { request in
             RegenerationReview(entry: entry, request: request).environmentObject(studio)
         }

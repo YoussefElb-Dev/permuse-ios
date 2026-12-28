@@ -69,9 +69,9 @@ enum EmblemArtwork {
         }
         rim.stroke(ellipse(width * 0.405), with: .conicGradient(sheen, center: .zero, angle: .radians(pose.orbit - .pi)),
                    lineWidth: 1.35)
-        rim.opacity = 0.6
+        rim.opacity = width < 156 ? 0.76 : 0.6
         rim.stroke(ellipse(width * 0.336), with: .conicGradient(sheen, center: .zero, angle: .radians(-pose.orbit)),
-                   lineWidth: 0.95)
+                   lineWidth: width < 156 ? 1.1 : 0.95)
         for delay in [0.0, 0.18] {
             let progress = (touch - delay) / 0.95
             guard (0..<1).contains(progress) else { continue }

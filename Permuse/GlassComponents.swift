@@ -4,11 +4,12 @@ import SwiftUI
 struct PermuseEmblem: View {
     var width: CGFloat = 194
     var active = true
+    var composing = false
     @AppMotion private var motion
     @State private var ready = false
 
     var body: some View {
-        LivingHalo(active: active, markWidth: width)
+        LivingHalo(active: active, markWidth: width, subdued: composing)
             .frame(width: width, height: width * 2 / 3)
             .scaleEffect(ready || motion.reduced ? 1 : 0.86)
             .opacity(ready || motion.reduced ? 1 : 0)
@@ -85,13 +86,20 @@ struct ComposerPanel<Editor: View, Actions: View>: View {
                 .foregroundStyle(Ink.paper)
                 .frame(minHeight: 44)
                 .fixedSize(horizontal: horizontal, vertical: false)
+                .layoutPriority(horizontal ? 1 : 0)
         }
         .padding(.horizontal, 6)
         .padding(.top, horizontal ? 4 : 5)
         .padding(.bottom, horizontal ? 4 : 6)
+        // An overlay above native glass can intercept the iOS 26 accessibility
+        // hit test while the keyboard moves. Keep decoration below the buttons.
+        .background {
+            if focused || busy {
+                ComposerLight(focused: focused, busy: busy)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
         .floating(28, prominent: true)
-        // A single stationary rim remains visible on both glass and solid backgrounds.
-        .overlay { ComposerLight(focused: focused, busy: busy) }
         .buttonStyle(Press())
     }
 }

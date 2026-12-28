@@ -5,9 +5,12 @@ final class PhotoMarkupUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-PermuseUITest", "-MotionFixture", "-ChatPhotosFixture"]
         app.launch()
-        let menu = app.buttons["edit-draft-photo-0"]
+        let menu = app.buttons["manage-draft-photos"]
         XCTAssertTrue(menu.waitForExistence(timeout: 6))
         menu.tap()
+        let move = app.buttons["edit-draft-photo-0"]
+        XCTAssertTrue(move.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(move.frame.height, 44)
         let markup = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@",
                                                        "markup-photo-0", "Mark up photo")).firstMatch
         XCTAssertTrue(markup.waitForExistence(timeout: 5))

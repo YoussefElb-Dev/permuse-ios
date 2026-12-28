@@ -7,6 +7,19 @@ private struct ChatPhotoPreview: Identifiable {
     let data: Data
 }
 
+@MainActor private struct PhotoRemoval {
+    let id = UUID()
+    let expires = Date().addingTimeInterval(5)
+    let remaining: ChatPhotoImportTarget
+    let remainingText: String
+    let original: [Data]
+    let text: String
+
+    func matches(_ studio: Studio) -> Bool {
+        Date() < expires && studio.draft == remainingText && (try? ChatPhotoImportTarget(studio: studio)) == remaining
+    }
+}
+
 struct DraftPhotoStrip: View {
     @EnvironmentObject private var studio: Studio
     @Environment(\.scenePhase) private var phase
@@ -14,53 +27,101 @@ struct DraftPhotoStrip: View {
     @State private var preview: ChatPhotoPreview?
     @AppMotion private var motion
     @State private var notes: PhotoNotesTarget?
-    @State private var markup: PhotoMarkupTarget?
-    @State private var editing: Int?
-    @State private var showingCaption = false
-    @State private var caption = ""
+    @State private var managing = false
+    @State private var removal: PhotoRemoval?
     @State private var failure: String?
 
     var body: some View {
+        if !photos.isEmpty || removal != nil { strip }
+    }
+
+    private var strip: some View {
+        VStack(spacing: 0) {
+            if !photos.isEmpty {
+                toolbar
+                thumbnails
+            }
+            if let removal, removal.matches(studio) {
+                HStack {
+                    Text("Photo removed").font(.footnote).foregroundStyle(Ink.muted)
+                    Spacer(minLength: Space.sm)
+                    Button("Undo") { undo(removal) }
+                        .frame(minWidth: 56, minHeight: 44).accessibilityIdentifier("undo-photo-removal")
+                }.font(.subheadline.weight(.semibold))
+            }
+        }
+        .buttonStyle(Press())
+        .task(id: removal?.id) {
+            guard let pending = removal else { return }
+            do { try await Task.sleep(for: .seconds(max(0, pending.expires.timeIntervalSinceNow))) } catch { return }
+            if pending.id == removal?.id { removal = nil }
+        }
+        .sheet(item: $preview) { ChatPhotoDetail(data: $0.data) }
+        .sheet(item: $notes) { PhotoNotesReview(target: $0).environmentObject(studio) }
+        .sheet(isPresented: $managing) { DraftPhotoManager().environmentObject(studio) }
+        .alert("Photo changes", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK") { failure = nil }
+        } message: { Text(failure ?? "") }
+        .onChange(of: photos) { _, _ in
+            preview = nil; notes = nil
+            invalidateUndo()
+        }
+        .onChange(of: studio.composerText) { _, _ in invalidateUndo() }
+        .onChange(of: studio.draftSession) { _, _ in invalidateUndo() }
+        .onChange(of: studio.routeProvider?.id) { _, _ in reset() }
+        .onChange(of: studio.routeModel) { _, _ in reset() }
+        .onChange(of: studio.uploadDraft) { _, _ in invalidateUndo() }
+        .onChange(of: studio.pendingPhotoImports) { _, pending in if !pending.isEmpty { removal = nil } }
+        .onChange(of: studio.library.lastThread) { _, _ in reset() }
+        .onChange(of: studio.privacyEpoch) { _, _ in reset() }
+        .onChange(of: studio.tab) { _, _ in reset() }
+        .onChange(of: phase) { _, next in if next == .background { reset() } }
+        .onDisappear { removal = nil }
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: Space.sm) {
+            Button { removal = nil; managing = true } label: {
+                ViewThatFits(in: .horizontal) {
+                    Text("Manage photos (\(photos.count))").fixedSize()
+                    Text("Manage (\(photos.count))").fixedSize()
+                    Label("\(photos.count)", systemImage: "photo.stack")
+                }.frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel("Manage photos").accessibilityValue("\(photos.count) attached")
+            .accessibilityIdentifier("manage-draft-photos")
+            Spacer(minLength: 0)
+            Button(action: readPhotos) {
+                ViewThatFits(in: .horizontal) {
+                    Label("Read on iPhone", systemImage: "text.viewfinder").fixedSize()
+                    Image(systemName: "text.viewfinder")
+                }.frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel("Read on iPhone")
+            .accessibilityIdentifier("read-draft-photos")
+            .accessibilityHint("Review text and possible subjects on this iPhone without uploading photos.")
+        }
+        .font(.footnote.weight(.semibold)).foregroundStyle(Ink.accent)
+        .disabled(!studio.pendingPhotoImports.isEmpty)
+    }
+
+    private var thumbnails: some View {
         GeometryReader { frame in
             let count = CGFloat(max(1, photos.count))
-            let gap = Space.sm
-            let available = frame.size.width - 4 - gap * (count - 1)
-            // Keep every thumbnail visible when the phone is wide enough.
-            // The photo menu always offers local reading on narrower screens.
-            let showReader = available >= count * 72 + 104
-            let tile = min(102, max(62, floor((available - (showReader ? 104 : 0)) / count)))
+            let available = frame.size.width - Space.sm * (count - 1)
+            let tile = min(104, max(60, floor(available / count)))
             ScrollView(.horizontal) {
-                HStack(spacing: gap) {
+                HStack(spacing: Space.sm) {
                     ForEach(Array(photos.enumerated()), id: \.offset) { index, data in
                         photoTile(data, at: index, width: tile).transition(motion.attachment)
                     }
-                    if showReader { readButton }
-                }.padding(.horizontal, 2)
+                }
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
         .frame(height: 92)
         .animation(motion.arrival, value: photos.count)
-        .buttonStyle(Press())
-        .sheet(item: $preview) { ChatPhotoDetail(data: $0.data) }
-        .sheet(item: $notes) { PhotoNotesReview(target: $0).environmentObject(studio) }
-        .fullScreenCover(item: $markup) { PhotoMarkupEditor(target: $0).environmentObject(studio) }
-        .alert("Photo caption", isPresented: $showingCaption) {
-            TextField("Caption", text: $caption)
-            Button("Save") {
-                if let editing, photos.indices.contains(editing) { update { $0.items[editing].caption = caption } }
-                reset()
-            }
-            Button("Cancel", role: .cancel) { reset() }
-        } message: { Text("Captions appear at the end of your message. Leave blank to remove.") }
-        .alert("Photo changes", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-            Button("OK") { failure = nil }
-        } message: { Text(failure ?? "") }
-        .onChange(of: photos) { _, _ in reset() }
-        .onChange(of: studio.library.lastThread) { _, _ in reset() }
-        .onChange(of: studio.privacyEpoch) { _, _ in reset() }
-        .onChange(of: phase) { _, next in if next == .background { reset() } }
     }
 
     private func photoTile(_ data: Data, at index: Int, width: CGFloat) -> some View {
@@ -70,34 +131,19 @@ struct DraftPhotoStrip: View {
             }
             .accessibilityLabel("Preview photo \(index + 1)")
             .accessibilityIdentifier("draft-photo-\(index)")
-            .accessibilityAction(named: "Read photos locally") { readPhotos() }
+            .accessibilityAction(named: "Read on iPhone") { readPhotos() }
 
-            Button { update { $0.remove(index) } } label: { badge("xmark", alignment: .topTrailing) }
+            Button { remove(index, expected: data) } label: { badge("xmark", alignment: .topTrailing) }
                 .accessibilityLabel("Remove photo \(index + 1)")
                 .accessibilityIdentifier("remove-draft-photo-\(index)")
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            controls(index)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .disabled(!studio.pendingPhotoImports.isEmpty)
         }
-        // Leave the center outside both 44-point controls even with four photos.
         .frame(width: width, height: 92)
     }
 
-    private var readButton: some View {
-        Button(action: readPhotos) {
-            VStack(spacing: 6) {
-                Image(systemName: "text.viewfinder").font(.system(size: 20))
-                Text("Read locally").font(.caption.weight(.medium)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .multilineTextAlignment(.center)
-            }.frame(width: 96, height: 92).panel(radius: 16)
-        }
-        .disabled(!studio.pendingPhotoImports.isEmpty)
-        .accessibilityIdentifier("read-draft-photos")
-        .accessibilityHint("Review text and possible subjects on this iPhone without uploading photos.")
-    }
-
     private func readPhotos() {
-        do { notes = try PhotoNotesTarget(studio: studio) }
+        do { removal = nil; notes = try PhotoNotesTarget(studio: studio) }
         catch { failure = error.localizedDescription }
     }
 
@@ -109,42 +155,134 @@ struct DraftPhotoStrip: View {
             .contentShape(Rectangle())
     }
 
-    private func controls(_ index: Int) -> some View {
-        Menu {
-            Button("Mark up photo", systemImage: "pencil.tip.crop.circle") {
-                do { markup = try PhotoMarkupTarget(studio: studio, index: index) }
-                catch { failure = error.localizedDescription }
-            }
-            .disabled(!studio.pendingPhotoImports.isEmpty)
-            .accessibilityIdentifier("markup-photo-\(index)")
-            Button("Read photos locally", systemImage: "text.viewfinder", action: readPhotos)
-                .disabled(!studio.pendingPhotoImports.isEmpty)
-            Button("Photo caption", systemImage: "text.bubble") {
-                guard photos.indices.contains(index) else { return }
-                caption = DraftPhotoLayout(photos, text: studio.draft).items[index].caption
-                editing = index; showingCaption = true
-            }
-            Button("Move earlier", systemImage: "arrow.left") { update { $0.move(index, by: -1) } }
-                .disabled(index == 0)
-            Button("Move later", systemImage: "arrow.right") { update { $0.move(index, by: 1) } }
-                .disabled(index >= photos.count - 1)
-        } label: {
-            badge("ellipsis", alignment: .bottomLeading)
-        }.accessibilityLabel("Edit photo \(index + 1)").accessibilityIdentifier("edit-draft-photo-\(index)")
+    private func invalidateUndo() {
+        if let removal, !removal.matches(studio) { self.removal = nil }
     }
 
-    private func reset() { showingCaption = false; editing = nil; caption = ""; preview = nil; notes = nil; markup = nil }
+    private func reset() { preview = nil; notes = nil; managing = false; removal = nil; failure = nil }
+
+    private func remove(_ index: Int, expected: Data) {
+        guard !studio.locked, studio.library.lastThread == studio.thread?.id, phase == .active,
+              studio.pendingPhotoImports.isEmpty, photos.indices.contains(index), photos[index] == expected else { return }
+        let original = photos, text = studio.draft
+        var draft = DraftPhotoLayout(original, text: text)
+        draft.remove(index)
+        do {
+            let rendered = try draft.rendered()
+            studio.shieldApproval = nil
+            if text != rendered { studio.draft = rendered }
+            photos = draft.photos
+            removal = PhotoRemoval(remaining: try ChatPhotoImportTarget(studio: studio), remainingText: rendered,
+                                   original: original, text: text)
+        } catch { failure = error.localizedDescription }
+    }
+
+    private func undo(_ change: PhotoRemoval) {
+        guard change.id == removal?.id, change.matches(studio),
+              studio.pendingPhotoImports.isEmpty, phase == .active, studio.availablePhotoSlots > 0 else { return }
+        removal = nil
+        studio.shieldApproval = nil
+        if studio.draft != change.text { studio.draft = change.text }
+        photos = change.original
+    }
+}
+
+private struct DraftPhotoManager: View {
+    @EnvironmentObject private var studio: Studio
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @State private var target: ChatPhotoImportTarget?
+    @State private var markup: PhotoMarkupTarget?
+    @State private var editing: Int?
+    @State private var showingCaption = false
+    @State private var caption = ""
+    @State private var failure: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                let items = DraftPhotoLayout(studio.draftPhotos, text: studio.draft).items
+                ForEach(items.indices, id: \.self) { index in
+                    let item = items[index]
+                    Section {
+                        HStack(spacing: Space.md) {
+                            ChatPhotoThumbnail(data: item.data, width: 72, height: 72)
+                            VStack(alignment: .leading, spacing: Space.xs) {
+                                Text("Photo \(index + 1)").font(.headline)
+                                Text(item.caption.isEmpty ? "No caption" : item.caption)
+                                    .font(.subheadline).foregroundStyle(Ink.muted).lineLimit(3)
+                            }
+                            Spacer(minLength: 0)
+                            controls(index)
+                        }
+                        Button("Mark up photo", systemImage: "pencil.tip.crop.circle") {
+                            guard valid else { return }
+                            do { markup = try PhotoMarkupTarget(studio: studio, index: index) }
+                            catch { failure = error.localizedDescription }
+                        }.accessibilityIdentifier("markup-photo-\(index)")
+                        Button("Photo caption", systemImage: "text.bubble") {
+                            caption = item.caption; editing = index; showingCaption = true
+                        }.accessibilityIdentifier("caption-photo-\(index)")
+                    }.listRowBackground(Ink.surface)
+                }
+            }
+            .disabled(!studio.pendingPhotoImports.isEmpty)
+            .folioForm().privacySensitive().navigationTitle("Manage photos")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.accessibilityIdentifier("done-managing-photos")
+                }
+            }
+            .onAppear { if target == nil { target = try? ChatPhotoImportTarget(studio: studio) } }
+            .fullScreenCover(item: $markup, onDismiss: { if !valid { dismiss() } }) {
+                PhotoMarkupEditor(target: $0).environmentObject(studio)
+            }
+            .alert("Photo caption", isPresented: $showingCaption) {
+                TextField("Caption", text: $caption)
+                Button("Save") {
+                    if let editing, studio.draftPhotos.indices.contains(editing) {
+                        update { $0.items[editing].caption = caption }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text("Captions appear at the end of your message. Leave blank to remove.") }
+            .alert("Photo changes", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+                Button("OK") { failure = nil }
+            } message: { Text(failure ?? "") }
+        }
+    }
+
+    private var valid: Bool {
+        guard let target, phase == .active, studio.pendingPhotoImports.isEmpty else { return false }
+        return (try? ChatPhotoImportTarget(studio: studio)) == target
+    }
+
+    private func controls(_ index: Int) -> some View {
+        Menu {
+            Button("Move earlier", systemImage: "arrow.up") { update { $0.move(index, by: -1) } }
+                .disabled(index == 0)
+            Button("Move later", systemImage: "arrow.down") { update { $0.move(index, by: 1) } }
+                .disabled(index >= studio.draftPhotos.count - 1)
+        } label: {
+            Image(systemName: "arrow.up.arrow.down").frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("Move photo \(index + 1)")
+        .accessibilityIdentifier("edit-draft-photo-\(index)")
+        .disabled(studio.draftPhotos.count == 1)
+    }
 
     private func update(_ change: (inout DraftPhotoLayout) -> Void) {
-        guard !studio.locked, studio.library.lastThread == studio.thread?.id, phase == .active else { return }
-        var draft = DraftPhotoLayout(photos, text: studio.draft)
+        guard valid else { dismiss(); return }
+        var draft = DraftPhotoLayout(studio.draftPhotos, text: studio.draft)
         change(&draft)
         do {
             let rendered = try draft.rendered()
+            studio.shieldApproval = nil
             if studio.draft != rendered { studio.draft = rendered }
-            photos = draft.photos
-        }
-        catch { failure = error.localizedDescription }
+            if studio.draftPhotos != draft.photos { studio.draftPhotos = draft.photos }
+            target = try ChatPhotoImportTarget(studio: studio)
+        } catch { failure = error.localizedDescription }
     }
 }
 
@@ -342,6 +480,7 @@ struct RequestPhotoRow: View {
     let data: Data
     let name: String
     var original = false
+    var compact = false
     @State private var inspecting = false
     @Environment(\.dynamicTypeSize) private var type
     var body: some View {
@@ -349,11 +488,15 @@ struct RequestPhotoRow: View {
             let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                                                  : AnyLayout(HStackLayout(spacing: 12))
             layout {
-                ChatPhotoThumbnail(data: data, width: 68, height: 68)
+                ChatPhotoThumbnail(data: data, width: compact ? 48 : 68, height: compact ? 48 : 68)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: name).font(.body.weight(.medium)).foregroundStyle(Ink.paper)
-                    Text((original ? "Original · " : "JPEG · ") + ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file))
-                        .font(.footnote).foregroundStyle(Ink.muted)
+                    if !compact {
+                        Text((original ? "Original · " : "JPEG · ") + ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file))
+                            .font(.footnote).foregroundStyle(Ink.muted)
+                    } else if original {
+                        Text("Original file").font(.footnote).foregroundStyle(Ink.warning)
+                    }
                 }
                 if !type.isAccessibilitySize {
                     Spacer(minLength: 0)

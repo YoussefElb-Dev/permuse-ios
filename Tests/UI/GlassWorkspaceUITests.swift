@@ -195,7 +195,10 @@ final class GlassWorkspaceUITests: XCTestCase {
             XCTAssertTrue(screen.contains(preview.frame))
             XCTAssertTrue(preview.isHittable)
             XCTAssertGreaterThanOrEqual(app.buttons["remove-draft-photo-\(index)"].frame.height, 44)
-            XCTAssertGreaterThanOrEqual(app.buttons["edit-draft-photo-\(index)"].frame.height, 44)
+        }
+        for id in ["manage-draft-photos", "read-draft-photos"] {
+            XCTAssertGreaterThanOrEqual(app.buttons[id].frame.height, 44)
+            XCTAssertTrue(app.buttons[id].isHittable)
         }
         capture("Four photo draft")
         enter("Compare these pictures.", in: editor)
@@ -222,6 +225,7 @@ final class GlassWorkspaceUITests: XCTestCase {
         review.tap()
         let confirm = app.buttons["confirm-reviewed-send"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(confirm.label.contains("4 photos"))
         capture("Photo request confirmation")
         app.buttons["Back"].tap()
         XCTAssertTrue(review.waitForExistence(timeout: 5))
@@ -253,12 +257,16 @@ final class GlassWorkspaceUITests: XCTestCase {
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
         let send = app.buttons["send"]
-        XCTAssertTrue(send.isHittable)
-        XCTAssertGreaterThanOrEqual(editor.frame.width, 100)
-        XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY + 1)
         capture("Landscape photo keyboard")
+        XCTAssertTrue(send.isHittable)
+        XCTAssertTrue(send.isEnabled)
+        XCTAssertGreaterThanOrEqual(send.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(send.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(editor.frame.width, 100)
+        XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY - 7)
         send.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "4 photos received.")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.scrollViews["chat-transcript"].staticTexts.matching(identifier: "Photo question").count, 1)
     }
 
     func testLibraryManagementAndAppearanceOpenFromTopBars() {
@@ -302,9 +310,14 @@ final class GlassWorkspaceUITests: XCTestCase {
         let app = launch(["-ImageModelsFixture"])
         app.buttons["tab-Images"].tap()
         app.buttons["prompt-Lunar"].tap()
-        app.buttons["image-settings"].tap()
-        app.buttons["image-provider"].tap()
+        let choose = app.buttons["image-choose-provider"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["image-submit"].exists)
+        choose.tap()
         app.buttons["Studio"].tap()
+        XCTAssertTrue(app.buttons["image-submit"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["image-stop"].exists)
+        app.buttons["image-settings"].tap()
         let model = app.buttons["image-model"]
         XCTAssertTrue(model.waitForExistence(timeout: 5))
         XCTAssertEqual(model.value as? String, "Auto · lab/paint")
@@ -327,7 +340,9 @@ final class GlassWorkspaceUITests: XCTestCase {
         lunar.tap()
         let prompt = app.descendants(matching: .any).matching(identifier: "image-prompt").firstMatch
         XCTAssertTrue((prompt.value as? String)?.contains("silver moon") == true)
-        XCTAssertFalse(app.buttons["image-submit"].isEnabled)
+        XCTAssertTrue(app.buttons["image-choose-provider"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["image-submit"].exists)
+        XCTAssertFalse(app.buttons["image-stop"].exists)
         app.buttons["tab-Chat"].tap()
         app.buttons["tab-Images"].tap()
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))

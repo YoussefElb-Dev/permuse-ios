@@ -4,6 +4,7 @@ private struct EditorRequest: Identifiable { var id = UUID(); var existing: Prov
 
 struct ProvidersView: View {
     @EnvironmentObject private var studio: Studio
+    @Environment(\.dynamicTypeSize) private var type
     @AppMotion private var motion
     @State private var editor: EditorRequest?
     @State private var exportDocument: ProviderExportDocument?
@@ -32,8 +33,15 @@ struct ProvidersView: View {
             .folioForm().navigationTitle("Providers").navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink { AppearancePanel() } label: { Label("Appearance", systemImage: "paintpalette") }
-                        .accessibilityIdentifier("open-appearance")
+                    NavigationLink { AppearancePanel() } label: {
+                        HStack(spacing: Space.sm) {
+                            if !type.isAccessibilitySize {
+                                Image(systemName: "paintpalette").accessibilityHidden(true)
+                            }
+                            Text("Appearance").font(.subheadline.weight(.medium))
+                        }
+                    }
+                    .accessibilityLabel("Appearance").accessibilityIdentifier("open-appearance")
                 }
             }
             .toolbar {
@@ -62,19 +70,21 @@ struct ProvidersView: View {
 
     private func connection(_ p: Provider) -> some View {
         let chosen = studio.library.chosen == p.id
+        let route = studio.thread?.route
+        let model = p.selected.map(ModelName.display) ?? "Choose a chat model"
         return VStack(alignment: .leading, spacing: Space.sm) {
-            HStack(spacing: Space.sm) {
+            VStack(alignment: .leading, spacing: Space.xs) {
                 Text(verbatim: p.name).font(.headline).foregroundStyle(Ink.paper)
-                if chosen {
-                    Image(systemName: "checkmark.circle.fill").font(.subheadline).foregroundStyle(Ink.accent)
-                        .accessibilityLabel("Selected provider")
-                }
+                Text(verbatim: p.host).font(.footnote.monospaced()).foregroundStyle(Ink.muted)
             }
-            Text(verbatim: p.host).font(.footnote.monospaced()).foregroundStyle(Ink.muted)
-            HStack(spacing: 6) {
-                Image(systemName: "bubble.left").font(.caption).accessibilityHidden(true)
-                Text(verbatim: p.selected.map(ModelName.display) ?? "Choose a chat model")
-            }.font(.subheadline.weight(.medium)).foregroundStyle(Ink.paper)
+            Label {
+                Text(verbatim: chosen ? "Default for new chats · \(model)" : model)
+            } icon: { Image(systemName: chosen ? "checkmark.circle.fill" : "bubble.left") }
+                .font(.subheadline.weight(.medium)).foregroundStyle(chosen ? Ink.accent : Ink.paper)
+            if let route, route.providerID == p.id {
+                Label("Current chat · \(ModelName.display(route.model))", systemImage: "pin.fill")
+                    .font(.footnote.weight(.medium)).foregroundStyle(Ink.muted).privacySensitive()
+            }
             if studio.scanning.contains(p.id) {
                 Label("Discovering models…", systemImage: "magnifyingglass").font(.footnote).foregroundStyle(Ink.muted)
             } else if studio.discoveryNotes[p.id] != nil {

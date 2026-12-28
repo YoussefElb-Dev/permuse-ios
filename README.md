@@ -4,13 +4,20 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 
 There is also an [Android edition](android/README.md). The two apps have different feature sets; the list below describes the iPhone app.
 
-## Permuse 2.4.5 for iPhone
+## Permuse 2.5.0 for iPhone
 
 The default **Black glass** theme uses a near-black canvas, silver controls and a new version of the Permuse mark. Open **Providers → Appearance** to choose OLED black, a light theme, a custom accent or less transparency. iOS 26 uses native Liquid Glass. iOS 17 and 18 use material controls with the same layout.
 
+### What's new
+
+- The composer keeps its controls above the keyboard. In landscape, Chat expands while typing and the conversation list returns when you leave the editor.
+- Copy, Quote and Regenerate share one row on the latest reply. Open **More reply actions** for Ask Aside and timing. Older replies keep their full menu.
+- In Explore, use **Pin tools** or hold a tile to keep your favorites at the top. In Library, reply previews are optional, off by default and hidden for protected conversations and under Privacy Shield.
+- The image prompt has a permanent label. Setup, generation, editing and retry each show the next relevant action. Retrying a failed render requires confirmation.
+
 ### Live motion
 
-The Permuse mark turns inside two smooth vector rings, even while you type. The logo requests 60 frames per second while it’s visible. Tap it for a double ripple. A countdown ring shows the time left to undo. When you send, the message lifts into the chat and the button pulses. Three lights weave together while you wait, then a wave moves beneath the streaming reply.
+The Permuse mark turns inside two smooth vector rings, even while you type. The logo requests 60 frames per second while it’s visible and moves more gently as you compose. Tap it for a double ripple. A countdown ring shows the time left to undo. When you send, the message lifts into the chat and the button pulses. Three lights weave together while you wait, then a wave moves beneath the streaming reply.
 
 During image generation and editing, a beam travels across a small moonlit landscape. The timer shows elapsed time. A thumbnail of the result appears after it saves to your gallery.
 
@@ -20,7 +27,7 @@ Turn motion off under **Providers → Appearance → Live motion**. Reduce Motio
 
 1. Connect a provider and select a chat model with image input. The Images tab has separate settings for generating and editing pictures.
 2. Tap the photo icon beside **+**. Choose **Photos**, **Take a photo**, **Files** or **Paste screenshot**. You can attach up to four still images. A supported original image file also uses one slot.
-3. Check the thumbnails. Tap one to zoom or use **… → Mark up photo** to crop, draw, add arrows or text, blur, or cover details. Use **Cover** for sensitive text because blur can leave it recognizable. Save replaces just that draft copy. The same menu lets you caption and reorder photos. Tap **×** to remove one. A pending edit or import blocks Send.
+3. Check the thumbnails. Tap one to zoom or use **Manage photos → Mark up photo** to crop, draw, add arrows or text, blur, or cover details. Use **Cover** for sensitive text because blur can leave it recognizable. Save replaces just that draft copy. The same menu lets you caption and reorder photos. Tap **×** to remove one, then **Undo** within five seconds to restore it before editing the draft. A pending edit or import blocks Send.
 4. If the model is text-only, tap the model picker. In an existing conversation, choose **Copy photo draft to a new chat** to keep your text and attachments without taking earlier messages to the new provider. Review the destination before sending.
 
 Follow-up messages include earlier photos unless you exclude their turns in **Chat tools → Send preview**. With Privacy Shield on, review attachments under **Privacy Shield & limits**. Monthly caps block requests with unmetered images or file attachments.
@@ -32,12 +39,12 @@ Follow-up messages include earlier photos unless you exclude their turns in **Ch
 - **Long-press the current model** to pick a starred model. In a pinned conversation, this opens a new chat with a copy of your draft and attachments. The original thread retains its history and draft. No message is sent by switching.
 - **Queue & send next** appears while a reply streams. Type a follow-up and tap it to send after a successful answer, with a five-second countdown. Start typing another draft, pause, open the queue, or leave Chat to hold remaining messages for review. Media, location requests and one-time exclusions require manual review. **Add to queue** stores text without scheduling a send. Tap the count to edit, reorder, or delete queued text. **Load next** moves one item into an empty composer.
 - **Regenerate** below the latest completed answer opens a review of the exact request. Approve to request another answer, which may incur a charge. Swipe the answer counter or use its arrows to switch versions. The displayed answer is used for follow-ups. Only the selected answer goes into Markdown exports and portable backups. Alternate replies and queued text stay in the local library.
-- Tap the **context ring** beside your message to open Send preview. The arc shows how much of the model’s context window your text and reply reserve take up. A question mark means the limit is unknown. You can set it in Send preview. An exclamation mark means the estimate exceeds the limit. Estimates exclude media and live lookups. **Summarize earlier messages** selects excerpts on device, prioritizing goals, constraints and decisions. Choose how many recent exchanges to keep, edit the summary, then apply it for one send or undo it. The original messages and their attachments remain in your library.
+- Tap the **context ring** beside your message to open Send preview. The arc shows how much of the model’s context window your text and reply reserve take up. A document without a ring means the limit is unknown. You can set it in Send preview. An exclamation mark means the estimate exceeds the limit. Estimates exclude media and live lookups. **Summarize earlier messages** selects excerpts on device, prioritizing goals, constraints and decisions. Choose how many recent exchanges to keep, edit the summary, then apply it for one send or undo it. The original messages and their attachments remain in your library.
 
 The message field grows upward to three lines in portrait. Tap the expand icon for a full-screen editor, including attachment previews. You can keep typing while a photo loads. Replacing the draft, changing the destination or locking the workspace cancels pending imports.
 
 - **Check vision:** Open **Providers → your provider → Test image input**. Confirm the exact model ID and destination. This optional, potentially billable test sends a generated four-digit image and its fixed question, never a personal photo or conversation. A mismatch is inconclusive. Existing chats stay pinned to their original model, even if the default changes.
-- **No vision or no connection:** Attach photos and tap **Read locally** (also in each photo’s menu). Review the recognized text and possible subjects. Keep the photos or replace the draft photos with notes for a text-only model. Check **Send preview** for earlier photos and original files. This is not full visual reasoning.
+- **No vision or no connection:** Attach photos and tap **Read on iPhone**. Review the recognized text and possible subjects. Keep the photos or replace the draft photos with notes for a text-only model. Check **Send preview** for earlier photos and original files. This is not full visual reasoning.
 - **Original files:** With original-file uploads enabled, original JPEG, PNG, WebP and GIF uploads use image parts and keep the original bytes, including possible metadata. For a resized copy without source metadata, use **Attach image to draft** instead.
 - **Offline commands:** Try `/calc 12 * 4`, `/convert 32 F to C`, `/count some text`, `/checklist` or `/dedupe` followed by one item per line. Tap the CPU icon to review the result. **Use result** replaces the command and keeps attachments. No automatic send. `/local` followed by a question uses Apple Intelligence on supported devices only, with no cloud fallback. These commands use just the command text, not chat history, files, memory or keys.
 - **Skills & memory:** Select **Visual analyst**, **Task planner**, or **Debugging partner** for a regular provider-backed chat. Skills are optional instructions, not permission to execute external actions.
@@ -59,7 +66,7 @@ The message field grows upward to three lines in portrait. Tap the expand icon f
 - Unsent text, photos and file drafts restore after relaunch. Switching conversations offers Keep draft, Discard draft and Stay here.
 - Library filters by date, provider, model and conversation labels. Rename from the chat title menu, restore the reading position, see new-message counts and retry failed requests with their original attachments.
 - Favorite models lead the picker. Provider settings export to JSON without API keys or conversations. Model capability indicators use metadata supplied by the provider and show unknown when metadata is absent.
-- Choose the message long-press action from the chat title menu. Hardware keyboards support Command-Return to send from the composer, Command-F for Library search and Command-1 through Command-5 for navigation. Wide landscape layouts show chat and Library side by side.
+- Choose the message long-press action from the chat title menu. Hardware keyboards support Command-Return to send from the composer, Command-F for Library search and Command-1 through Command-5 for navigation. Wide landscape layouts show Chat and Library side by side outside the editor.
 - Reply-complete notifications require opt-in under Privacy and shortcuts. Reply previews are hidden by default and stay generic for protected content. Delivery requires the reply to finish while iOS is still running the app in the background.
 - Attach up to four Photos or Files images directly beside the chat composer. Preview and remove photos before sending. Permuse makes a metadata-free JPEG copy on the iPhone, capped at 2,048 pixels and 1 MB per photo, while leaving the original unchanged. Image-only messages and follow-ups keep attachments in the pinned conversation context. The receiving model must support images.
 - The native iPhone tab bar uses the bottom edge of the window. The earlier iOS material pill and the large-text section picker sit directly above the home-indicator safe area. Android also keeps the navigator and composer together and hides the navigator while typing.
@@ -69,7 +76,7 @@ The message field grows upward to three lines in portrait. Tap the expand icon f
 
 ## Reading and navigation
 
-Tap outside the composer to dismiss the keyboard. Choose **Chat tools → Chat reading size** for Standard, Large or Extra large text. Tap **Quote** below a reply, or long-press a sent message and choose **Quote in reply**, to append an editable excerpt to your draft. These controls are also available in the Android edition.
+Tap outside the composer to dismiss the keyboard. Choose **Chat tools → Chat reading size** for Standard, Large or Extra large text. Tap **Quote** below the latest reply or open the actions menu on an older reply, or long-press a sent message and choose **Quote in reply**, to append an editable excerpt to your draft. These controls are also available in the Android edition.
 
 With a provider and model selected, ask **“What’s the weather?”**. The first local request prompts for iOS location access. Permuse uses approximate coordinates for Open-Meteo and supplies the current conditions to the selected chat provider. Use **Chat tools → Live location** to control automatic lookups, or change the iOS permission in Settings.
 
@@ -79,7 +86,7 @@ The drawer follows your finger from the leading edge, including in right-to-left
 
 ## Creating and editing images
 
-Open **Images**. If you haven’t set up a provider, tap **Connect an image provider**. The app keeps your draft when you switch tabs. With a saved connection, tap **Choose provider** and select it. **Auto** shows the model it will use. It prefers models the provider lists with image output, then looks for familiar image model names. Tap **Model** to search, refresh the list, or pick a specific model. If the provider omits image models, you can try a common ID or enter a custom one. Selecting a different provider resets the image model to Auto. Your chat model stays the same.
+Open **Images**. If you haven’t set up a provider, tap **Connect image provider**. The app keeps your draft when you switch tabs. With a saved connection, tap **Choose provider** and select it. **Auto** shows the model it will use. It prefers models the provider lists with image output, then looks for familiar image model names. Tap **Model** to search, refresh the list, or pick a specific model. If the provider omits image models, you can try a common ID or enter a custom one. Selecting a different provider resets the image model to Auto. Your chat model stays the same.
 
 Choose a **Style** underneath the prompt to preview optional instructions for Cinematic, Realistic, Anime, Watercolor, Illustration or Ink. The original prompt stays editable. An elapsed timer runs during generation and editing. Enable **Image settings → Notify when saved** for a generic completion alert. You can change tabs while a render runs. Keep Permuse open because moving it to the background cancels the render.
 

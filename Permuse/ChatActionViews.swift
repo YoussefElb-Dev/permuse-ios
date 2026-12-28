@@ -62,22 +62,6 @@ struct ChatMessageLongPressModifier<MenuItems: View>: ViewModifier {
     }
 }
 
-struct ChatActivityStatusView: View {
-    let title: String
-    var streaming = false
-    var body: some View {
-        HStack(spacing: Space.xs) {
-            Image(systemName: streaming ? "waveform" : "clock")
-                .font(.caption).foregroundStyle(Ink.muted).accessibilityHidden(true)
-            Text(verbatim: title)
-                .font(.caption)
-                .foregroundStyle(Ink.muted)
-                .lineLimit(1)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-    }
-}
 enum ReadingFollowUp: String, CaseIterable {
     case simpler = "Simplify"
     case example = "Show an example"
@@ -95,7 +79,8 @@ enum ReadingFollowUp: String, CaseIterable {
 
     static func choices(for entry: Entry) -> [Self] {
         guard entry.role == .assistant, entry.state == .complete, entry.text.contains(where: { !$0.isWhitespace }) else { return [] }
-        return [entry.text.contains("```") || entry.text.contains("~~~") ? .tests : .next, .example, .simpler]
+        if entry.text.contains("```") || entry.text.contains("~~~") { return [.tests, .simpler] }
+        return [.next, entry.text.utf8.count > 600 ? .simpler : .example]
     }
 }
 
@@ -109,9 +94,9 @@ struct ReadingFollowUpChips: View {
     var body: some View {
         if studio.draft.isEmpty && studio.draftPhotos.isEmpty && studio.uploadDraft == nil {
             if type.isAccessibilitySize {
-                VStack(alignment: .leading) { chips }
+                VStack(alignment: .leading, spacing: Space.xs) { chips }
             } else {
-                ScrollView(.horizontal, showsIndicators: false) { HStack { chips } }
+                ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: Space.sm) { chips } }
                     .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             }
         }
@@ -126,7 +111,7 @@ struct ReadingFollowUpChips: View {
                 focus()
             } label: {
                 Text(suggestion.rawValue).font(.subheadline).foregroundStyle(Ink.accent)
-                    .padding(.horizontal, 12).padding(.vertical, 7).background(Ink.surface, in: Capsule())
+                    .padding(.horizontal, Space.md).padding(.vertical, Space.sm).background(Ink.surface, in: Capsule())
                     .frame(minHeight: 44)
             }.buttonStyle(Press()).accessibilityHint("Add to your draft for review. Does not send.")
         }

@@ -272,6 +272,27 @@ import XCTest
         XCTAssertEqual((parts.last?["image_url"] as? [String: String])?["url"], "data:image/jpeg;base64," + jpeg.base64EncodedString())
     }
 
+    func testSendReviewCountsFrozenHistoryAndOriginalImagesExactlyOnce() throws {
+        let studio = try studio()
+        let jpeg = try ImagePrompt.prepare(image())
+        let provider = try XCTUnwrap(studio.routeProvider)
+        let original = UploadContent(name: "original.jpg", mime: "image/jpeg", data: jpeg)
+        let file = UploadContent(name: "note.txt", mime: "text/plain", data: Data("note".utf8))
+        func review(_ turns: [Turn]) -> Studio.ReviewedSend {
+            Studio.ReviewedSend(provider: provider, model: "fixture/vision", threadID: nil, epoch: 0,
+                                temporary: false, effort: nil, history: [], instructions: "", turns: turns)
+        }
+        let earlier = Turn(role: .user, content: "First", file: original)
+        let draft = Turn(role: .user, content: "Next", images: [jpeg, jpeg])
+        let frozen = review([earlier, draft])
+        XCTAssertEqual(frozen.historyPhotos, 1)
+        XCTAssertEqual(frozen.reviewAction, "Send 3 photos")
+        XCTAssertEqual(frozen.reviewTitle(at: 1), "Your message")
+        XCTAssertEqual(review([earlier]).reviewAction, "Send 1 photo")
+        XCTAssertEqual(review([earlier, Turn(role: .user, content: "", file: file)]).reviewAction, "Send 2 attachments")
+        XCTAssertEqual(review([Turn(role: .user, content: "Hi")]).reviewAction, "Send message")
+    }
+
     func testCancelledImportCannotPublishAfterLoaderReturns() async throws {
         let studio = try studio(), importer = ChatPhotoImporter(), gate = PhotoImportGate()
         studio.draft = "Keep typing"

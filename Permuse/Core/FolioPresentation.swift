@@ -27,14 +27,16 @@ struct EmblemPose {
     let tilt: Double
     let orbit: Double
 
-    init(seconds: TimeInterval, engaged: Bool) {
+    init(seconds: TimeInterval, engaged: Bool, subdued: Bool = false) {
         let t = seconds.isFinite ? max(0, seconds) : 0
         let beat = t.truncatingRemainder(dividingBy: Self.loopDuration) / 3.6
         let phase = beat * 2 * Double.pi
         rotation = 120 * beat - 14 * sin(phase)
-        scale = 1 + 0.065 * sin(phase)
-        lift = -0.019 * sin(phase)
-        tilt = 5 * sin(2 * .pi * t / 5.4)
+        // Keep angular phase continuous when the editor takes focus.
+        let excursion = subdued ? 0.4 : 1.0
+        scale = 1 + 0.065 * excursion * sin(phase)
+        lift = -0.019 * excursion * sin(phase)
+        tilt = 5 * excursion * sin(2 * .pi * t / 5.4)
         let period = engaged ? 1.8 : 3.6
         orbit = 2 * .pi * t.truncatingRemainder(dividingBy: period) / period
     }
