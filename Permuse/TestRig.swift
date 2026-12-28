@@ -37,7 +37,33 @@ final class MemoryVault: TokenVault {
     var values: [UUID:String] = [:]
     func get(_ id:UUID) throws -> String { values[id] ?? "" }; func set(_ value:String,for id:UUID) throws { values[id] = value }; func remove(_ id:UUID) throws { values[id] = nil }
 }
+/// A follow-up only succeeds if the first turn's JPEG is replayed byte for
+/// byte, and the second user turn is a separate text-only request.
+private actor PhotoReceiptFixture {
+    private var original: Data?
+
+    func reply(for turns: [Turn]) throws -> String {
+        let messages = turns.filter { $0.role != .system }
+        guard let first = messages.first, first.role == .user, let jpeg = first.images.first else {
+            throw PortalError.badReply
+        }
+        if messages.count == 1 {
+            if first.images.count > 1 { return "\(first.images.count) photos received." }
+            guard first.content.isEmpty, first.file == nil else { throw PortalError.badReply }
+            original = jpeg
+            return "One photo received."
+        }
+        guard messages.count == 3, let original, jpeg == original, first.images.count == 1,
+              first.content.isEmpty, first.file == nil, messages[1].role == .assistant,
+              messages[1].content == "One photo received.", messages[1].images.isEmpty,
+              messages[2].role == .user, !messages[2].content.isEmpty,
+              messages[2].images.isEmpty, messages[2].file == nil else { throw PortalError.badReply }
+        return "The same photo arrived with your follow-up."
+    }
+}
+
 struct FixtureService: PortalServing {
+    private let photoReceipt = PhotoReceiptFixture()
     let hold: Bool
     let offline: Bool
     let limited: Bool
@@ -58,7 +84,8 @@ struct FixtureService: PortalServing {
             let parts = messages.flatMap { $0["content"] as? [[String: Any]] ?? [] }
             let urls = parts.compactMap { ($0["image_url"] as? [String: String])?["url"] }
             guard urls == images.map({ "data:image/jpeg;base64," + $0.base64EncodedString() }) else { throw PortalError.badReply }
-            await receive(images.count == 1 ? "One photo received." : "\(images.count) photos received.")
+            let confirmation = try await photoReceipt.reply(for: context)
+            await receive(confirmation)
             return ReplyInfo(model: model)
         }
         try await Task.sleep(for:.milliseconds(800)); await receive("Start with the question you want to answer. ")

@@ -79,8 +79,9 @@ final class GlassWorkspaceUITests: XCTestCase {
         let field = app.textViews["composer"]
         enter("Describe the same photo.", in: field)
         send.tap()
-        let two = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in answers.count == 2 }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [two], timeout: 10), .completed)
+        let followUp = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "The same photo arrived with your follow-up.")).firstMatch
+        XCTAssertTrue(followUp.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.scrollViews["chat-transcript"].staticTexts["Describe the same photo."].exists)
         capture("Image reply and follow-up")
     }
 
