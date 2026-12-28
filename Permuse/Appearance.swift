@@ -125,6 +125,7 @@ struct TabLayout {
 struct AppearancePanel: View {
     @Bindable private var appearance = WorkspaceAppearance.shared
     @AppStorage("liveStatus.enabled") private var liveEnabled = true
+    @AppStorage("appearance.liveMotion") private var liveMotion = true
 
     var body: some View {
         Form {
@@ -158,10 +159,10 @@ struct AppearancePanel: View {
                     Text(appearance.glassStrength, format: .percent.precision(.fractionLength(0))).monospacedDigit()
                 }
                 Slider(value: $appearance.glassStrength, in: 0...1, step: 0.05).accessibilityLabel("Glass strength")
-                Label("Floating controls", systemImage: "sparkle").foregroundStyle(Ink.paper)
-                    .padding(12).floatingCapsule(prominent: true)
+                Toggle(isOn: $liveMotion) { Label("Live motion", systemImage: "waveform") }
+                    .accessibilityIdentifier("live-motion")
             } footer: {
-                Text("Set to zero for solid controls. Reduce Transparency and Increase Contrast take priority.")
+                Text("Set glass to zero for solid controls. Live effects pause in Low Power Mode and respect Reduce Motion.")
             }.listRowBackground(Ink.surface)
             Section {
                 ForEach(appearance.layout.all, id: \.self) { tab in

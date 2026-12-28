@@ -63,10 +63,10 @@ import UIKit
         VStack(spacing: 9) {
             if !type.isAccessibilitySize {
                 ZStack {
-                    Ink.paper.mask { Image("Halo").resizable().scaledToFit().luminanceToAlpha() }
-                        .opacity(0.84)
+                    LivingHalo(active: scenePhase == .active, engaged: !session.turns.canStart, tilt: 0)
                     Image(systemName: statusIcon).font(.system(size: 32, weight: .medium))
                         .foregroundStyle(Ink.accent).contentTransition(motion.glyph)
+                        .allowsHitTesting(false)
                         .animation(motion.feedback, value: statusIcon)
                 }.frame(width: 176, height: 114).accessibilityHidden(true)
             }

@@ -251,22 +251,9 @@ struct Intro: View {
 }
 
 struct Waiting: View {
-    @AppMotion private var motion
-    @Environment(\.scenePhase) private var phase
-    @State private var glow = false
     var body: some View {
         HStack(spacing: 9) {
-            if motion.reduced || phase != .active {
-                Circle().fill(Ink.accent).frame(width: 8, height: 8).accessibilityHidden(true)
-            } else {
-                Circle().fill(Ink.accent).frame(width: 8, height: 8)
-                    .opacity(glow ? 0.45 : 1)
-                    .scaleEffect(glow ? 0.85 : 1.12)
-                    .onAppear {
-                        withAnimation(.easeInOut(duration: 0.75).repeatForever(autoreverses: true)) { glow = true }
-                    }
-                    .accessibilityHidden(true)
-            }
+            ResponseWave()
             Text("Waiting for reply…").font(.subheadline).foregroundStyle(Ink.muted)
         }.accessibilityElement(children: .combine).accessibilityLabel("Waiting for reply")
     }

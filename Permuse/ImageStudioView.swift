@@ -194,7 +194,8 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
                 }.foregroundStyle(Ink.muted).padding(.leading, 4)
             }
         }
-        .buttonStyle(Press()).accessibilityLabel("Try " + name)
+        .buttonStyle(Press()).revealItem(name == "Prism" ? 0 : (name == "Lunar" ? 1 : 2))
+        .accessibilityLabel("Try " + name)
         .accessibilityValue(sample).accessibilityHint("Fills your prompt without sending it.")
         .accessibilityIdentifier("prompt-" + name)
     }
@@ -316,7 +317,7 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
     @ViewBuilder private var requestControls: some View {
         if session.busy {
             HStack {
-                ImageStudioWorkingMark()
+                ResponseWave()
                 Text(session.status).font(.subheadline.weight(.medium))
                 Spacer()
                 Button("Cancel") { session.cancel() }

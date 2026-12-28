@@ -87,7 +87,7 @@ struct TemporaryRoom: View {
             if studio.routeProvider != nil, studio.thread == nil, !compactEditing {
                 PhotoRouteHint { composing = false; route = true }
             }
-            ComposerPanel {
+            ComposerPanel(focused: composing, busy: studio.busyHere || !studio.pendingPhotoImports.isEmpty) {
                 ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: "Temporary message")
                     .focusedValue(\.permuseSendMessage, composing && (studio.canSend || studio.canRunOffline) ? submit : nil)
             } actions: {

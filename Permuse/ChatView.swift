@@ -274,7 +274,7 @@ struct ChatView: View {
             ScrollView {
                 VStack(spacing: compact ? 10 : 16) {
                     if !compact {
-                        PermuseEmblem(width: viewport.size.height > 400 ? 204 : 144)
+                        PermuseEmblem(width: viewport.size.height > 400 ? 204 : 144, active: transcriptVisible && !composing)
                             .padding(.bottom, -6)
                     }
                     if !compact || !composing {
@@ -366,7 +366,7 @@ struct ChatView: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !compactEditing { composerContext }
-            ComposerPanel {
+            ComposerPanel(focused: composing, busy: transcriptVisible && (studio.busyHere || !studio.pendingPhotoImports.isEmpty)) {
                 ChatDraftEditor(text: $studio.composerText, focused: $composing, placeholder: placeholder)
                     .focusedValue(\.permuseSendMessage, composing && (studio.canSend || studio.canRunOffline || studio.composerCommand != nil) ? send : nil)
             } actions: {
@@ -396,6 +396,7 @@ struct ChatView: View {
         }
         .buttonStyle(Press())
         .bottomPillWidth(nativeDock: usesNativeDock)
+        .animation(motion.arrival, value: studio.draftPhotos.count)
         .padding(.top, 4)
         .padding(.bottom, heightClass == .compact ? 2 : 8)
     }
@@ -427,7 +428,7 @@ struct ChatView: View {
             attachment(file.name, icon: "doc", removal: "Remove original file") { studio.uploadDraft = nil }
         }
         if !studio.draftPhotos.isEmpty {
-            DraftPhotoStrip(photos: $studio.draftPhotos)
+            DraftPhotoStrip(photos: $studio.draftPhotos).transition(motion.attachment)
         }
         PhotoRouteHint(selectRoute: chooseRoute)
     }

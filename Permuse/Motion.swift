@@ -8,6 +8,11 @@ struct MotionProfile {
     var feedback: Animation? { reduced ? nil : .easeOut(duration:0.16) }
     var settle: Animation { reduced ? .easeOut(duration:policy.drawerDuration) : .spring(duration:policy.drawerDuration,bounce:0) }
     var selection: Animation? { reduced ? nil : .smooth(duration:policy.selectionDuration) }
+    var arrival: Animation? { reduced ? nil : .spring(duration: 0.36, bounce: 0.13) }
+    var attachment: AnyTransition {
+        reduced ? .opacity : .asymmetric(insertion: .scale(scale: 0.88, anchor: .bottom).combined(with: .opacity),
+                                         removal: .scale(scale: 0.92).combined(with: .opacity))
+    }
     var appear: AnyTransition {
         reduced ? .opacity : .asymmetric(insertion:.offset(y:policy.arrivalDistance).combined(with:.opacity),removal:.opacity)
     }
@@ -22,14 +27,15 @@ struct MotionProfile {
 
 @propertyWrapper struct AppMotion: DynamicProperty {
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @AppStorage("appearance.liveMotion") private var liveMotion = true
     #if DEBUG
     private static let fixture = CommandLine.arguments.contains("-PermuseUITest") && CommandLine.arguments.contains("-ReduceMotionFixture")
     #endif
     var wrappedValue: MotionProfile {
         #if DEBUG
-        return MotionProfile(reduced: reduced || Self.fixture)
+        return MotionProfile(reduced: reduced || !liveMotion || Self.fixture)
         #else
-        return MotionProfile(reduced: reduced)
+        return MotionProfile(reduced: reduced || !liveMotion)
         #endif
     }
 }

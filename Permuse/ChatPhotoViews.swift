@@ -12,6 +12,7 @@ struct DraftPhotoStrip: View {
     @Environment(\.scenePhase) private var phase
     @Binding var photos: [Data]
     @State private var preview: ChatPhotoPreview?
+    @AppMotion private var motion
     @State private var notes: PhotoNotesTarget?
     @State private var editing: Int?
     @State private var showingCaption = false
@@ -30,7 +31,7 @@ struct DraftPhotoStrip: View {
             ScrollView(.horizontal) {
                 HStack(spacing: gap) {
                     ForEach(Array(photos.enumerated()), id: \.offset) { index, data in
-                        photoTile(data, at: index, width: tile)
+                        photoTile(data, at: index, width: tile).transition(motion.attachment)
                     }
                     if showReader { readButton }
                 }.padding(.horizontal, 2)
@@ -39,6 +40,7 @@ struct DraftPhotoStrip: View {
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
         .frame(height: 92)
+        .animation(motion.arrival, value: photos.count)
         .buttonStyle(Press())
         .sheet(item: $preview) { ChatPhotoDetail(data: $0.data) }
         .sheet(item: $notes) { PhotoNotesReview(target: $0).environmentObject(studio) }

@@ -3,34 +3,40 @@ import SwiftUI
 /// The mark stays legible if the user switches to a light theme or hides effects.
 struct PermuseEmblem: View {
     var width: CGFloat = 194
+    var active = true
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var solid
-    @Environment(\.colorSchemeContrast) private var contrast
+    @AppMotion private var motion
+    @State private var ready = false
 
     var body: some View {
         ZStack {
-            if !solid && contrast != .increased {
-                Ink.paper.mask { Image("Halo").resizable().scaledToFit().luminanceToAlpha() }
-                    .opacity(scheme == .dark ? 0.88 : 0.52)
-                    .rotationEffect(.degrees(-12))
-            }
+            LivingHalo(active: active)
             Seal(size: width * 0.28, tint: scheme == .dark ? nil : Ink.paper)
+                .scaleEffect(ready || motion.reduced ? 1 : 0.86)
+                .opacity(ready || motion.reduced ? 1 : 0)
+                .allowsHitTesting(false)
         }
         .frame(width: width, height: width * 2 / 3)
-        .allowsHitTesting(false).accessibilityHidden(true)
+        .onAppear { withAnimation(motion.arrival) { ready = true } }
+        .accessibilityHidden(true)
     }
 }
 
 struct ComposerGlyph: View {
     let name: String
     var primary = false
+    @AppMotion private var motion
     @Environment(\.isEnabled) private var enabled
     var body: some View {
         Image(systemName: name)
             .font(.system(size: primary ? 18 : 19, weight: primary ? .semibold : .medium))
             .foregroundStyle(primary && enabled ? Ink.canvas : (enabled ? Ink.paper : Ink.muted))
+            .contentTransition(motion.glyph)
+            .animation(motion.feedback, value: name)
             .frame(width: 36, height: 36)
             .background(primary ? (enabled ? Ink.accent : Ink.paper.opacity(0.11)) : .clear, in: Circle())
+            .scaleEffect(primary && !enabled && !motion.reduced ? 0.93 : 1)
+            .animation(motion.arrival, value: enabled)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
     }
@@ -39,6 +45,8 @@ struct ComposerGlyph: View {
 struct ComposerPanel<Editor: View, Actions: View>: View {
     @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.dynamicTypeSize) private var type
+    var focused: Bool
+    var busy: Bool
     @ViewBuilder let editor: () -> Editor
     @ViewBuilder let actions: () -> Actions
 
@@ -56,6 +64,7 @@ struct ComposerPanel<Editor: View, Actions: View>: View {
         .padding(.top, horizontal ? 4 : 5)
         .padding(.bottom, horizontal ? 4 : 6)
         .floating(28, prominent: true)
+        .overlay { ComposerLight(focused: focused, busy: busy) }
         .buttonStyle(Press())
     }
 }

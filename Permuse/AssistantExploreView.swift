@@ -55,7 +55,7 @@ struct AssistantExploreView: View {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10),
                                                 count: type >= .xxLarge ? 1 : 2), spacing: 10) {
                             ForEach([AssistantDestination.canvas, .images, .web, .voice]) { item in
-                                featured(item)
+                                featured(item).revealItem([AssistantDestination.canvas, .images, .web, .voice].firstIndex(of: item) ?? 0)
                             }
                         }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
