@@ -179,7 +179,8 @@ private actor SetupChunkCounter {
     private var draftSwitchAction: ((Bool) -> Void)?
     private var hasUnsentDraft: Bool { !draft.isEmpty || !draftPhotos.isEmpty || uploadDraft != nil || draftAttachmentsUnavailable }
     let disk: ShelfDisk, vault: TokenVault, client: PortalServing
-    private var jobs: [UUID:Task<Void,Never>] = [:], generations: [UUID:UUID] = [:], checkedThisSession = Set<UUID>()
+    private var jobs: [UUID:Task<Void,Never>] = [:], generations: [UUID:UUID] = [:]
+    private(set) var checkedThisSession = Set<UUID>()
     private var response: Task<Void,Never>?, ticket: UUID?, lastWrite = Date.distantPast
     private var draftSaveTask: Task<Void, Never>?
     private var scrollSaveTask: Task<Void, Never>?

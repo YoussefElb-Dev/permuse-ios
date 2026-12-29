@@ -142,7 +142,7 @@ struct ChatView: View {
     }
 
     private func applyPendingSearchJump() {
-        guard let pending = studio.pendingSearchJump, pending.threadID == thread.id else { return }
+        guard let pending = studio.pendingSearchJump, let current = studio.thread, pending.threadID == current.id else { return }
         jumpTo = pending.entryID
         studio.pendingSearchJump = nil
     }
