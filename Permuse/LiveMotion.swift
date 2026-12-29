@@ -137,8 +137,7 @@ struct ComposerLight: View {
     var body: some View {
         let outline = RoundedRectangle(cornerRadius: 28, style: .continuous)
         // The reply has its own progress indicator. Keep the field quiet.
-        outline.strokeBorder(focused ? Ink.focusRing : (busy ? Ink.line : .clear),
-                             lineWidth: focused ? 1.25 : 1)
+        outline.strokeBorder(busy ? Ink.line : .clear, lineWidth: 1)
             .animation(motion.feedback, value: focused)
             .animation(motion.feedback, value: busy)
             .allowsHitTesting(false).accessibilityHidden(true)

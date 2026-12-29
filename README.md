@@ -4,7 +4,7 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 
 There is also an [Android edition](android/README.md). The two apps have different feature sets; the list below describes the iPhone app.
 
-## Permuse 2.6.0 for iPhone
+## Permuse 2.6.1 for iPhone
 
 The default **Black glass** theme uses a near-black canvas, silver controls and a new version of the Permuse mark. Open **Providers → Appearance** to choose OLED black, a light theme, a custom accent or less transparency. iOS 26 uses native Liquid Glass. iOS 17 and 18 use material controls with the same layout.
 

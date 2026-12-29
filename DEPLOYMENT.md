@@ -14,7 +14,7 @@ Xcode may contact Apple to create or refresh signing assets. The command archive
 
 **What is verified:** Both packaging commands reject staged, unstaged and non-ignored untracked changes. They compare the source ZIP's paths and blob contents to the selected commit and generate the project from that ZIP in a fresh directory. This excludes stale generated projects and ignored local files. The signed command unpacks the exported IPA, checks all three bundle IDs and versions, and uses codesign to verify the app and extension signatures. It checks profile expiration, distribution restrictions, team, application identifier and App Group access for each target. Apple still needs to validate and process the build.
 
-The current candidate is **2.6.0 (27)**. The app and both extensions inherit the same version. Export preserves it. Check that the build number is unused in App Store Connect. For another upload, increment the shared `CURRENT_PROJECT_VERSION` in `project.yml` and commit before rebuilding.
+The current candidate is **2.6.1 (28)**. The app and both extensions inherit the same version. Export preserves it. Check that the build number is unused in App Store Connect. For another upload, increment the shared `CURRENT_PROJECT_VERSION` in `project.yml` and commit before rebuilding.
 
 **Unsigned delivery:** Run `bash scripts/package.sh` from the clean checkout on macOS for the unsigned IPA, corresponding source ZIP, build record and checksums in `dist/`. CI also attaches these files to a passing pull-request run for the tested commit, without signing or publishing a release. See [sideloading](SIDeloading.md) for personal signing. Deliver the App Store distribution IPA through Apple.
 

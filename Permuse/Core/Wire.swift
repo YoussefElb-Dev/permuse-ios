@@ -13,8 +13,12 @@ public struct UploadContent: Codable, Equatable, Sendable {
     // An explicitly attached original still carries its original bytes, not a
     // transcoded copy. Only use the chat image part for supported media types.
     static func imageType(_ mime: String) -> String? {
-        switch mime.lowercased() {
-        case "image/jpeg", "image/png", "image/webp", "image/gif": return mime.lowercased()
+        let normalized = mime.split(separator: ";", maxSplits: 1).first
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() } ?? ""
+        switch normalized {
+        case "image/jpeg", "image/jpg", "image/pjpeg": return "image/jpeg"
+        case "image/png", "image/x-png": return "image/png"
+        case "image/webp", "image/gif": return normalized
         default: return nil
         }
     }
