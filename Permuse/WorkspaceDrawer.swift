@@ -175,11 +175,18 @@ struct WorkspaceDrawer: View {
                     .animation(motion.feedback, value: searching).allowsHitTesting(false)
             }
 
-            // Put the conversation list directly after search. Section shortcuts
-            // stay reachable even if the list is long or a tab is hidden.
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Space.xs) {
                     let items = matches
+                    if term.isEmpty {
+                        VStack(spacing: 0) {
+                            nav("Images", "photo.on.rectangle", .images).accessibilityIdentifier("drawer-images")
+                            nav("Explore", "square.grid.2x2", .explore).accessibilityIdentifier("drawer-explore")
+                            nav("Library", "books.vertical", .library).accessibilityIdentifier("drawer-library")
+                            nav("Providers", "slider.horizontal.3", .providers).accessibilityIdentifier("drawer-providers")
+                        }
+                        Divider().overlay(Ink.line).padding(.vertical, 8)
+                    }
                     if items.isEmpty {
                         VStack(alignment: .leading, spacing: Space.sm) {
                             Text(term.isEmpty ? "Recents" : "No matching chats")
@@ -210,12 +217,6 @@ struct WorkspaceDrawer: View {
             }
 
             if !searching {
-                Divider().overlay(Ink.line)
-                HStack(spacing: Space.xs) {
-                    ForEach(WorkspaceAppearance.shared.layout.all.filter { $0 != .chat }, id: \.self) { tab in
-                        shortcut(tab)
-                    }
-                }
                 Button { studio.requestNewChat { close() } } label: {
                     Label("New chat", systemImage: "square.and.pencil")
                         .font(.body.weight(.semibold)).foregroundStyle(Ink.canvas)
@@ -278,21 +279,17 @@ struct WorkspaceDrawer: View {
         }
     }
 
-    private func shortcut(_ tab: Studio.Tab) -> some View {
-        Button { guard interactive else { return }; navigate(tab) } label: {
-            VStack(spacing: Space.xs) {
-                Image(systemName: tab.glyph).font(.system(size: 20, weight: .medium))
-                if !type.isAccessibilitySize {
-                    Text(tab.title).font(.caption2.weight(.medium)).lineLimit(1)
-                        .minimumScaleFactor(0.83).foregroundStyle(Ink.muted)
-                }
+    private func nav(_ title: String, _ symbol: String, _ tab: Studio.Tab) -> some View {
+        Button { guard interactive else { return }; closeReveal(); navigate(tab) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).font(.system(size: 18, weight: .medium)).foregroundStyle(Ink.paper).frame(width: 24)
+                Text(title).font(.body.weight(.medium)).foregroundStyle(Ink.paper)
+                Spacer()
             }
-            .frame(minWidth: 44, maxWidth: .infinity, minHeight: 48)
+            .padding(.horizontal, 8)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .accessibilityLabel(tab.title)
-        .accessibilityIdentifier("drawer-" + tab.title.lowercased())
-        .accessibilityShowsLargeContentViewer { Label(tab.title, systemImage: tab.glyph) }
     }
 
     private func heading(_ title: String) -> some View {
