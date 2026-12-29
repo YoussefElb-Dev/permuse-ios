@@ -1,6 +1,7 @@
 # Permuse release status
 
 
+Version 2.5.1 (25) restores the previous image-based animated logo and conversation menu, removes the inline drawer delete button, and styles the swipe-left Delete action as an oval Liquid Glass capsule.
 Version 2.5.0 (24) updates the composer, landscape layout, photo management and request review. It adds pinned Explore tools, optional reply previews, accessible image prompts and state-aware generation controls. The chat header keeps the model visible during a response.
 Version 2.4.5 (23) draws the welcome mark and rings as vectors and requests 60 frames per second while visible. Explore groups writing, web, voice and image tools by task. Images brings provider setup forward and adapts the controls to larger text. Chat makes offline recovery and context limits clearer.
 
