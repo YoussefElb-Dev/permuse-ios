@@ -43,8 +43,69 @@ private struct DrawerViewportFrameKey: PreferenceKey {
     }
 }
 
+private struct GlassDeleteCapsule: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    @ViewBuilder func body(content: Content) -> some View {
+        let strength = WorkspaceAppearance.shared.glassStrength
+        let red = Color(uiColor: .systemRed)
+        if opaque || contrast == .increased || strength == 0 {
+            content
+                .background(red, in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(contrast == .increased ? Color.white.opacity(0.9) : Color.white.opacity(0.22), lineWidth: contrast == .increased ? 1.5 : 0.8)
+                        .allowsHitTesting(false)
+                }
+        } else {
+            #if compiler(>=6.2)
+            if #available(iOS 26, *) {
+                let glass = Glass.regular.tint(red.opacity(1 - strength * 0.16)).interactive()
+                content.glassEffect(glass, in: Capsule())
+            } else {
+                fallback(content, red: red)
+            }
+            #else
+            fallback(content, red: red)
+            #endif
+        }
+    }
+
+    private func fallback(_ content: Content, red: Color) -> some View {
+        let strength = WorkspaceAppearance.shared.glassStrength
+        return content
+            .background {
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .overlay {
+                        Capsule().fill(
+                            LinearGradient(
+                                colors: [red.opacity(0.94 - strength * 0.08), red.opacity(0.80 - strength * 0.10)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                    }
+            }
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.42), Color.white.opacity(0.10), Color.white.opacity(0.24)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.85
+                    )
+                    .allowsHitTesting(false)
+            }
+            .shadow(color: red.opacity(0.28), radius: 6, y: 2)
+    }
+}
+
 struct WorkspaceDrawer: View {
-    private static let deleteActionWidth: CGFloat = 84
+    private static let deleteActionWidth: CGFloat = 88
     private static let rowRadius: CGFloat = 16
 
     @EnvironmentObject private var studio: Studio
@@ -264,6 +325,8 @@ struct WorkspaceDrawer: View {
             return isRevealed ? Self.deleteActionWidth : 0
         }()
 
+        let revealProgress = min(max(currentReveal / Self.deleteActionWidth, 0), 1)
+
         return ZStack(alignment: .trailing) {
             if currentReveal > 0.5 {
                 Button(role: .destructive) {
@@ -271,20 +334,25 @@ struct WorkspaceDrawer: View {
                     closeReveal()
                     deleteID = t.id
                 } label: {
-                    VStack(spacing: 4) {
+                    VStack(spacing: 2) {
                         Image(systemName: "trash.fill")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                         Text("Delete")
-                            .font(.caption.weight(.semibold))
+                            .font(.caption2.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
                     .foregroundStyle(.white)
-                    .frame(width: max(Self.deleteActionWidth, currentReveal))
-                    .frame(maxHeight: .infinity)
-                    .background(Color(uiColor: .systemRed))
-                    .contentShape(Rectangle())
+                    .padding(.horizontal, 14)
+                    .frame(minWidth: 74, minHeight: 44)
+                    .modifier(GlassDeleteCapsule())
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .disabled(!studio.canManageConversations)
+                .scaleEffect(motion.reduced ? 1 : (0.86 + 0.14 * revealProgress))
+                .opacity(Double(revealProgress))
+                .frame(width: max(Self.deleteActionWidth, currentReveal))
                 .accessibilityLabel("Delete chat")
                 .accessibilityValue(t.title)
                 .accessibilityIdentifier("drawer-swipe-delete-" + t.id.uuidString)
@@ -364,11 +432,11 @@ struct WorkspaceDrawer: View {
                         .padding(.leading, Space.xs).allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
+            .clipShape(RoundedRectangle(cornerRadius: Self.rowRadius, style: .continuous))
             .contentShape(Rectangle())
             .offset(x: -leadingSign * currentReveal)
             .simultaneousGesture(rowSwipeGesture(for: t.id, leadingSign: leadingSign))
         }
-        .clipShape(RoundedRectangle(cornerRadius: Self.rowRadius, style: .continuous))
         .background {
             GeometryReader { proxy in
                 Color.clear.preference(key: DrawerRowFramesKey.self, value: [t.id: proxy.frame(in: .named("workspace"))])
