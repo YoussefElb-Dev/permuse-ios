@@ -1,5 +1,4 @@
 import SwiftUI
-import QuartzCore
 
 private struct MotionVisibleKey: EnvironmentKey {
     static let defaultValue = true
@@ -16,7 +15,7 @@ extension EnvironmentValues {
 /// transcript and navigation tree never observe a display timer.
 struct MotionClock<Content: View>: View {
     var running: Bool
-    var displayLinked = false
+    var framesPerSecond: Double = 30
     @ViewBuilder var frame: (Double) -> Content
     @Environment(\.scenePhase) private var scene
     @Environment(\.motionSurfaceVisible) private var surfaceVisible
@@ -27,10 +26,8 @@ struct MotionClock<Content: View>: View {
     var body: some View {
         let play = running && visible && surfaceVisible && scene == .active && !motion.reduced && !lowPower
         Color.clear.overlay {
-            if play && displayLinked {
-                EmblemFrames(frame: frame)
-            } else if play {
-                TimelineView(.animation(minimumInterval: 1.0 / 30)) { tick in
+            if play {
+                TimelineView(.animation(minimumInterval: 1 / framesPerSecond)) { tick in
                     frame(tick.date.timeIntervalSinceReferenceDate)
                 }
             } else {
@@ -47,73 +44,88 @@ struct MotionClock<Content: View>: View {
     }
 }
 
-/// The display link belongs only to the small, visible canvas. A binding
-/// to its timestamp keeps ticks out of the editor and transcript view trees.
-private struct EmblemFrames<Content: View>: View {
-    let frame: (Double) -> Content
-    @State private var timestamp = CACurrentMediaTime()
-    @State private var link: CADisplayLink?
-
-    private final class Target: NSObject {
-        let timestamp: Binding<Double>
-        init(_ timestamp: Binding<Double>) { self.timestamp = timestamp }
-        @objc func tick(_ sender: CADisplayLink) {
-            timestamp.wrappedValue = sender.targetTimestamp
-        }
-    }
-
-    var body: some View {
-        frame(timestamp)
-            .onAppear {
-                guard link == nil else { return }
-                let driver = CADisplayLink(target: Target($timestamp), selector: #selector(Target.tick(_:)))
-                let rate = Float(EmblemPose.framesPerSecond)
-                driver.preferredFrameRateRange = CAFrameRateRange(minimum: rate, maximum: rate, preferred: rate)
-                driver.add(to: .main, forMode: .common)
-                link = driver
-            }
-            .onDisappear { link?.invalidate(); link = nil }
-    }
-}
-
-/// Voice uses the same vector rim around its own status symbol.
+/// Drive the seal, rim and two counter-rotating lights from one local clock.
+/// Voice uses the same glass rim around its own status symbol.
 struct LivingHalo: View {
     var active = true
     var engaged = false
     var tilt: Double = -12
     var markWidth: CGFloat?
     var subdued = false
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
     @AppMotion private var motion
-    @State private var origin = CACurrentMediaTime()
+    @State private var origin = Date.timeIntervalSinceReferenceDate
     @State private var lastTouch: TimeInterval?
 
     var body: some View {
         let ink = Ink.paper
-        let glass = !solid && contrast != .increased && WorkspaceAppearance.shared.glassStrength > 0
-        let width = markWidth
-        let angle = tilt
-        MotionClock(running: active && (glass || width != nil), displayLinked: true) { time in
+        let glass = !solid && contrast != .increased
+        MotionClock(running: active && (glass || markWidth != nil), framesPerSecond: 60) { time in
             let pose = EmblemPose(seconds: time - origin, engaged: engaged, subdued: subdued)
             let touch = lastTouch.map { time - $0 } ?? -1
-            Canvas { context, size in
-                context.translateBy(x: size.width / 2, y: size.height / 2)
+            ZStack {
                 if glass {
-                    EmblemArtwork.drawRim(in: context, width: size.width, pose: pose,
-                                          tilt: angle, touch: touch, ink: ink)
+                    ZStack {
+                        ink.mask { Image("Halo").resizable().scaledToFit().luminanceToAlpha() }
+                            .opacity(scheme == .dark ? 0.95 : 0.58)
+                        lights(pose, ink: ink, touch: touch)
+                    }
+                    .scaleEffect(x: pose.scale, y: 1 / pose.scale)
+                    .rotationEffect(.degrees(tilt + pose.tilt))
                 }
-                if let width {
-                    EmblemArtwork.drawMark(in: context, width: width, pose: pose,
-                                           touch: touch, ink: ink, solid: !glass)
+                if let width = markWidth {
+                    let kick = (0...0.7).contains(touch) ? sin(.pi * touch / 0.7) : 0
+                    Seal(size: width * 0.30, tint: scheme == .dark ? nil : ink)
+                        .rotationEffect(.degrees(pose.rotation + 22 * kick))
+                        .scaleEffect(pose.scale + 0.12 * kick)
+                        .offset(y: width * pose.lift)
                 }
             }
         }
         // MotionClock ignores touches. Give the ripple its own stable tap area.
         .background(Color.clear)
         .contentShape(Ellipse())
-        .onTapGesture { if active && !motion.reduced { lastTouch = CACurrentMediaTime() } }
+        .onTapGesture { if active && !motion.reduced { lastTouch = Date.timeIntervalSinceReferenceDate } }
         .accessibilityHidden(true)
+    }
+
+    private func lights(_ pose: EmblemPose, ink: Color, touch: Double) -> some View {
+        Canvas { context, size in
+            let w = size.width
+            context.translateBy(x: w * 0.5, y: size.height * 0.5)
+            orbit(&context, color: ink, radius: w * 0.39, angle: pose.orbit, width: 1.65)
+            orbit(&context, color: ink.opacity(0.86), radius: w * 0.305,
+                  angle: .pi - pose.orbit * 2, width: 1.05)
+            for delay in [0.0, 0.18] {
+                let progress = (touch - delay) / 0.95
+                guard (0..<1).contains(progress) else { continue }
+                let r = w * (0.22 + 0.25 * (1 - pow(1 - progress, 3)))
+                let rect = CGRect(x: -r, y: -r * 0.58, width: 2 * r, height: 1.16 * r)
+                context.stroke(Path(ellipseIn: rect), with: .color(ink.opacity(0.72 * (1 - progress))), lineWidth: 1.2)
+            }
+        }
+    }
+
+    private func orbit(_ context: inout GraphicsContext, color: Color, radius: CGFloat, angle: Double, width: CGFloat) {
+        let rect = CGRect(x: -radius, y: -radius * 0.58, width: radius * 2, height: radius * 1.16)
+        let head = CGPoint(x: radius * cos(angle), y: 0.58 * radius * sin(angle))
+        let bearing = atan2(head.y, head.x)
+        let trail = Gradient(stops: [
+            .init(color: color, location: 0),
+            .init(color: .clear, location: 0.055),
+            .init(color: .clear, location: 0.69),
+            .init(color: color.opacity(0.32), location: 0.9),
+            .init(color: color, location: 1)
+        ])
+        context.stroke(Path(ellipseIn: rect), with: .conicGradient(trail, center: .zero, angle: .radians(bearing)), lineWidth: width)
+        let glow = width * 6
+        let box = CGRect(x: head.x - glow, y: head.y - glow, width: 2 * glow, height: 2 * glow)
+        context.fill(Path(ellipseIn: box), with: .radialGradient(Gradient(colors: [color.opacity(0.78), .clear]),
+                                                               center: head, startRadius: 0, endRadius: glow))
+        let inset = glow - 1.55 * width
+        context.fill(Path(ellipseIn: box.insetBy(dx: inset, dy: inset)), with: .color(color))
     }
 }
 

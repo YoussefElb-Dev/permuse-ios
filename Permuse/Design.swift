@@ -252,15 +252,13 @@ struct Seal: View {
     var size: CGFloat = 56
     var tint: Color? = nil
     var body: some View {
-        let ink = tint ?? Ink.paper
-        let solid = tint != nil
-        Canvas { context, bounds in
-            context.translateBy(x: bounds.width / 2, y: bounds.height / 2)
-            // The tips of the rotated arms extend beyond the 400-unit design square.
-            let side = min(bounds.width, bounds.height) * 0.91
-            EmblemArtwork.drawSeal(in: context, side: side, ink: ink, solid: solid)
+        if let tint {
+            Image("Seal").renderingMode(.template).resizable().scaledToFit()
+                .foregroundStyle(tint).frame(width: size, height: size).accessibilityHidden(true)
+        } else {
+            Image("Seal").resizable().scaledToFit()
+                .frame(width: size, height: size).accessibilityHidden(true)
         }
-        .frame(width: size, height: size).accessibilityHidden(true)
     }
 }
 

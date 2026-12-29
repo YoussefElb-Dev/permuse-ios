@@ -352,28 +352,6 @@ struct WorkspaceDrawer: View {
                 .accessibilityLabel(t.pinned == true ? "Unpin chat" : "Pin chat")
                 .accessibilityIdentifier("drawer-pin-" + t.id.uuidString)
                 .accessibilityValue(t.title)
-
-                Button {
-                    guard interactive else { return }
-                    if suppressedTapID == t.id { return }
-                    if revealedID == t.id {
-                        closeReveal()
-                        return
-                    }
-                    guard studio.canManageConversations else { return }
-                    closeReveal()
-                    deleteID = t.id
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.subheadline)
-                        .foregroundStyle(studio.canManageConversations ? Ink.error : Ink.muted)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .disabled(!studio.canManageConversations)
-                .accessibilityLabel("Delete chat")
-                .accessibilityIdentifier("drawer-delete-" + t.id.uuidString)
-                .accessibilityValue(t.title)
             }
             .padding(.leading, Space.md)
             .background {
