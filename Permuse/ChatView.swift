@@ -15,6 +15,7 @@ struct ChatView: View {
     @State private var branching: Entry?
     @State private var renameThreadID: UUID?
     @State private var renameDraft = ""
+    @State private var deleteThreadID: UUID?
     @State private var jumpTo: UUID?
     @State private var readingSheet: ReadingSheet?
     @StateObject private var markStore = ReadingMarkStore()
@@ -40,7 +41,7 @@ struct ChatView: View {
     private var longPressAction: ChatLongPressAction { ChatLongPressAction(rawValue: longPressActionRaw) ?? .menu }
     private var transcriptVisible: Bool {
         scenePhase == .active && studio.tab == .chat && !drawerObscuresChat && !studio.locked &&
-        readingSheet == nil && !toolsSheet && !showingQueue && !editingDraft && temporaryChat == nil && !routeSheet && branching == nil && renameThreadID == nil &&
+        readingSheet == nil && !toolsSheet && !showingQueue && !editingDraft && temporaryChat == nil && !routeSheet && branching == nil && renameThreadID == nil && deleteThreadID == nil &&
         studio.assistantSheet == nil && !studio.showDraftSwitchConfirmation && studio.notice == nil
     }
 
@@ -109,7 +110,7 @@ struct ChatView: View {
             if sheet != nil { composing = false; reader.stop() }
         }
         .onChange(of: studio.locked) { _, locked in if locked { readingSheet = nil } }
-        .onChange(of: studio.privacyEpoch) { _, _ in readingSheet = nil; pauseSending() }
+        .onChange(of: studio.privacyEpoch) { _, _ in readingSheet = nil; deleteThreadID = nil; pauseSending() }
         .sheet(isPresented: $toolsSheet, onDismiss: {
             if let item = studio.pendingToolFromChat { studio.pendingToolFromChat = nil; studio.showAssistant(item) }
             studio.runDeferredSheetAction()
@@ -130,9 +131,22 @@ struct ChatView: View {
         } message: { _ in
             Text("Use a name of up to 100 characters.")
         }
+        .confirmationDialog("Delete this conversation?",
+                            isPresented: Binding(get: { deleteThreadID != nil }, set: { if !$0 { deleteThreadID = nil } }),
+                            titleVisibility: .visible, presenting: deleteThreadID) { id in
+            Button("Delete conversation", role: .destructive) {
+                if studio.moveToRecentlyDeleted(id) {
+                    reader.stop()
+                    pauseSending()
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Move to Recently Deleted. It stays on this phone until you restore or permanently delete it.")
+        }
         .sensoryFeedback(.impact(weight: .light), trigger: sentReply)
         .sensoryFeedback(.selection, trigger: stops)
-        .onChange(of: studio.library.lastThread) { _, _ in reader.stop(); renameThreadID = nil; readingSheet = nil; pauseSending() }
+        .onChange(of: studio.library.lastThread) { _, _ in reader.stop(); renameThreadID = nil; deleteThreadID = nil; readingSheet = nil; pauseSending() }
         .onChange(of: studio.assistantSheet) { _, sheet in if sheet == .voice { reader.stop() } }
         .onChange(of: drawerObscuresChat) { _, open in if open { composing = false } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { reader.stop() } }
@@ -244,11 +258,20 @@ struct ChatView: View {
                     Label(action.title, systemImage: action.symbol).tag(action.rawValue)
                 }
             }.pickerStyle(.menu)
+            if !studio.ephemeral {
+                Divider()
+                Button("Delete chat", systemImage: "trash", role: .destructive) {
+                    composing = false
+                    deleteThreadID = thread.id
+                }
+                .disabled(!studio.canManageConversations || studio.working != nil)
+                .accessibilityIdentifier("chat-delete")
+            }
         } label: { ComposerGlyph(name: "ellipsis", iconSize: 19) }
         .buttonStyle(.plain)
         .accessibilityLabel("Conversation options, \(thread.title)")
         .accessibilityValue(activityStatus(in: thread) ?? "")
-        .accessibilityHint("Rename, jump through the timeline, review ratings or choose the long-press action.")
+        .accessibilityHint("Rename, jump through the timeline, review ratings, choose the long-press action or delete the chat.")
         .accessibilityIdentifier("conversation-options")
     }
 

@@ -294,6 +294,7 @@ struct HistoryView: View {
         .accessibilityIdentifier("thread-\(thread.id.uuidString)").accessibilityHint("Opens this conversation")
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) { deleteID = thread.id } label: { Label("Delete", systemImage: "trash") }
+                .tint(.red)
             Button { beginRename(thread) } label: { Label("Rename", systemImage: "pencil") }.tint(Ink.raised)
         }
         .contextMenu {

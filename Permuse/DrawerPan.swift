@@ -5,7 +5,7 @@ import UIKit
 /// the row under the finger; a simultaneous SwiftUI drag can activate that row.
 @available(iOS 18, *)
 struct DrawerPan: UIGestureRecognizerRepresentable {
-    let accepts: (CGFloat, CGFloat, CGFloat) -> Bool
+    let accepts: (CGFloat, CGFloat, CGPoint) -> Bool
     let changed: (CGFloat) -> Void
     let ended: (CGFloat, CGFloat) -> Void
     let cancelled: () -> Void
@@ -23,7 +23,8 @@ struct DrawerPan: UIGestureRecognizerRepresentable {
             guard let pan = gesture as? UIPanGestureRecognizer else { return false }
             let delta = pan.translation(in: pan.view)
             let velocity = pan.velocity(in: pan.view)
-            return parent.accepts(velocity.x, velocity.y, converter.localLocation.x - delta.x)
+            let start = CGPoint(x: converter.localLocation.x - delta.x, y: converter.localLocation.y - delta.y)
+            return parent.accepts(velocity.x, velocity.y, start)
         }
 
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {

@@ -176,6 +176,7 @@ private struct Workspace: View {
     @State private var keyboardVisible = false
     @State private var drawer: DrawerPhase = .closed
     @State private var drawerProgress: CGFloat = 0
+    @State private var drawerRowFrames: [CGRect] = []
     @GestureState private var touching = false
 
     private var tabs: [Studio.Tab] { WorkspaceAppearance.shared.layout.visible(selecting: studio.tab) }
@@ -228,6 +229,8 @@ private struct Workspace: View {
                         WorkspaceDrawer(interactive: drawer == .open, close: { setDrawer(false) }, navigate: { tab in
                             guard drawer == .open else { return }
                             go(tab)
+                        }, onVisibleRowFramesChange: { frames in
+                            if drawerRowFrames != frames { drawerRowFrames = frames }
                         })
                             .environment(\.layoutDirection, direction)
                             .frame(width: width).frame(maxHeight: .infinity)
@@ -250,7 +253,7 @@ private struct Workspace: View {
             Group {
                 if #available(iOS 18, *) {
                     workspace.gesture(DrawerPan(accepts: { x, y, start in
-                        acceptsDrag(x: leadingSign * x, y: y, start: leadingSign > 0 ? start : geometry.size.width - start)
+                        acceptsDrag(x: leadingSign * x, y: y, start: leadingSign > 0 ? start.x : geometry.size.width - start.x, startPoint: start)
                     }, changed: { delta in
                         dragChanged(leadingSign * delta, width: width)
                     }, ended: { delta, predicted in
@@ -287,6 +290,7 @@ private struct Workspace: View {
     private func setDrawer(_ value: Bool) {
         let end: DrawerPhase = value ? .open : .closed
         guard drawer != end, drawer != .settling(toOpen: value) else { return }
+        if !value { drawerRowFrames = [] }
         drawer = .settling(toOpen: value)
         withAnimation(motion.settle, completionCriteria: .logicallyComplete) {
             drawerProgress = value ? 1 : 0
@@ -303,7 +307,7 @@ private struct Workspace: View {
                 let delta = value.translation.width * sign
                 if drawer == .open || drawer == .closed {
                     let start = sign > 0 ? value.startLocation.x : extent - value.startLocation.x
-                    guard acceptsDrag(x: delta, y: value.translation.height, start: start) else { return }
+                    guard acceptsDrag(x: delta, y: value.translation.height, start: start, startPoint: value.startLocation) else { return }
                 }
                 dragChanged(delta, width: width)
             }
@@ -312,8 +316,11 @@ private struct Workspace: View {
             }
     }
 
-    private func acceptsDrag(x: CGFloat, y: CGFloat, start: CGFloat) -> Bool {
+    private func acceptsDrag(x: CGFloat, y: CGFloat, start: CGFloat, startPoint: CGPoint) -> Bool {
         guard drawer == .open || (drawer == .closed && studio.tab == .chat) else { return false }
+        if drawer == .open && x < 0 && drawerRowFrames.contains(where: { $0.contains(startPoint) }) {
+            return false
+        }
         return DrawerTravel.accepts(x: x, y: y, start: start, open: drawer == .open)
     }
 
