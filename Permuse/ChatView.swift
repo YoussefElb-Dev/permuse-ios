@@ -133,10 +133,18 @@ struct ChatView: View {
         .sensoryFeedback(.impact(weight: .light), trigger: sentReply)
         .sensoryFeedback(.selection, trigger: stops)
         .onChange(of: studio.library.lastThread) { _, _ in reader.stop(); renameThreadID = nil; readingSheet = nil; pauseSending() }
+        .onAppear { applyPendingSearchJump() }
+        .onChange(of: studio.pendingSearchJump?.entryID) { _, _ in applyPendingSearchJump() }
         .onChange(of: studio.assistantSheet) { _, sheet in if sheet == .voice { reader.stop() } }
         .onChange(of: drawerObscuresChat) { _, open in if open { composing = false } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { reader.stop() } }
         .onDisappear { reader.stop() }
+    }
+
+    private func applyPendingSearchJump() {
+        guard let pending = studio.pendingSearchJump, pending.threadID == thread.id else { return }
+        jumpTo = pending.entryID
+        studio.pendingSearchJump = nil
     }
 
     private var dismissKeyboard: some Gesture {

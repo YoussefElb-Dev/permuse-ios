@@ -43,16 +43,16 @@ private struct DrawerViewportFrameKey: PreferenceKey {
     }
 }
 
-private struct GlassDeleteCapsule: ViewModifier {
+private struct GlassActionCapsule: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
+    let tint: Color
 
     @ViewBuilder func body(content: Content) -> some View {
         let strength = WorkspaceAppearance.shared.glassStrength
-        let red = Color(uiColor: .systemRed)
         if opaque || contrast == .increased || strength == 0 {
             content
-                .background(red, in: Capsule())
+                .background(tint, in: Capsule())
                 .overlay {
                     Capsule()
                         .strokeBorder(contrast == .increased ? Color.white.opacity(0.9) : Color.white.opacity(0.22), lineWidth: contrast == .increased ? 1.5 : 0.8)
@@ -61,18 +61,18 @@ private struct GlassDeleteCapsule: ViewModifier {
         } else {
             #if compiler(>=6.2)
             if #available(iOS 26, *) {
-                let glass = Glass.regular.tint(red.opacity(1 - strength * 0.16)).interactive()
+                let glass = Glass.regular.tint(tint.opacity(1 - strength * 0.16)).interactive()
                 content.glassEffect(glass, in: Capsule())
             } else {
-                fallback(content, red: red)
+                fallback(content)
             }
             #else
-            fallback(content, red: red)
+            fallback(content)
             #endif
         }
     }
 
-    private func fallback(_ content: Content, red: Color) -> some View {
+    private func fallback(_ content: Content) -> some View {
         let strength = WorkspaceAppearance.shared.glassStrength
         return content
             .background {
@@ -81,7 +81,7 @@ private struct GlassDeleteCapsule: ViewModifier {
                     .overlay {
                         Capsule().fill(
                             LinearGradient(
-                                colors: [red.opacity(0.94 - strength * 0.08), red.opacity(0.80 - strength * 0.10)],
+                                colors: [tint.opacity(0.94 - strength * 0.08), tint.opacity(0.80 - strength * 0.10)],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
@@ -100,24 +100,42 @@ private struct GlassDeleteCapsule: ViewModifier {
                     )
                     .allowsHitTesting(false)
             }
-            .shadow(color: red.opacity(0.28), radius: 6, y: 2)
+            .shadow(color: tint.opacity(0.28), radius: 6, y: 2)
     }
 }
 
+private enum DrawerFilter: String, CaseIterable, Identifiable {
+    case all = "All"
+    case pinned = "Pinned"
+    case unread = "Unread"
+    case drafts = "Drafts"
+    var id: Self { self }
+}
+
+private enum DrawerRevealSide { case trailing, leading }
+
 struct WorkspaceDrawer: View {
-    private static let deleteActionWidth: CGFloat = 88
+    private static let actionRevealWidth: CGFloat = 88
     private static let rowRadius: CGFloat = 16
 
     @EnvironmentObject private var studio: Studio
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.layoutDirection) private var direction
     @State private var query = ""
+    @State private var activeFilter: DrawerFilter = .all
     @FocusState private var searching: Bool
     @State private var deleteID: UUID?
+    @State private var renameID: UUID?
+    @State private var renameDraft = ""
+    @State private var undoDeleted: (id: UUID, title: String)?
+    @State private var undoToken = UUID()
     @State private var revealedID: UUID?
+    @State private var revealedSide: DrawerRevealSide = .trailing
     @State private var draggingID: UUID?
     @State private var dragOffset: CGFloat = 0
     @State private var suppressedTapID: UUID?
+    @State private var revealHapticTrigger = 0
+    @State private var pinHapticTrigger = 0
     @State private var viewportFrame: CGRect = .zero
     @State private var rowFrames: [UUID: CGRect] = [:]
     @GestureState private var rowDragActive = false
@@ -128,9 +146,17 @@ struct WorkspaceDrawer: View {
     var onVisibleRowFramesChange: ([CGRect]) -> Void = { _ in }
 
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var filtering: Bool { !term.isEmpty || activeFilter != .all }
     private var matches: [ChatThread] {
         studio.visibleThreads.filter { t in
-            term.isEmpty || t.title.localizedCaseInsensitiveContains(term) || ModelName.matches(t.route.model, query: term) || t.messages.contains { $0.text.localizedCaseInsensitiveContains(term) }
+            let textMatch = term.isEmpty || t.title.localizedCaseInsensitiveContains(term) || ModelName.matches(t.route.model, query: term) || t.messages.contains { $0.text.localizedCaseInsensitiveContains(term) }
+            guard textMatch else { return false }
+            switch activeFilter {
+            case .all: return true
+            case .pinned: return t.pinned == true
+            case .unread: return studio.unreadCount(in: t.id) > 0
+            case .drafts: return studio.hasUnsentDraft(in: t.id)
+            }
         }.sorted { $0.updated > $1.updated }
     }
 
@@ -175,10 +201,38 @@ struct WorkspaceDrawer: View {
                     .animation(motion.feedback, value: searching).allowsHitTesting(false)
             }
 
+            if searching || filtering {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(DrawerFilter.allCases) { filter in
+                            let selected = activeFilter == filter
+                            Button {
+                                withAnimation(motion.feedback) { activeFilter = filter }
+                            } label: {
+                                Text(filter.rawValue)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(selected ? Ink.canvas : Ink.paper)
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 32)
+                                    .background(selected ? Ink.accent : Ink.controlSurface, in: Capsule())
+                                    .frame(minHeight: 44)
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(Press())
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .accessibilityIdentifier("drawer-filter-" + filter.rawValue.lowercased())
+                        }
+                    }
+                    .padding(.horizontal, 2)
+                }
+                .scrollIndicators(.hidden)
+                .transition(motion.appear)
+            }
+
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Space.xs) {
                     let items = matches
-                    if term.isEmpty {
+                    if !filtering {
                         VStack(spacing: 0) {
                             nav("Images", "photo.on.rectangle", .images).accessibilityIdentifier("drawer-images")
                             nav("Explore", "square.grid.2x2", .explore).accessibilityIdentifier("drawer-explore")
@@ -186,12 +240,18 @@ struct WorkspaceDrawer: View {
                             nav("Providers", "slider.horizontal.3", .providers).accessibilityIdentifier("drawer-providers")
                         }
                         Divider().overlay(Ink.line).padding(.vertical, 8)
+                    } else if !items.isEmpty {
+                        Text(items.count == 1 ? "1 match" : "\(items.count) matches")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Ink.muted)
+                            .padding(.leading, Space.md)
+                            .padding(.top, 2)
                     }
                     if items.isEmpty {
                         VStack(alignment: .leading, spacing: Space.sm) {
-                            Text(term.isEmpty ? "Recents" : "No matching chats")
+                            Text(!filtering ? "Recents" : "No matching chats")
                                 .font(.subheadline.weight(.semibold)).foregroundStyle(Ink.paper)
-                            Text(term.isEmpty ? "Your conversations will appear here." : "Try another title, model, or message.")
+                            Text(!filtering ? "Your conversations will appear here." : "Try another filter, title, model, or message.")
                                 .font(.footnote).foregroundStyle(Ink.muted)
                         }.padding(Space.md)
                     } else {
@@ -216,6 +276,29 @@ struct WorkspaceDrawer: View {
                 publishVisibleRowFrames()
             }
 
+            if let undo = undoDeleted, studio.canManageConversations {
+                HStack(spacing: 10) {
+                    Image(systemName: "trash").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
+                    Text("Deleted " + undo.title)
+                        .font(.caption.weight(.medium)).foregroundStyle(Ink.paper)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button("Undo") {
+                        if studio.restoreShelved(undo.id) {
+                            withAnimation(motion.feedback) { undoDeleted = nil }
+                        }
+                    }
+                    .font(.caption.weight(.semibold)).foregroundStyle(Ink.accent)
+                    .frame(minWidth: 44, minHeight: 36)
+                    .accessibilityIdentifier("drawer-undo-delete")
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, 8)
+                .frame(minHeight: 44)
+                .floatingCapsule(prominent: true, interactive: true)
+                .transition(motion.appear)
+            }
+
             if !searching {
                 Button { studio.requestNewChat { close() } } label: {
                     Label("New chat", systemImage: "square.and.pencil")
@@ -234,14 +317,27 @@ struct WorkspaceDrawer: View {
         .buttonStyle(Press())
         .foregroundStyle(Ink.paper)
         .accessibilityAction(.escape, close)
+        .sensoryFeedback(.impact(weight: .light), trigger: revealHapticTrigger)
+        .sensoryFeedback(.impact(flexibility: .soft), trigger: pinHapticTrigger)
+        .task(id: undoToken) {
+            guard undoDeleted != nil else { return }
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled {
+                withAnimation(motion.feedback) { undoDeleted = nil }
+            }
+        }
         .onChange(of: interactive) { _, ready in
             if !ready {
                 searching = false
                 closeReveal()
+                undoDeleted = nil
             }
             publishVisibleRowFrames()
         }
+        .onChange(of: studio.privacyEpoch) { _, _ in undoDeleted = nil; renameID = nil }
+        .onChange(of: studio.locked) { _, locked in if locked { undoDeleted = nil; renameID = nil } }
         .onChange(of: query) { _, _ in closeReveal() }
+        .onChange(of: activeFilter) { _, _ in closeReveal() }
         .onChange(of: matches.map(\.id)) { _, ids in
             if let revealedID, !ids.contains(revealedID) { closeReveal() }
             publishVisibleRowFrames()
@@ -262,6 +358,14 @@ struct WorkspaceDrawer: View {
         }
         .onDisappear { onVisibleRowFramesChange([]) }
         .animation(motion.feedback, value: studio.library.lastThread)
+        .alert("Rename conversation", isPresented: Binding(get: { renameID != nil }, set: { if !$0 { renameID = nil } }), presenting: renameID) { id in
+            TextField("Conversation name", text: $renameDraft)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { studio.rename(id, to: renameDraft) }
+                .disabled(!(1...100).contains(renameDraft.trimmingCharacters(in: .whitespacesAndNewlines).count))
+        } message: { _ in
+            Text("Use a name of up to 100 characters.")
+        }
         .confirmationDialog(
             "Delete this conversation?",
             isPresented: Binding(get: { deleteID != nil }, set: { if !$0 { deleteID = nil } }),
@@ -269,8 +373,14 @@ struct WorkspaceDrawer: View {
         ) {
             Button("Delete conversation", role: .destructive) {
                 if let id = deleteID {
+                    let title = studio.visibleThreads.first(where: { $0.id == id })?.title ?? "chat"
                     closeReveal()
-                    studio.moveToRecentlyDeleted(id)
+                    if studio.moveToRecentlyDeleted(id) {
+                        withAnimation(motion.feedback) {
+                            undoDeleted = (id: id, title: title)
+                            undoToken = UUID()
+                        }
+                    }
                 }
             }
             Button("Cancel", role: .cancel) {}
@@ -303,7 +413,7 @@ struct WorkspaceDrawer: View {
     }
 
     @ViewBuilder private func conversationRows(_ items: [ChatThread]) -> some View {
-        let grouped = term.isEmpty
+        let grouped = !filtering
         let pinned = grouped ? items.filter { $0.pinned == true } : []
         let remaining = grouped ? items.filter { $0.pinned != true } : items
         ForEach(pinned + remaining) { t in
@@ -319,42 +429,83 @@ struct WorkspaceDrawer: View {
         let isRevealed = revealedID == t.id
         let currentReveal: CGFloat = {
             if draggingID == t.id { return dragOffset }
-            return isRevealed ? Self.deleteActionWidth : 0
+            guard isRevealed else { return 0 }
+            return revealedSide == .trailing ? Self.actionRevealWidth : -Self.actionRevealWidth
         }()
 
-        let revealProgress = min(max(currentReveal / Self.deleteActionWidth, 0), 1)
+        let trailingProgress = min(max(currentReveal / Self.actionRevealWidth, 0), 1)
+        let leadingProgress = min(max(-currentReveal / Self.actionRevealWidth, 0), 1)
 
-        return ZStack(alignment: .trailing) {
+        return ZStack {
             if currentReveal > 0.5 {
-                Button(role: .destructive) {
-                    guard interactive, studio.canManageConversations else { return }
-                    closeReveal()
-                    deleteID = t.id
-                } label: {
-                    VStack(spacing: 2) {
-                        Image(systemName: "trash.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                        Text("Delete")
-                            .font(.caption2.weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    Button(role: .destructive) {
+                        guard interactive, studio.canManageConversations else { return }
+                        closeReveal()
+                        deleteID = t.id
+                    } label: {
+                        VStack(spacing: 2) {
+                            Image(systemName: "trash.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text("Delete")
+                                .font(.caption2.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(minWidth: 74, minHeight: 44)
+                        .modifier(GlassActionCapsule(tint: Color(uiColor: .systemRed)))
+                        .contentShape(Capsule())
                     }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .frame(minWidth: 74, minHeight: 44)
-                    .modifier(GlassDeleteCapsule())
-                    .contentShape(Capsule())
+                    .buttonStyle(.plain)
+                    .disabled(!studio.canManageConversations)
+                    .scaleEffect(motion.reduced ? 1 : (0.86 + 0.14 * trailingProgress))
+                    .opacity(Double(trailingProgress))
+                    .frame(width: max(Self.actionRevealWidth, currentReveal))
+                    .accessibilityLabel("Delete chat")
+                    .accessibilityValue(t.title)
+                    .accessibilityIdentifier("drawer-swipe-delete-" + t.id.uuidString)
+                    .accessibilityHidden(!(isRevealed && revealedSide == .trailing))
+                    .allowsHitTesting(isRevealed && revealedSide == .trailing)
                 }
-                .buttonStyle(.plain)
-                .disabled(!studio.canManageConversations)
-                .scaleEffect(motion.reduced ? 1 : (0.86 + 0.14 * revealProgress))
-                .opacity(Double(revealProgress))
-                .frame(width: max(Self.deleteActionWidth, currentReveal))
-                .accessibilityLabel("Delete chat")
-                .accessibilityValue(t.title)
-                .accessibilityIdentifier("drawer-swipe-delete-" + t.id.uuidString)
-                .accessibilityHidden(!isRevealed)
-                .allowsHitTesting(isRevealed)
+            }
+
+            if currentReveal < -0.5 {
+                HStack(spacing: 0) {
+                    Button {
+                        guard interactive, studio.canManageConversations else { return }
+                        closeReveal()
+                        studio.togglePin(t.id)
+                        pinHapticTrigger += 1
+                    } label: {
+                        VStack(spacing: 2) {
+                            Image(systemName: t.pinned == true ? "pin.slash.fill" : "pin.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text(t.pinned == true ? "Unpin" : "Pin")
+                                .font(.caption2.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        }
+                        .foregroundStyle(Ink.canvas)
+                        .padding(.horizontal, 14)
+                        .frame(minWidth: 74, minHeight: 44)
+                        .modifier(GlassActionCapsule(tint: Ink.accent))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!studio.canManageConversations)
+                    .scaleEffect(motion.reduced ? 1 : (0.86 + 0.14 * leadingProgress))
+                    .opacity(Double(leadingProgress))
+                    .frame(width: max(Self.actionRevealWidth, -currentReveal))
+                    .accessibilityLabel(t.pinned == true ? "Unpin chat" : "Pin chat")
+                    .accessibilityValue(t.title)
+                    .accessibilityIdentifier("drawer-swipe-pin-" + t.id.uuidString)
+                    .accessibilityHidden(!(isRevealed && revealedSide == .leading))
+                    .allowsHitTesting(isRevealed && revealedSide == .leading)
+                    Spacer(minLength: 0)
+                }
             }
 
             HStack(spacing: 0) {
@@ -364,6 +515,9 @@ struct WorkspaceDrawer: View {
                     if revealedID != nil {
                         closeReveal()
                         return
+                    }
+                    if !term.isEmpty, let matched = t.messages.first(where: { $0.text.localizedCaseInsensitiveContains(term) }) {
+                        studio.pendingSearchJump = (threadID: t.id, entryID: matched.id)
                     }
                     studio.requestOpen(t.id) { close() }
                 } label: {
@@ -405,6 +559,7 @@ struct WorkspaceDrawer: View {
                         return
                     }
                     studio.togglePin(t.id)
+                    pinHapticTrigger += 1
                 } label: {
                     Image(systemName: t.pinned == true ? "pin.fill" : "pin")
                         .font(.subheadline)
@@ -433,6 +588,23 @@ struct WorkspaceDrawer: View {
             .contentShape(Rectangle())
             .offset(x: -leadingSign * currentReveal)
             .simultaneousGesture(rowSwipeGesture(for: t.id, leadingSign: leadingSign))
+            .contextMenu {
+                if studio.canManageConversations {
+                    Button { studio.togglePin(t.id); pinHapticTrigger += 1 } label: {
+                        Label(t.pinned == true ? "Unpin" : "Pin", systemImage: t.pinned == true ? "pin.slash" : "pin")
+                    }
+                    Button { renameDraft = t.title; renameID = t.id } label: {
+                        Label("Rename", systemImage: "pencil")
+                    }
+                    Button { studio.archiveConversation(t.id) } label: {
+                        Label("Archive", systemImage: "archivebox")
+                    }
+                    Divider()
+                    Button(role: .destructive) { deleteID = t.id } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                }
+            }
         }
         .background {
             GeometryReader { proxy in
@@ -451,26 +623,36 @@ struct WorkspaceDrawer: View {
                 if draggingID != id {
                     guard abs(dx) > abs(dy) * 1.35 else { return }
                     if revealedID != nil && revealedID != id { closeReveal() }
-                    let base: CGFloat = revealedID == id ? Self.deleteActionWidth : 0
-                    let pull = -leadingSign * dx
-                    guard base > 0 || pull > 0 else { return }
                     draggingID = id
                     suppressedTapID = id
                 }
                 guard draggingID == id else { return }
-                let base: CGFloat = revealedID == id ? Self.deleteActionWidth : 0
+                let base: CGFloat = revealedID == id ? (revealedSide == .trailing ? Self.actionRevealWidth : -Self.actionRevealWidth) : 0
                 dragOffset = rubberBand(base + (-leadingSign * dx))
             }
             .onEnded { value in
                 guard draggingID == id else { return }
-                let base: CGFloat = revealedID == id ? Self.deleteActionWidth : 0
-                let pull = base + (-leadingSign * value.translation.width)
+                let base: CGFloat = revealedID == id ? (revealedSide == .trailing ? Self.actionRevealWidth : -Self.actionRevealWidth) : 0
+                let raw = base + (-leadingSign * value.translation.width)
                 let predicted = base + (-leadingSign * value.predictedEndTranslation.width)
-                let shouldReveal = pull > Self.deleteActionWidth * 0.45 || predicted > Self.deleteActionWidth * 0.72
+                let revealTrailing = raw > Self.actionRevealWidth * 0.45 || predicted > Self.actionRevealWidth * 0.72
+                let revealLeading = raw < -Self.actionRevealWidth * 0.45 || predicted < -Self.actionRevealWidth * 0.72
+                let wasRevealed = revealedID == id
                 withAnimation(motion.feedback) {
                     draggingID = nil
                     dragOffset = 0
-                    revealedID = shouldReveal ? id : nil
+                    if revealTrailing {
+                        revealedID = id
+                        revealedSide = .trailing
+                    } else if revealLeading {
+                        revealedID = id
+                        revealedSide = .leading
+                    } else {
+                        revealedID = nil
+                    }
+                }
+                if (revealTrailing || revealLeading) && !wasRevealed {
+                    revealHapticTrigger += 1
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
                     if suppressedTapID == id { suppressedTapID = nil }
@@ -479,10 +661,10 @@ struct WorkspaceDrawer: View {
     }
 
     private func rubberBand(_ pull: CGFloat) -> CGFloat {
-        let limit = Self.deleteActionWidth
-        if pull <= 0 { return 0 }
-        if pull <= limit { return pull }
-        return limit + (pull - limit) * 0.25
+        let limit = Self.actionRevealWidth
+        if pull > limit { return limit + (pull - limit) * 0.25 }
+        if pull < -limit { return -limit + (pull + limit) * 0.25 }
+        return pull
     }
 
     private func closeReveal() {

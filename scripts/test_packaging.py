@@ -58,7 +58,7 @@ class Packaging(unittest.TestCase):
         import struct
         import zipfile
         version, build = release_version()
-        self.assertEqual((version, build), ('2.5.2', '26'))
+        self.assertEqual((version, build), ('2.6.0', '27'))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'test.ipa'
             prefix = 'Payload/Permuse.app/'

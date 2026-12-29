@@ -46,7 +46,7 @@ struct ChatContextMeter: View {
             let history = studio.includedHistory
             let window = ContextWindowSettings.limit(provider: provider, model: model, data: limits)
             let plan = ContextPlan(history: history, instructions: studio.includeInstructions ? studio.turnInstructions : "",
-                                   draft: studio.draft, window: window, reserve: reserve)
+                                   draft: studio.draft, window: window, reserve: reserve, model: model)
             let media = !studio.draftPhotos.isEmpty || studio.uploadDraft != nil || history.contains { !$0.photoIDs.isEmpty || $0.upload != nil }
             let summary = studio.activeContextSummary != nil
             let detail = label(plan: plan, media: media)

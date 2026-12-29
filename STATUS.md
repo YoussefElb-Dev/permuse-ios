@@ -1,6 +1,7 @@
 # Permuse release status
 
 
+Version 2.6.0 (27) adds drawer delete Undo, row context menus, haptics, leading swipe-to-pin, quick filters with search match jumps, model-family token estimates, two-model reply comparison, and an expanded provider setup checklist.
 Version 2.5.2 (26) restores the top list-style Images, Explore, Library, and Providers links inside the side menu above the conversation list.
 Version 2.5.1 (25) restores the previous image-based animated logo and conversation menu, removes the inline drawer delete button, and styles the swipe-left Delete action as an oval Liquid Glass capsule.
 Version 2.5.0 (24) updates the composer, landscape layout, photo management and request review. It adds pinned Explore tools, optional reply previews, accessible image prompts and state-aware generation controls. The chat header keeps the model visible during a response.

@@ -318,7 +318,7 @@ private struct Workspace: View {
 
     private func acceptsDrag(x: CGFloat, y: CGFloat, start: CGFloat, startPoint: CGPoint) -> Bool {
         guard drawer == .open || (drawer == .closed && studio.tab == .chat) else { return false }
-        if drawer == .open && x < 0 && drawerRowFrames.contains(where: { $0.contains(startPoint) }) {
+        if drawer == .open && x != 0 && drawerRowFrames.contains(where: { $0.contains(startPoint) }) {
             return false
         }
         return DrawerTravel.accepts(x: x, y: y, start: start, open: drawer == .open)

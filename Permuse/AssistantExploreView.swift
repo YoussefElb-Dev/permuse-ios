@@ -404,7 +404,7 @@ private struct AssistantSendPreview: View {
         let window = studio.routeModel.flatMap { model in
             studio.routeProvider.flatMap { ContextWindowSettings.limit(provider: $0, model: model, data: limits) }
         }
-        let plan = ContextPlan(history: included, instructions: studio.includeInstructions ? instructions : "", draft: studio.draft, window: window, reserve: reserve)
+        let plan = ContextPlan(history: included, instructions: studio.includeInstructions ? instructions : "", draft: studio.draft, window: window, reserve: reserve, model: studio.routeModel)
         let estimate = plan.estimated
         let hasMedia = !studio.draftPhotos.isEmpty || studio.uploadDraft != nil || included.contains { !$0.photoIDs.isEmpty || $0.upload != nil }
         return Section {
@@ -418,6 +418,9 @@ private struct AssistantSendPreview: View {
                 LabeledContent("Reported context window", value: window.map { $0.formatted() + " tokens" } ?? "Unknown")
             }
             LabeledContent("Estimated text input", value: "About " + estimate.formatted() + " tokens")
+            if let family = plan.modelFamily {
+                LabeledContent("Estimator profile", value: family)
+            }
             Stepper("Reply reserve: \(reserve) tokens", value: $reserve, in: 256...8192, step: 256)
             if let fraction = plan.fractionUsed {
                 LabeledContent("Context including reserve", value: fraction.formatted(.percent.precision(.fractionLength(0...1))))
@@ -438,7 +441,11 @@ private struct AssistantSendPreview: View {
                 Text("\(photoCount) photo\(photoCount == 1 ? "" : "s") included. Token estimates exclude photos and files.")
             }
             if let window, estimate + reserve > window {
-                Label("Estimated text and reply reserve exceed the context window. Omit earlier messages or shorten your draft.", systemImage: "exclamationmark.triangle")
+                let dropCount = plan.omittedWhenOverBudget.count
+                let detail = dropCount > 0
+                    ? "Omit the earliest " + dropCount.formatted() + " message" + (dropCount == 1 ? "" : "s") + " or shorten your draft to fit within " + window.formatted() + " tokens."
+                    : "Estimated text and reply reserve exceed the context window. Omit earlier messages or shorten your draft."
+                Label(detail, systemImage: "exclamationmark.triangle")
             }
             let originals = included.count - (studio.activeContextSummary == nil ? 0 : 1)
             LabeledContent("Earlier messages omitted", value: (studio.completeHistory.count - originals).formatted())
@@ -449,7 +456,7 @@ private struct AssistantSendPreview: View {
                 Button("Keep only the last 3 exchanges") { studio.keepRecentExchanges(3) }
             }
         } header: { Text("Request size") } footer: {
-            Text("Estimates allow four UTF-8 bytes per token plus four tokens per message. Actual counts vary by model. Attachments and live lookups are excluded. The reserve leaves room for a reply without capping it. The separate 1 MB text limit still applies.")
+            Text("Estimates adapt to script, punctuation, and model family while adding per-message framing overhead. Actual counts vary by tokenizer. Attachments and live lookups are excluded. The reserve leaves room for a reply without capping it. The separate 1 MB text limit still applies.")
         }
     }
 }

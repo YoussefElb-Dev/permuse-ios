@@ -4,6 +4,11 @@ import UIKit
 import LocalAuthentication
 import UserNotifications
 
+private actor SetupChunkCounter {
+    private(set) var count = 0
+    func increment() { count += 1 }
+}
+
 @MainActor final class Studio: ObservableObject {
     enum Tab: Hashable { case chat, images, explore, library, providers }
     @Published private(set) var library: Library
@@ -74,6 +79,7 @@ import UserNotifications
     @Published private(set) var scanning = Set<UUID>()
     @Published private(set) var discoveryNotes: [UUID:String] = [:]
     @Published var notice: String?
+    @Published var pendingSearchJump: (threadID: UUID, entryID: UUID)?
     @Published private(set) var locked: Bool
     @Published private(set) var recoveryNeeded = false
     let ephemeral: Bool
@@ -432,15 +438,28 @@ import UserNotifications
         library.chosen = id; persist()
     }
     /// The caller confirms this exact destination and fixed prompt before calling. Never use a draft or chat here.
+    struct SetupCheckSummary: Equatable {
+        let elapsedMs: Int
+        let streamedChunks: Int
+        let streamingEnabled: Bool
+    }
     func checkSetupReply(provider id: UUID, model: String) async throws {
+        _ = try await diagnoseSetupReply(provider: id, model: model)
+    }
+    func diagnoseSetupReply(provider id: UUID, model: String) async throws -> SetupCheckSummary {
         guard !locked, let p = provider(id), p.selected == model else { throw ProviderSetupDiagnostic.Failure.selectionChanged }
         let key: String
         do { key = try vault.get(id) } catch { throw ProviderSetupDiagnostic.Failure.unavailableCredential }
         try Task.checkCancellation()
+        let started = Date()
+        let counter = SetupChunkCounter()
         let info = try await client.reply(base: Endpoint.base(p.base), key: key, model: model,
             context: [Turn(role: .user, content: ProviderSetupDiagnostic.testPrompt)], stream: p.stream,
-            effort: nil, requestUsage: p.requestUsage == true) { _ in }
+            effort: nil, requestUsage: p.requestUsage == true) { _ in await counter.increment() }
         if info.interruption != nil { throw ProviderSetupDiagnostic.Failure.interrupted }
+        let elapsed = max(1, Int(Date().timeIntervalSince(started) * 1000))
+        let chunks = await counter.count
+        return SetupCheckSummary(elapsedMs: elapsed, streamedChunks: chunks, streamingEnabled: p.stream)
     }
 
     /// A wrong OCR answer doesn't establish that a model is text-only. Only
@@ -894,12 +913,13 @@ import UserNotifications
 
     /// Rebuild from the saved user turn, never from the live composer. Older
     /// replies lack an omission record, so only their direct prompt is replayed.
-    func prepareRegeneration(_ entryID: UUID) throws -> ReviewedSend {
+    func prepareRegeneration(_ entryID: UUID, provider overrideProvider: Provider? = nil, model overrideModel: String? = nil) throws -> ReviewedSend {
         guard !locked, !ephemeral, !preparingBrief, working == nil, pendingPhotoImports.isEmpty,
               let thread, let reply = thread.messages.last, reply.id == entryID, reply.state == .complete,
               reply.role == .assistant, let source = thread.messages.dropLast().last, source.role == .user,
               source.state == .complete, !excludedTurnIDs.contains(source.id),
-              let provider = routeProvider, let model = routeModel else {
+              let provider = overrideProvider.flatMap({ self.provider($0.id) }) ?? (overrideProvider == nil ? routeProvider : nil),
+              let model = overrideModel ?? routeModel else {
             throw LocalFailure("The original prompt is unavailable or excluded from this request.")
         }
         let scope = reply.replyScope
@@ -917,7 +937,7 @@ import UserNotifications
     }
 
     func regenerate(_ entryID: UUID, approved request: ReviewedSend, approveSensitive: Bool = false) throws {
-        let current = try prepareRegeneration(entryID)
+        let current = try prepareRegeneration(entryID, provider: request.provider, model: request.model)
         guard current.turns == request.turns, current.provider == request.provider,
               current.model == request.model, current.threadID == request.threadID, current.effort == request.effort,
               current.epoch == request.epoch, let id = current.threadID,

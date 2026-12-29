@@ -274,9 +274,63 @@ private struct ProviderReplyCheck: View {
     @State private var reviewingVision = false
     @State private var task: Task<Void, Never>?
     @State private var result: String?
+    @State private var checkSummary: Studio.SetupCheckSummary?
+    @State private var replyFailed = false
+    @State private var visionAttempted: Bool?
+
+    private var catalogState: (icon: String, text: String, tint: Color) {
+        if let note = studio.discoveryNotes[provider.id], !note.isEmpty {
+            return ("exclamationmark.circle.fill", "Catalog issue", Ink.warning)
+        }
+        if !provider.models.isEmpty {
+            return ("checkmark.circle.fill", provider.models.count.formatted() + " models listed", Ink.success)
+        }
+        if studio.checkedThisSession.contains(provider.id) {
+            return ("minus.circle", "Manual model ID", Ink.muted)
+        }
+        return ("circle", "Not checked yet", Ink.muted)
+    }
+
+    private func diagnosticRow(_ label: String, icon: String, status: String, tint: Color) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).font(.subheadline).foregroundStyle(tint).frame(width: 18)
+            Text(label).font(.subheadline).foregroundStyle(Ink.paper)
+            Spacer(minLength: 8)
+            Text(status).font(.caption.weight(.medium)).foregroundStyle(tint).lineLimit(1)
+        }
+        .padding(.vertical, 4)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            VStack(spacing: 2) {
+                let cat = catalogState
+                diagnosticRow("Endpoint & key", icon: cat.icon, status: cat.text, tint: cat.tint)
+                if let checkSummary {
+                    diagnosticRow("Chat reply", icon: "checkmark.circle.fill", status: checkSummary.elapsedMs.formatted() + " ms", tint: Ink.success)
+                    let streamStatus = !checkSummary.streamingEnabled ? "Disabled" : (checkSummary.streamedChunks > 0 ? checkSummary.streamedChunks.formatted() + " chunks" : "Single response")
+                    let streamTint = checkSummary.streamingEnabled && checkSummary.streamedChunks > 0 ? Ink.success : Ink.muted
+                    diagnosticRow("Streaming", icon: checkSummary.streamedChunks > 0 ? "checkmark.circle.fill" : "minus.circle", status: streamStatus, tint: streamTint)
+                } else if replyFailed {
+                    diagnosticRow("Chat reply", icon: "xmark.circle.fill", status: "Failed", tint: Ink.error)
+                    diagnosticRow("Streaming", icon: "minus.circle", status: provider.stream ? "Pending" : "Disabled", tint: Ink.muted)
+                } else {
+                    diagnosticRow("Chat reply", icon: "circle", status: "Optional test", tint: Ink.muted)
+                    diagnosticRow("Streaming", icon: "circle", status: provider.stream ? "Enabled" : "Disabled", tint: Ink.muted)
+                }
+                if provider.supportsImages(model) == true || visionAttempted == true {
+                    diagnosticRow("Image input", icon: "checkmark.circle.fill", status: "Confirmed", tint: Ink.success)
+                } else if provider.supportsImages(model) == false {
+                    diagnosticRow("Image input", icon: "xmark.circle", status: "Text-only", tint: Ink.muted)
+                } else if visionAttempted == false {
+                    diagnosticRow("Image input", icon: "exclamationmark.circle", status: "Unconfirmed", tint: Ink.warning)
+                } else {
+                    diagnosticRow("Image input", icon: "circle", status: "Optional test", tint: Ink.muted)
+                }
+            }
+            .padding(.vertical, 8)
+            .accessibilityIdentifier("providerDiagnosticSummary")
+            Divider().overlay(Ink.line)
             Button { reviewing = true } label: {
                 Label("Review test prompt", systemImage: "bubble.left")
                     .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
@@ -328,11 +382,14 @@ private struct ProviderReplyCheck: View {
                     let matched = try await studio.checkVision(provider: provider.id, model: model)
                     guard !Task.isCancelled else { return }
                     studio.recordVisionCheck(provider: provider.id, model: model, supported: matched)
+                    visionAttempted = matched
                     result = matched ? "The model read the four digits correctly." : "Image input not confirmed. The reply didn’t match the digits. Check the model and your provider’s image support."
                 } else {
-                    try await studio.checkSetupReply(provider: provider.id, model: model)
+                    let summary = try await studio.diagnoseSetupReply(provider: provider.id, model: model)
                     guard !Task.isCancelled else { return }
-                    result = "Test reply received. This model answered the test prompt."
+                    checkSummary = summary
+                    replyFailed = false
+                    result = "Test reply received in " + summary.elapsedMs.formatted() + " ms."
                 }
             } catch let error as LocalFailure {
                 result = error.localizedDescription
@@ -340,6 +397,7 @@ private struct ProviderReplyCheck: View {
                 result = error.localizedDescription
             } catch {
                 guard !Task.isCancelled else { return }
+                if !vision { replyFailed = true; checkSummary = nil }
                 result = ProviderSetupDiagnostic.message(for: error, operation: .reply)
             }
         }
