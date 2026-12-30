@@ -28,6 +28,61 @@ private struct DrawerDismissButton: UIViewRepresentable {
     func updateUIView(_ button: UIButton, context: Context) { context.coordinator.close = close }
 }
 
+/// A system button keeps the row's pin target and VoiceOver activation point accurate
+/// on iOS 18 while sitting beside a row with a context menu and swipe gesture.
+private struct DrawerPinButton: UIViewRepresentable {
+    let id: UUID
+    let title: String
+    let pinned: Bool
+    let reduceMotion: Bool
+    let action: () -> Void
+
+    final class Coordinator: NSObject {
+        var action: () -> Void
+        var pinned: Bool?
+        var dynamicTypeSize: DynamicTypeSize?
+        init(_ action: @escaping () -> Void) { self.action = action }
+        @objc func togglePin() { action() }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(action) }
+
+    func makeUIView(context: Context) -> UIButton {
+        let button = UIButton(type: .system)
+        button.addTarget(context.coordinator, action: #selector(Coordinator.togglePin), for: .touchUpInside)
+        apply(to: button, context: context, animate: false)
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        context.coordinator.action = action
+        let animate = !reduceMotion && context.coordinator.pinned != nil && context.coordinator.pinned != pinned
+        apply(to: button, context: context, animate: animate)
+    }
+
+    private func apply(to button: UIButton, context: Context, animate: Bool) {
+        let typeSize = context.environment.dynamicTypeSize
+        let needsImage = context.coordinator.pinned != pinned || context.coordinator.dynamicTypeSize != typeSize || button.image(for: .normal) == nil
+        if needsImage {
+            let symbol = UIImage.SymbolConfiguration(textStyle: .subheadline)
+            let image = UIImage(systemName: pinned ? "pin.fill" : "pin", withConfiguration: symbol)
+            if animate {
+                UIView.transition(with: button, duration: 0.16, options: .transitionCrossDissolve) {
+                    button.setImage(image, for: .normal)
+                }
+            } else {
+                button.setImage(image, for: .normal)
+            }
+            context.coordinator.pinned = pinned
+            context.coordinator.dynamicTypeSize = typeSize
+        }
+        button.tintColor = UIColor(pinned ? Ink.accent : Ink.muted)
+        button.accessibilityLabel = pinned ? "Unpin chat" : "Pin chat"
+        button.accessibilityIdentifier = "drawer-pin-" + id.uuidString
+        button.accessibilityValue = title
+    }
+}
+
 private struct DrawerRowFramesKey: PreferenceKey {
     static var defaultValue: [UUID: CGRect] = [:]
     static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
@@ -542,9 +597,11 @@ struct WorkspaceDrawer: View {
                         }
                         Spacer(minLength: 0)
                     }
+                    .padding(.leading, Space.md)
                     .padding(.vertical, Space.sm)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .accessibilityAddTraits(active ? .isSelected : [])
                 .accessibilityIdentifier("drawer-thread-" + t.id.uuidString)
@@ -572,8 +629,14 @@ struct WorkspaceDrawer: View {
                         }
                     }
                 }
+                .simultaneousGesture(rowSwipeGesture(for: t.id, leadingSign: leadingSign))
 
-                Button {
+                DrawerPinButton(
+                    id: t.id,
+                    title: t.title,
+                    pinned: t.pinned == true,
+                    reduceMotion: motion.reduced
+                ) {
                     guard interactive else { return }
                     if suppressedTapID == t.id { return }
                     if revealedID == t.id {
@@ -582,20 +645,10 @@ struct WorkspaceDrawer: View {
                     }
                     studio.togglePin(t.id)
                     pinHapticTrigger += 1
-                } label: {
-                    Image(systemName: t.pinned == true ? "pin.fill" : "pin")
-                        .font(.subheadline)
-                        .foregroundStyle(t.pinned == true ? Ink.accent : Ink.muted)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                        .contentTransition(motion.glyph)
-                        .animation(motion.feedback, value: t.pinned)
                 }
-                .accessibilityLabel(t.pinned == true ? "Unpin chat" : "Pin chat")
-                .accessibilityIdentifier("drawer-pin-" + t.id.uuidString)
-                .accessibilityValue(t.title)
+                .frame(width: 44, height: 44)
+                .padding(.trailing, Space.md)
             }
-            .padding(.horizontal, Space.md)
             .background {
                 let shape = RoundedRectangle(cornerRadius: Self.rowRadius, style: .continuous)
                 shape.fill(Ink.drawer)
@@ -607,9 +660,7 @@ struct WorkspaceDrawer: View {
                         .padding(.leading, Space.xs).allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
-            .contentShape(Rectangle())
             .offset(x: -leadingSign * currentReveal)
-            .simultaneousGesture(rowSwipeGesture(for: t.id, leadingSign: leadingSign))
         }
         .background {
             GeometryReader { proxy in
