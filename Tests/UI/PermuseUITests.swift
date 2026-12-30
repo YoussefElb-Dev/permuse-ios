@@ -62,7 +62,7 @@ final class PermuseUITests: XCTestCase {
         app.buttons["sidebar"].tap()
         waitForHit(undo)
         XCTAssertEqual(undo.label, "Unpin chat")
-        drag(app, from: 0.68, to: 0.12)
+        drag(app, from: 0.85, to: 0.12)
         XCTAssertTrue(app.buttons["sidebar"].waitForExistence(timeout: 3))
         send("Where should I begin?", in: app)
         let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "change your mind")).firstMatch

@@ -261,6 +261,7 @@ struct WorkspaceDrawer: View {
                 .padding(.horizontal, 2)
                 .padding(.bottom, 12)
             }
+            .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
             .background {
                 GeometryReader { proxy in
@@ -573,7 +574,7 @@ struct WorkspaceDrawer: View {
                 .accessibilityIdentifier("drawer-pin-" + t.id.uuidString)
                 .accessibilityValue(t.title)
             }
-            .padding(.leading, Space.md)
+            .padding(.horizontal, Space.md)
             .background {
                 Ink.drawer
                 if active { Ink.selectedSurface }
