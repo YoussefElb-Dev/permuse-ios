@@ -527,7 +527,7 @@ struct ChatView: View {
                 .font(.subheadline).frame(minHeight: 44).padding(.horizontal, 8)
         }
         if let file = studio.uploadDraft {
-            attachment(file.name, icon: "doc", removal: "Remove original file") { studio.uploadDraft = nil }
+            attachment(file.name, icon: file.isImage ? "photo" : "doc", removal: "Remove original file") { studio.uploadDraft = nil }
         }
         DraftPhotoStrip(photos: $studio.draftPhotos)
         PhotoRouteHint(selectRoute: chooseRoute)
@@ -1036,7 +1036,7 @@ struct MessageRow: View, Equatable {
                     Button {
                         selectedAttachment = ConversationAttachment(entryID: entry.id, turn: 0, offset: entry.photoIDs.count, kind: .file(file))
                     } label: {
-                        Label(file.name, systemImage: (UploadContent.imageType(file.mime) != nil || UploadContent.looksLikeRasterImage(mime: file.mime, filename: file.name)) ? "photo" : "doc")
+                        Label(file.name, systemImage: file.isImage ? "photo" : "doc")
                             .font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
                             .frame(minHeight: 44).foregroundStyle(Ink.paper)
                     }
@@ -1121,7 +1121,7 @@ struct RouteSheet: View {
                                 Text("Starts a new chat with your draft and attachments. Earlier messages stay here.")
                                     .font(.footnote).foregroundStyle(Ink.muted)
                             }
-                            if !studio.ephemeral, !studio.draftPhotos.isEmpty {
+                            if !studio.ephemeral, studio.hasDraftImages {
                                 NavigationLink {
                                     ModelList(fixed: nil, copyingFrom: t.id) { dismiss() }
                                         .navigationTitle("Choose a model")

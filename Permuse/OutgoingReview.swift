@@ -41,6 +41,7 @@ struct ReviewedDestination: View {
             }.fixedSize(horizontal: false, vertical: true)
             DisclosureGroup("Request details") {
                 Text(verbatim: request.provider.base).font(.footnote.monospaced()).textSelection(.enabled)
+                if request.imageBytes > 0 { LabeledContent("Photo API", value: request.provider.photoAPI) }
                 ForEach(request.turns.indices, id: \.self) { i in
                     let turn = request.turns[i]
                     ForEach(turn.images.indices, id: \.self) { n in

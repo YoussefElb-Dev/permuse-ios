@@ -31,13 +31,18 @@ enum ProviderSetupDiagnostic {
         }
     }
 
-    static func message(for error: Error, operation: ProviderSetupOperation, includesImages: Bool = false) -> String {
+    static func message(for error: Error, operation: ProviderSetupOperation, includesImages: Bool = false,
+                        responsesForPhotos: Bool = false) -> String {
         if includesImages, let portal = error as? PortalError {
             switch portal {
+            case .status(404), .status(405), .status(501):
+                if responsesForPhotos {
+                    return "Check the model and /responses endpoint. If this provider only supports Chat Completions, turn off Use Responses API for photos in Edit provider."
+                }
             case .status(413):
                 return "The provider’s upload limit was exceeded. Use fewer photos, or exclude earlier photos in Send preview."
             case .status(400), .status(415), .status(422):
-                return "The provider rejected this request with images. Check image input in Providers, or try a single photo with a short question. Your photos are still in this chat."
+                return "The provider rejected this request with images. Check image input in Providers, or try a single photo with a short question."
             default: break
             }
         }

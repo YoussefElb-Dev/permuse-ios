@@ -4,9 +4,26 @@ protocol PortalServing {
     func discover(base: URL, key: String) async throws -> [String]
     func discoverCatalog(base: URL, key: String) async throws -> ModelCatalog
     func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?, requestUsage: Bool, receive: @escaping @Sendable (String) async -> Void) async throws -> ReplyInfo
+    func photoResponse(base: URL, key: String, model: String, context: [Turn], effort: ReasoningEffort?,
+                       receive: @escaping @Sendable (String) async -> Void) async throws -> ReplyInfo
 }
 
 extension PortalServing {
+    func photoResponse(base: URL, key: String, model: String, context: [Turn], effort: ReasoningEffort?,
+                       receive: @escaping @Sendable (String) async -> Void) async throws -> ReplyInfo {
+        throw ProviderSetupDiagnostic.Failure.unsupportedFeature
+    }
+
+    // The opt-in probe and actual chat use the same route. A failed request is never resent.
+    func chatReply(provider: Provider, base: URL, key: String, model: String, context: [Turn], effort: ReasoningEffort?,
+                   receive: @escaping @Sendable (String) async -> Void) async throws -> ReplyInfo {
+        if provider.responsesForPhotos == true, context.contains(where: { $0.imageCount > 0 }) {
+            return try await photoResponse(base: base, key: key, model: model, context: context, effort: effort, receive: receive)
+        }
+        return try await reply(base: base, key: key, model: model, context: context, stream: provider.stream,
+                               effort: effort, requestUsage: provider.requestUsage == true, receive: receive)
+    }
+
     func discoverCatalog(base: URL, key: String) async throws -> ModelCatalog {
         ModelCatalog(models: try await discover(base: base, key: key))
     }
@@ -62,6 +79,17 @@ struct PortalClient: PortalServing {
         do { return try await withBytes(request) { bytes,_ in try ResearchWire.answer(await bounded(bytes)) } }
         catch PortalError.status(let status) where [400,404,405,422].contains(status) {throw ResearchFailure.unsupported}
     }
+    func photoResponse(base: URL, key: String, model: String, context: [Turn], effort: ReasoningEffort?,
+                       receive: @escaping @Sendable (String) async -> Void) async throws -> ReplyInfo {
+        let request = try PhotoResponses.request(base: base, key: key, model: model, turns: context, effort: effort)
+        return try await withBytes(request, diagnoseReply: true) { bytes, _ in
+            let (text, info) = try PhotoResponses.parse(await bounded(bytes))
+            try Task.checkCancellation()
+            if !text.isEmpty { await receive(text) }
+            return info
+        }
+    }
+
     func reply(base: URL, key: String, model: String, context: [Turn], stream: Bool, effort: ReasoningEffort?, requestUsage: Bool,
                receive: @escaping @Sendable (String) async -> Void) async throws -> ReplyInfo {
         let request = try Wire.chat(base:base,key:key,model:model,messages:context,stream:stream,effort:effort,requestUsage:requestUsage)

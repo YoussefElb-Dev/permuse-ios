@@ -34,9 +34,9 @@ public struct UploadContent: Codable, Equatable, Sendable {
            bytes[8] == 0x57, bytes[9] == 0x45, bytes[10] == 0x42, bytes[11] == 0x50 { return "image/webp" }
         return nil
     }
-    static func imageType(mime: String, data: Data, filename: String? = nil) -> String? {
-        if let sniffed = sniffImageMime(data) { return sniffed }
-        return imageType(mime)
+    var imageMIME: String? { Self.sniffImageMime(data) ?? Self.imageType(mime) }
+    var isImage: Bool {
+        Self.sniffImageMime(data) != nil || Self.looksLikeRasterImage(mime: mime, filename: name)
     }
     static func looksLikeRasterImage(mime: String, filename: String) -> Bool {
         let normalized = normalizedMime(mime)
@@ -52,8 +52,29 @@ public struct Turn: Codable, Equatable, Sendable {
     public var file: UploadContent?
     public var images: [Data]
     var imageUpload: UploadContent? {
-        guard let file, UploadContent.imageType(mime: file.mime, data: file.data, filename: file.name) != nil else { return nil }
+        guard let file, file.imageMIME != nil else { return nil }
         return file
+    }
+
+    enum AttachmentPart {
+        case image(String)
+        case file(name: String, dataURL: String)
+    }
+
+    // Both endpoints must receive the same bytes and attachment order.
+    var attachmentParts: [AttachmentPart] {
+        func dataURL(_ bytes: Data, _ mime: String) -> String {
+            "data:" + mime + ";base64," + bytes.base64EncodedString()
+        }
+        var result = images.map { AttachmentPart.image(dataURL($0, UploadContent.sniffImageMime($0) ?? "image/jpeg")) }
+        if let file {
+            if let mime = file.imageMIME {
+                result.append(.image(dataURL(file.data, mime)))
+            } else {
+                result.append(.file(name: file.name, dataURL: dataURL(file.data, file.mime)))
+            }
+        }
+        return result
     }
 
     var imageCount: Int { images.count + (imageUpload == nil ? 0 : 1) }
@@ -128,24 +149,16 @@ public enum Wire {
             guard !turn.images.isEmpty || turn.file != nil else { try c.encode(turn.content,forKey:.content); return }
             struct Part: Encodable { let type: String; var text: String?; var image_url: [String:String]?; var file: [String:String]? }
             var parts = turn.content.isEmpty ? [] : [Part(type:"text",text:turn.content)]
-            func imagePart(_ data: Data, mime: String) -> Part {
-                Part(type: "image_url", image_url: ["url": "data:" + mime + ";base64," + data.base64EncodedString()])
-            }
-            for image in turn.images {
-                let mime = UploadContent.sniffImageMime(image) ?? "image/jpeg"
-                parts.append(imagePart(image, mime: mime))
-            }
-            if let f = turn.file {
-                if let mime = UploadContent.imageType(mime: f.mime, data: f.data, filename: f.name) {
-                    parts.append(imagePart(f.data, mime: mime))
-                } else {
-                    parts.append(Part(type: "file", file: ["filename": f.name, "file_data": "data:" + f.mime + ";base64," + f.data.base64EncodedString()]))
+            for attachment in turn.attachmentParts {
+                switch attachment {
+                case .image(let url): parts.append(Part(type: "image_url", image_url: ["url": url]))
+                case .file(let name, let url): parts.append(Part(type: "file", file: ["filename": name, "file_data": url]))
                 }
             }
             try c.encode(parts,forKey:.content)
         }
     }
-    private static func authorize(_ request: inout URLRequest, _ key: String) {
+    static func authorize(_ request: inout URLRequest, _ key: String) {
         if !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
     }
 }

@@ -92,7 +92,7 @@ struct SourceReader: View {
                         studio.uploadDraft = UploadContent(name:source.name,mime:mime,data:try Data(contentsOf:original,options:.mappedIfSafe)); close()
                     } catch { message = error.localizedDescription }
                 }.disabled(studio.routeProvider?.fileParts != true)
-                Text(studio.routeProvider?.fileParts == true ? "The original bytes will go to the selected provider when you send. Its model must support this format." : "For providers that accept file inputs, turn on Accept original file attachments in provider settings. Otherwise use the extracted content below.").font(.footnote).foregroundStyle(.secondary)
+                Text(studio.routeProvider?.fileParts == true ? "Original files can include metadata. Permuse converts HEIC and other unsupported raster formats to JPEG for chat." : "For providers that accept file inputs, turn on Accept original file attachments in provider settings. Otherwise use the extracted content below.").font(.footnote).foregroundStyle(.secondary)
                 if source.kind == "Image" || source.kind == "PDF" {
                     if source.kind == "PDF" {
                         Stepper("Page \(page+1)",value:$page,in:0...max(0,pageCount-1))

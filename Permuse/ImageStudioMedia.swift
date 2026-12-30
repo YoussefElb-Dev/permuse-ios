@@ -23,9 +23,14 @@ enum ImageStudioMedia {
         return data
     }
 
+    static func validPixelSize(width: Int, height: Int) -> Bool {
+        width > 0 && height > 0 && width <= 16_384 && height <= 16_384 && width <= 50_000_000 / height
+    }
+
     /// Read dimensions before decoding. Rasterizing a frame with its orientation
     /// applied keeps EXIF, GPS, filenames and other source metadata out of requests/exports.
-    static func raster(_ data: Data, maxSide: Int, allowMultiFrame: Bool = false) throws -> CGImage {
+    static func raster(_ data: Data, maxSide: Int, allowMultiFrame: Bool = false,
+                       fallback: ((Data, Int) throws -> CGImage)? = nil) throws -> CGImage {
         try Task.checkCancellation()
         guard !data.isEmpty, data.count <= photoLimit else { throw ImageStudioError.tooLarge }
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
@@ -33,17 +38,23 @@ enum ImageStudioMedia {
               let ut = UTType(type as String), ut.conforms(to: .image),
               !ut.conforms(to: .svg), !ut.conforms(to: .pdf) else { throw ImageStudioError.invalidImage }
         let count = CGImageSourceGetCount(source)
-        let status = CGImageSourceGetStatus(source)
         guard allowMultiFrame ? count >= 1 : count == 1,
-              status == .statusComplete || (allowMultiFrame && status != .statusInvalidData && status != .statusUnknownType),
+              CGImageSourceGetStatus(source) == .statusComplete,
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
               let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = props[kCGImagePropertyPixelWidth] as? Int, let height = props[kCGImagePropertyPixelHeight] as? Int,
-              width > 0, height > 0, width <= 16_384, height <= 16_384, width <= 50_000_000 / height,
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: max(1, min(maxSide, max(width, height)))
-              ] as CFDictionary) else { throw ImageStudioError.invalidImage }
-        return image
+              validPixelSize(width: width, height: height) else { throw ImageStudioError.invalidImage }
+
+        try Task.checkCancellation()
+        if let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: max(1, min(maxSide, max(width, height)))
+        ] as CFDictionary) { return image }
+
+        // Only ImageIO explicitly selects frame zero. Keep whole-file fallback to validated stills.
+        try Task.checkCancellation()
+        guard count == 1, let fallback else { throw ImageStudioError.invalidImage }
+        return try fallback(data, maxSide)
     }
 
     static func png(_ input: Data, maxSide: Int) throws -> Data {

@@ -13,19 +13,15 @@ enum ImagePrompt {
     static let maxSide = 2048
 
     static func remaining(photos: Int, file: UploadContent?) -> Int {
-        let isImage = file.map { UploadContent.imageType(mime: $0.mime, data: $0.data, filename: $0.name) != nil || UploadContent.looksLikeRasterImage(mime: $0.mime, filename: $0.name) } ?? false
-        return max(0, maxPhotos - photos - (isImage ? 1 : 0))
+        max(0, maxPhotos - photos - (file?.isImage == true ? 1 : 0))
     }
 
     static func prepare(_ data: Data) throws -> Data {
+        let image = try ImageStudioMedia.raster(data, maxSide: maxSide, allowMultiFrame: true, fallback: fallbackCGImage)
         var side = maxSide
         while side >= 256 {
-            let rasterized: CGImage
-            if let cg = try? ImageStudioMedia.raster(data, maxSide: side, allowMultiFrame: true) {
-                rasterized = try toSRGB8(cg, maxSide: side)
-            } else {
-                rasterized = try fallbackCGImage(data, maxSide: side)
-            }
+            try Task.checkCancellation()
+            let rasterized = try toSRGB8(image, maxSide: side)
             for quality in [0.88, 0.78, 0.67, 0.55] {
                 try Task.checkCancellation()
                 let output = NSMutableData()
@@ -35,6 +31,7 @@ enum ImagePrompt {
                 CGImageDestinationAddImage(destination, rasterized, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
                 if CGImageDestinationFinalize(destination), output.length > 0, output.length <= maxBytes,
                    (output as Data).starts(with: [0xFF, 0xD8, 0xFF]) {
+                    try Task.checkCancellation()
                     return output as Data
                 }
             }
@@ -44,12 +41,13 @@ enum ImagePrompt {
     }
 
     private static func fallbackCGImage(_ data: Data, maxSide: Int) throws -> CGImage {
-        guard !data.isEmpty, data.count <= ImageStudioMedia.photoLimit else { throw ImageStudioError.tooLarge }
-        guard let ui = UIImage(data: data), ui.size.width > 0, ui.size.height > 0,
-              ui.size.width * ui.scale <= 16_384, ui.size.height * ui.scale <= 16_384 else {
+        guard let ui = UIImage(data: data) else { throw ImageStudioError.invalidImage }
+        let pxW = ui.size.width * ui.scale, pxH = ui.size.height * ui.scale
+        guard let width = Int(exactly: pxW), let height = Int(exactly: pxH),
+              ImageStudioMedia.validPixelSize(width: width, height: height) else {
             throw ImageStudioError.invalidImage
         }
-        let pxW = ui.size.width * ui.scale, pxH = ui.size.height * ui.scale
+        try Task.checkCancellation()
         let ratio = min(1, CGFloat(maxSide) / max(pxW, pxH))
         let target = CGSize(width: max(1, (pxW * ratio).rounded()), height: max(1, (pxH * ratio).rounded()))
         let format = UIGraphicsImageRendererFormat()
@@ -59,7 +57,7 @@ enum ImagePrompt {
             ui.draw(in: CGRect(origin: .zero, size: target))
         }
         guard let cg = rendered.cgImage else { throw ImageStudioError.invalidImage }
-        return try toSRGB8(cg, maxSide: maxSide)
+        return cg
     }
 
     /// Always produce 8-bit sRGB opaque pixels so Display P3, 10-bit HDR, 16-bit PNG,

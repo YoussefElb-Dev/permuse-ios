@@ -158,7 +158,7 @@ extension ShelfDisk {
     func hasDraftImage(_ id: UUID) -> Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent("draft-\(id.uuidString).jpg").path) }
     func uploadURL(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString + ".upload") }
     func storeUpload(_ file:UploadContent) throws -> StoredUpload {
-        let ref = StoredUpload(id:UUID(),name:file.name,mime:file.mime)
+        let ref = StoredUpload(id:UUID(),name:file.name,mime:file.imageMIME ?? file.mime)
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.protectionKey:FileProtectionType.complete]); try file.data.write(to:uploadURL(ref.id),options:[.atomic,.completeFileProtection]); return ref
     }
     func upload(_ ref: StoredUpload) throws -> UploadContent { .init(name:ref.name,mime:ref.mime,data:try Data(contentsOf:uploadURL(ref.id),options:.mappedIfSafe)) }

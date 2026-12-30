@@ -411,7 +411,7 @@ private actor SetupChunkCounter {
         guard !RequestPolicy.localOnly else { return }
         for p in library.providers where !checkedThisSession.contains(p.id) && (p.checked ?? .distantPast).timeIntervalSinceNow < -86400 { refresh(p.id) }
     }
-    func saveProvider(existing: UUID?, name raw: String, base: String, key: String?, manual: String, stream: Bool, requestUsage: Bool = false, fileParts: Bool = false) throws -> UUID {
+    func saveProvider(existing: UUID?, name raw: String, base: String, key: String?, manual: String, stream: Bool, requestUsage: Bool = false, fileParts: Bool = false, responsesForPhotos: Bool = false) throws -> UUID {
         guard !locked else { throw LocalFailure("The local library is unavailable.") }
         let name = raw.trimmingCharacters(in:.whitespacesAndNewlines), url = try Endpoint.base(base)
         guard !name.isEmpty, name.count <= 80 else { throw LocalFailure("Give this provider a name of up to 80 characters.") }
@@ -422,6 +422,7 @@ private actor SetupChunkCounter {
         guard part.base == url.absoluteString else { throw LocalFailure("Add a new provider to change the destination URL.") }
         if let key { try vault.set(key.trimmingCharacters(in:.whitespaces),for:part.id) }
         part.name = name; part.stream = stream; part.requestUsage = requestUsage; part.fileParts = fileParts; if !model.isEmpty { part.useManual(model) }
+        part.responsesForPhotos = responsesForPhotos
         if let i = library.providers.firstIndex(where: { $0.id == part.id }) { library.providers[i] = part } else { library.providers.append(part) }
         if library.chosen == nil { library.chosen = part.id }; persist(); refresh(part.id); return part.id
     }
@@ -616,7 +617,7 @@ private actor SetupChunkCounter {
         let model = try validModel(raw)
         guard !locked, !ephemeral, !draftAttachmentsUnavailable, pendingPhotoImports.isEmpty,
               let source = thread, source.id == original, canAccess(source.project),
-              !draftPhotos.isEmpty, let destination = provider(id),
+              hasDraftImages, let destination = provider(id),
               manual || destination.models.contains(model) else {
             throw LocalFailure("The draft or model changed. Reopen the conversation and try again.")
         }
@@ -651,7 +652,7 @@ private actor SetupChunkCounter {
               library.lastThread == thread?.id, !draftAttachmentsUnavailable,
               let destination = provider(route.providerID), destination.favorites?.contains(route.model) == true,
               destination.models.contains(route.model) else { throw LocalFailure("This favorite is no longer available.") }
-        if !draftPhotos.isEmpty || uploadDraft.map({ UploadContent.imageType(mime: $0.mime, data: $0.data, filename: $0.name) != nil || UploadContent.looksLikeRasterImage(mime: $0.mime, filename: $0.name) }) == true {
+        if hasDraftImages {
             guard destination.supportsImages(route.model) != false else { throw LocalFailure("This model cannot accept the attached photos.") }
         }
         guard uploadDraft == nil || destination.fileParts == true else { throw LocalFailure("Choose a provider that accepts original files.") }
@@ -1166,6 +1167,8 @@ private actor SetupChunkCounter {
         let id = UUID()
         let provider: Provider, model: String, threadID: UUID?, epoch: Int, temporary: Bool
         let effort: ReasoningEffort?, history: [Entry], instructions: String, turns: [Turn]
+        // Keep the draft identity separate from any JPEG copy prepared for the wire.
+        var sourceUpload: UploadContent? = nil
         /// Photos included from earlier turns, distinct from the draft's own photos.
         var historyPhotos: Int { turns.dropLast().reduce(0) { $0 + $1.imageCount } }
         var imageBytes: Int { turns.reduce(0) { $0 + $1.imageBytes } }
@@ -1174,48 +1177,55 @@ private actor SetupChunkCounter {
         try buildTurns(provider: p, model: model, question: question, draftPhotos: draftPhotos, uploadDraft: uploadDraft,
                        instructions: includeInstructions ? turnInstructions : "", history: includedHistory)
     }
-    private func normalizedFileForVision(_ file: UploadContent?) throws -> UploadContent? {
-        guard let file else { return nil }
-        if UploadContent.imageType(mime: file.mime, data: file.data, filename: file.name) != nil { return file }
-        guard UploadContent.looksLikeRasterImage(mime: file.mime, filename: file.name) else { return file }
-        let jpeg = try ImagePrompt.prepare(file.data)
-        return UploadContent(name: file.name, mime: "image/jpeg", data: jpeg)
-    }
+    var hasDraftImages: Bool { !draftPhotos.isEmpty || uploadDraft?.isImage == true }
     private func buildTurns(provider p: Provider, model: String, question: String, draftPhotos: [Data],
                             uploadDraft: UploadContent?, instructions: String, history: [Entry]) throws -> [Turn] {
         var context: [Turn] = []
-        let preparedUpload = try normalizedFileForVision(uploadDraft)
-        let originalImage = preparedUpload.flatMap { UploadContent.imageType(mime: $0.mime, data: $0.data, filename: $0.name) } != nil
-        if p.supportsImages(model) == false,
-           !draftPhotos.isEmpty || originalImage || history.contains(where: {
-               !$0.photoIDs.isEmpty || $0.upload.map { UploadContent.imageType($0.mime) != nil || UploadContent.looksLikeRasterImage(mime: $0.mime, filename: $0.name) } == true
-           }) {
+        func checkImageSupport() throws {
+            guard p.supportsImages(model) == false else { return }
             let action = thread == nil ? "Choose a model that accepts images." : "Start a new chat with a model that accepts images, or leave the photos out of this request."
             throw LocalFailure("\(model) does not accept images. \(action)")
         }
+        if !draftPhotos.isEmpty || uploadDraft?.isImage == true || history.contains(where: {
+            !$0.photoIDs.isEmpty || $0.upload?.isImage == true
+        }) { try checkImageSupport() }
         guard !ChatInputSize(instructions: instructions, history: history, question: question).tooLarge else {
             throw LocalFailure("The selected text exceeds 1 MB. Open Send preview and leave out earlier messages, or start a new chat.")
         }
         if !instructions.isEmpty { context.append(Turn(role:.system,content:instructions)) }
         guard uploadDraft == nil && !history.contains(where:{ $0.upload != nil }) || (p.fileParts == true && !ephemeral) else { throw LocalFailure("This conversation includes an original file. Enable file attachments on a compatible provider, or leave the file out in Send preview.") }
-        var fileBytes = preparedUpload?.data.count ?? 0
-        guard fileBytes <= 32_000_000 else { throw LocalFailure("The original file exceeds 32 MB.") }
-        guard draftPhotos.count + (originalImage ? 1 : 0) <= ImagePrompt.maxPhotos else { throw LocalFailure("Attach up to four photos.") }
+        guard draftPhotos.count <= ImagePrompt.remaining(photos: 0, file: uploadDraft) else { throw LocalFailure("Attach up to four photos.") }
+        var fileBytes = 0
         var bytes = 0
         func countPhoto(_ data: Data) throws {
+            guard !data.isEmpty else { throw LocalFailure("An attached photo is empty. Remove it and attach it again.") }
             bytes += data.count
             guard bytes < 12_000_000 else { throw LocalFailure("This chat has too many images to send. Leave out earlier messages in Send preview.") }
         }
+        func prepareFile(_ file: UploadContent?) throws -> UploadContent? {
+            guard let file else { return nil }
+            fileBytes += file.data.count
+            guard fileBytes <= 32_000_000 else { throw LocalFailure("The files in this conversation exceed 32 MB. Start a new chat or send selected excerpts.") }
+            guard file.isImage else { return file }
+            // A saved upload may have a generic name and MIME type. Recheck after reading it.
+            try checkImageSupport()
+            let prepared: UploadContent
+            if UploadContent.sniffImageMime(file.data) != nil {
+                prepared = file
+            } else {
+                prepared = UploadContent(name: file.name, mime: "image/jpeg", data: try ImagePrompt.prepare(file.data))
+            }
+            try countPhoto(prepared.data)
+            return prepared
+        }
         // The picker applies its 1 MB limit when importing. Existing photos may be larger.
         for data in draftPhotos { try countPhoto(data) }
-        if originalImage, let preparedUpload { try countPhoto(preparedUpload.data) }
+        let preparedUpload = try prepareFile(uploadDraft)
         for e in history {
             let images = try e.photoIDs.map { id -> Data in
                 let data = try loadPhoto(id); try countPhoto(data); return data
             }
-            let file = try normalizedFileForVision(e.upload.map { try disk.upload($0) }); fileBytes += file?.data.count ?? 0
-            guard fileBytes <= 32_000_000 else {throw LocalFailure("The files in this conversation exceed 32 MB. Start a new chat or send selected excerpts.")}
-            if let file, UploadContent.imageType(mime: file.mime, data: file.data, filename: file.name) != nil { try countPhoto(file.data) }
+            let file = try prepareFile(e.upload.map { try disk.upload($0) })
             context.append(Turn(role:e.role,content:e.text,images:images,file:file))
         }
         context.append(Turn(role:.user,content:question,images:draftPhotos,file:preparedUpload))
@@ -1227,14 +1237,15 @@ private actor SetupChunkCounter {
         guard question.utf8.count <= 100_000 else { throw LocalFailure("Please shorten this message to 100 KB or less.") }
         return ReviewedSend(provider: p, model: model, threadID: library.lastThread, epoch: privacyEpoch, temporary: ephemeral,
             effort: reasoningEffort, history: includedHistory, instructions: includeInstructions ? turnInstructions : "",
-            turns: try prepareTurns(provider: p, model: model, question: question))
+            turns: try prepareTurns(provider: p, model: model, question: question), sourceUpload: uploadDraft)
     }
     func send(reviewed: ReviewedSend) {
-        let normalizedUpload = try? normalizedFileForVision(uploadDraft)
         guard canSend, reviewed.provider == routeProvider, reviewed.model == routeModel, reviewed.threadID == library.lastThread,
               reviewed.epoch == privacyEpoch, reviewed.temporary == ephemeral, reviewed.effort == reasoningEffort,
               reviewed.history == includedHistory, reviewed.instructions == (includeInstructions ? turnInstructions : ""),
-              reviewed.turns.last == Turn(role: .user, content: draft.trimmingCharacters(in: .whitespacesAndNewlines), images: draftPhotos, file: normalizedUpload)
+              reviewed.sourceUpload == uploadDraft, let last = reviewed.turns.last, last.role == .user,
+              last.content == draft.trimmingCharacters(in: .whitespacesAndNewlines), last.images == draftPhotos,
+              (last.file == nil) == (uploadDraft == nil)
         else { notice = "This request changed or is no longer available. Open a new preview before sending."; return }
         send(retrying: nil, reviewed: reviewed)
     }
@@ -1390,14 +1401,16 @@ private actor SetupChunkCounter {
                         files: requestContext.filter { $0.file != nil && $0.imageUpload == nil }.count,
                         instructions: requestContext.contains { $0.role == .system }, location: wantsLiveLocation)
                 }
-                let info = try await client.reply(base:base,key:key,model:model,context:requestContext,stream:p.stream,effort:effort,requestUsage:p.requestUsage == true) { [weak self] text in await self?.accept(text,token:token) }
+                let info = try await client.chatReply(provider: p, base: base, key: key, model: model, context: requestContext,
+                                                      effort: effort) { [weak self] text in await self?.accept(text,token:token) }
                 guard !Task.isCancelled else { return }
                 if let reason = info.interruption { self.finish(token, .stopped, reason.note, info) }
                 else { self.finish(token, .complete, nil, info) }
             } catch {
                 guard !Task.isCancelled, self.ticket == token else { return }
                 let images = context.contains { $0.imageCount > 0 }
-                self.finish(token, .failed, ProviderSetupDiagnostic.message(for: error, operation: .reply, includesImages: images))
+                self.finish(token, .failed, ProviderSetupDiagnostic.message(for: error, operation: .reply, includesImages: images,
+                                                                           responsesForPhotos: p.responsesForPhotos == true))
             }
         }
     }

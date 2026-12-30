@@ -151,15 +151,17 @@ struct ProviderEditor: View {
     @State private var fileParts: Bool
     @State private var usage:Bool
     @State private var stream:Bool
+    @State private var responsesForPhotos: Bool
     @State private var replace = false
     @State private var error: String?
     init(existing:Provider?,nim:Bool,openAI:Bool = false) {
+        _responsesForPhotos = State(initialValue: existing?.responsesForPhotos == true)
         self.existing = existing; _fileParts = State(initialValue:existing?.fileParts ?? false); _usage = State(initialValue:existing?.requestUsage ?? false); _name = State(initialValue:existing?.name ?? (openAI ? "OpenAI" : nim ? "NVIDIA NIM" : "")); _base = State(initialValue:existing?.base ?? (openAI ? "https://api.openai.com/v1" : nim ? Endpoint.nvidia : "")); _stream = State(initialValue:existing?.stream ?? true)
     }
     private var validEndpoint: Bool { (try? Endpoint.base(base)) != nil }
 
     private func save() {
-        do { _ = try studio.saveProvider(existing:existing?.id,name:name,base:base,key:existing == nil || replace ? key : nil,manual:model,stream:stream,requestUsage:usage,fileParts:fileParts); key = ""; dismiss() } catch { self.error = error.localizedDescription }
+        do { _ = try studio.saveProvider(existing:existing?.id,name:name,base:base,key:existing == nil || replace ? key : nil,manual:model,stream:stream,requestUsage:usage,fileParts:fileParts,responsesForPhotos:responsesForPhotos); key = ""; dismiss() } catch { self.error = error.localizedDescription }
     }
     var body: some View {
         NavigationStack { Form {
@@ -197,8 +199,10 @@ struct ProviderEditor: View {
                 Toggle("Accept original file attachments", isOn: $fileParts)
                 Toggle("Stream responses", isOn: $stream)
                 if stream { Toggle("Request token counts", isOn: $usage) }
+                Toggle("Use Responses API for photos", isOn: $responsesForPhotos)
+                    .accessibilityIdentifier("responsesForPhotos")
             } header: { Text("Compatibility") } footer: {
-                Text("Enable original files only if this provider supports file parts in chat completions.")
+                Text("Enable original files only if your provider accepts files. If Chat Completions misses pictures and your provider supports /responses, try Responses for photos. Requests with photos, including follow-ups, return a single reply without streaming.")
             }
         }.folioForm().navigationTitle(existing == nil ? "New provider" : "Edit provider").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cancel") { key = ""; dismiss() } }; ToolbarItem(placement:.confirmationAction) { Button("Save",action:save).disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !validEndpoint).accessibilityIdentifier("saveProvider") } }
@@ -242,7 +246,7 @@ struct ProviderDetail: View {
                 Section {
                     if let model = p.selected {
                         ProviderReplyCheck(provider: p, model: model)
-                            .id(model)
+                            .id([model, p.photoAPI, String(p.stream)])
                     } else {
                         Text("Choose a model or enter its exact ID to try a test reply.").foregroundStyle(Ink.muted)
                     }
@@ -318,12 +322,14 @@ private struct ProviderReplyCheck: View {
                     diagnosticRow("Chat reply", icon: "circle", status: "Optional test", tint: Ink.muted)
                     diagnosticRow("Streaming", icon: "circle", status: provider.stream ? "Enabled" : "Disabled", tint: Ink.muted)
                 }
-                if provider.supportsImages(model) == true || visionAttempted == true {
+                if visionAttempted == true {
                     diagnosticRow("Image input", icon: "checkmark.circle.fill", status: "Confirmed", tint: Ink.success)
-                } else if provider.supportsImages(model) == false {
-                    diagnosticRow("Image input", icon: "xmark.circle", status: "Text-only", tint: Ink.muted)
                 } else if visionAttempted == false {
                     diagnosticRow("Image input", icon: "exclamationmark.circle", status: "Unconfirmed", tint: Ink.warning)
+                } else if provider.supportsImages(model) == false {
+                    diagnosticRow("Image input", icon: "xmark.circle", status: "Text-only", tint: Ink.muted)
+                } else if provider.supportsImages(model) == true {
+                    diagnosticRow("Image input", icon: "photo", status: "Supported · test available", tint: Ink.muted)
                 } else {
                     diagnosticRow("Image input", icon: "circle", status: "Optional test", tint: Ink.muted)
                 }
@@ -352,7 +358,7 @@ private struct ProviderReplyCheck: View {
                 Button("Cancel", role: .cancel) {}
                 Button("Send image test") { sendConfirmedTest(vision: true) }
             } message: {
-                Text("Destination: \(provider.base)\nModel: \(model)\n\nPrompt: “\(VisionProbe.prompt)”\n\nOne random number image, no personal photos or chat history. Your provider may charge for this request.")
+                Text("Destination: \(provider.base)\nModel: \(model)\nPhoto API: \(provider.photoAPI)\n\nPrompt: “\(VisionProbe.prompt)”\n\nOne random number image, no personal photos or chat history. Your provider may charge for this request.")
             }
             if task != nil {
                 ProgressView("Waiting for test reply…").padding(.vertical, 8)
@@ -388,7 +394,10 @@ private struct ProviderReplyCheck: View {
                         result = "The model read the four digits correctly (sent " + probe.mime + ", " + sizeLabel + ")."
                     } else {
                         let snippet = probe.replyPreview.isEmpty ? "Empty reply." : "Model replied: \"" + probe.replyPreview + "\""
-                        result = "Image input not confirmed (sent " + probe.mime + ", " + sizeLabel + "). " + snippet
+                        let guide = provider.responsesForPhotos == true
+                            ? "Check that this provider accepts photos through /responses."
+                            : "If your provider supports /responses, try Use Responses API for photos in Edit provider."
+                        result = "Image input unconfirmed via \(provider.photoAPI) (sent \(probe.mime), \(sizeLabel)). \(snippet) \(guide)"
                     }
                 } else {
                     let summary = try await studio.diagnoseSetupReply(provider: provider.id, model: model)
@@ -398,13 +407,17 @@ private struct ProviderReplyCheck: View {
                     result = "Test reply received in " + summary.elapsedMs.formatted() + " ms."
                 }
             } catch let error as LocalFailure {
+                if vision { visionAttempted = false }
                 result = error.localizedDescription
             } catch let error as RequestPolicy.Offline {
+                if vision { visionAttempted = false }
                 result = error.localizedDescription
             } catch {
                 guard !Task.isCancelled else { return }
+                if vision { visionAttempted = false }
                 if !vision { replyFailed = true; checkSummary = nil }
-                result = ProviderSetupDiagnostic.message(for: error, operation: .reply)
+                result = ProviderSetupDiagnostic.message(for: error, operation: .reply, includesImages: vision,
+                                                         responsesForPhotos: vision && provider.responsesForPhotos == true)
             }
         }
     }
@@ -440,7 +453,7 @@ struct ModelList: View {
             }
             if let p = studio.provider(current) {
                 let scanning = studio.scanning.contains(p.id)
-                let filterVision = preferVision || (fixed == nil && !studio.draftPhotos.isEmpty)
+                let filterVision = preferVision || (fixed == nil && studio.hasDraftImages)
                 let matches = matchingModels(in: p, forPhotos: filterVision)
                 Section {
                     HStack(spacing: 10) {
@@ -448,7 +461,7 @@ struct ModelList: View {
                         TextField("Search models", text: $search).textInputAutocapitalization(.never)
                             .autocorrectionDisabled().accessibilityIdentifier("searchModels")
                     }
-                    if fixed == nil && !studio.draftPhotos.isEmpty {
+                    if fixed == nil && studio.hasDraftImages {
                         Label("Image input first. Unconfirmed models can still be tried.", systemImage: "photo")
                             .font(.footnote).foregroundStyle(Ink.muted)
                     } else {

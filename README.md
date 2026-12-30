@@ -4,12 +4,13 @@ Permuse is a native SwiftUI chat client for people who want to bring their own O
 
 There is also an [Android edition](android/README.md). The two apps have different feature sets; the list below describes the iPhone app.
 
-## Permuse 2.6.2 for iPhone
+## Permuse 2.6.3 for iPhone
 
 The default **Black glass** theme uses a near-black canvas, silver controls and a new version of the Permuse mark. Open **Providers → Appearance** to choose OLED black, a light theme, a custom accent or less transparency. iOS 26 uses native Liquid Glass. iOS 17 and 18 use material controls with the same layout.
 
 ### What's new
 
+- If a model says a photo is missing, open **Providers → your provider → Test image input**. For providers that support the Responses API, **Edit provider → Use Responses API for photos** lets you try that endpoint with the same model. Each test sends one generated picture after confirmation and may incur a charge.
 - The composer keeps its controls above the keyboard. In landscape, Chat expands while typing and the conversation list returns when you leave the editor.
 - Copy, Quote and Regenerate share one row on the latest reply. Open **More reply actions** for Ask Aside and timing. Older replies keep their full menu.
 - In Explore, use **Pin tools** or hold a tile to keep your favorites at the top. In Library, reply previews are optional, off by default and hidden for protected conversations and under Privacy Shield.
@@ -31,6 +32,8 @@ Turn motion off under **Providers → Appearance → Live motion**. Reduce Motio
 4. If the model is text-only, tap the model picker. In an existing conversation, choose **Copy photo draft to a new chat** to keep your text and attachments without taking earlier messages to the new provider. Review the destination before sending.
 
 Follow-up messages include earlier photos unless you exclude their turns in **Chat tools → Send preview**. With Privacy Shield on, review attachments under **Privacy Shield & limits**. Monthly caps block requests with unmetered images or file attachments.
+
+Chat Completions remains the default. When you enable **Use Responses API for photos**, any request containing photos uses `/responses` at the same provider, with streaming off and `store: false`. Text-only requests still use Chat Completions. Check **Send preview → Request details** for the selected API. Permuse never retries a photo through a second endpoint automatically. If you switch the provider’s default model, start a new chat to use it.
 
 ## Chat and offline tools
 
@@ -143,7 +146,7 @@ Use the Files picker under **+ → Projects and files**, or share a file to Perm
 | ZIP and other formats, including binary, audio and video | Retain and share the original, preview where supported by iOS, or attach it to a compatible provider. Generic ZIPs show a listing of names. |
 | Webpage | Open **Bring a webpage into chat**, read an HTTPS URL, and choose paragraphs for the draft. The original link is retained. Signed-in, redirected or JavaScript-only pages may need text shared from Safari. |
 
-To send original bytes, enable **Accept original file attachments** for a provider that supports file parts in chat completions. A model can only interpret the formats it supports. Text extraction is bounded to 240 KB per file and 150 PDF pages; a single draft supports 100 KB of text. Directories are not imported.
+To send original files, enable **Accept original file attachments** for a provider that supports them. JPEG, PNG, GIF and WebP files use image parts. Permuse sends a JPEG copy of HEIC and other supported raster formats and keeps the original on your phone. Text extraction is bounded to 240 KB per file and 150 PDF pages. A single draft supports 100 KB of text. Directories are not imported.
 
 ## New in 1.2
 

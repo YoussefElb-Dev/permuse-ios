@@ -13,8 +13,9 @@ import XCTest
         return url
     }
 
-    private func studio(protected: Bool = false, supportsImages: Bool? = nil) throws -> Studio {
+    private func studio(protected: Bool = false, supportsImages: Bool? = nil, fileParts: Bool = false) throws -> Studio {
         var provider = Provider(name: "Fixture", base: "https://fixture.invalid/v1")
+        provider.fileParts = fileParts
         provider.useManual("fixture/vision")
         if let supportsImages {
             provider.modelCapabilities = ["fixture/vision": ModelCapabilities(supportsImages: supportsImages)]
@@ -472,14 +473,98 @@ import XCTest
         XCTAssertTrue(preparedGIF.starts(with: [0xFF, 0xD8, 0xFF]))
     }
 
+    // Synthetic 64x64 blue and white HEIC. Simulator HEVC encoding is not required.
+    private func heic() throws -> Data {
+        try XCTUnwrap(Data(base64Encoded: """
+        AAAAHGZ0eXBoZWljAAAAAG1pZjFoZWljbWlhZgAAAVZtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0
+        AAAAAAAAAAAAAAAAAAAAACJpbG9jAAAAAERAAAEAAQAAAAABegABAAAAAAAAADAAAAAjaWluZgAAAAAA
+        AQAAABVpbmZlAgAAAAABAABodmMxAAAAAA5waXRtAAAAAAABAAAA1mlwcnAAAAC3aXBjbwAAAHhodmND
+        AQNwAAAAkAAAAAAAHvAA/P34+AAADwNgAAEAGEABDAH//wNwAAADAJAAAAMAAAMAHroCQGEAAQArQgEB
+        A3AAAAMAkAAAAwAAAwAeoCCBBZbqSSmubgIaDAgAAAMAyAAAAwAIQGIAAQAHRAHBcrAiQAAAABNjb2xy
+        bmNseAABAA0ABoAAAAAUaXNwZQAAAAAAAABAAAAAQAAAABBwaXhpAAAAAAMICAgAAAAXaXBtYQAAAAAA
+        AAABAAEEgQIDBAAAADhtZGF0AAAALCgBrwS4QxNFct/1sel1/+O1f//tKUk9S/2OUq//4Cwrf7mJVPYR
+        Xt/zSv+A
+        """, options: .ignoreUnknownCharacters))
+    }
+
     func testNonWebRasterOriginalFileCountsAsPhotoSlot() throws {
-        let studio = try studio()
-        studio.uploadDraft = UploadContent(name: "IMG_0001.HEIC", mime: "image/heic", data: try image())
+        let studio = try studio(fileParts: true)
+        studio.uploadDraft = UploadContent(name: "IMG_0001.HEIC", mime: "image/heic", data: try heic())
+        let review = try studio.prepareReviewedSend()
+        XCTAssertEqual(review.reviewAction, "Send 1 photo")
+        let image = try XCTUnwrap(review.turns.last?.imageUpload)
+        XCTAssertEqual(image.mime, "image/jpeg")
+        try assertJPEG(image.data)
         studio.draftPhotos = [Data([1]), Data([2]), Data([3])]
         XCTAssertEqual(studio.availablePhotoSlots, 0)
         let target = try ChatPhotoImportTarget(studio: studio)
         XCTAssertEqual(target.remaining, 0)
         XCTAssertThrowsError(try target.append([Data([4])], to: studio))
+    }
+
+    func testMislabeledHEICUsesJPEGInReviewedSendAndFollowUpButKeepsOriginalOnDisk() async throws {
+        let studio = try studio(fileParts: true)
+        let original = UploadContent(name: "photo.jpg", mime: "image/jpeg", data: try heic())
+        studio.uploadDraft = original
+        studio.draft = "Describe"
+        let review = try studio.prepareReviewedSend()
+        let sent = try XCTUnwrap(review.turns.last?.imageUpload)
+        try assertJPEG(sent.data)
+        XCTAssertEqual(studio.uploadDraft, original)
+        studio.send(reviewed: review)
+        await waitUntil { studio.working == nil }
+        let stored = try XCTUnwrap(studio.thread?.messages.first?.upload)
+        XCTAssertEqual(try studio.disk.upload(stored).data, original.data)
+        studio.draft = "What color?"
+        let followUp = try studio.prepareReviewedSend()
+        XCTAssertEqual(followUp.historyPhotos, 1)
+        XCTAssertEqual(followUp.turns.first?.imageUpload, sent)
+    }
+
+    func testChangedInvalidImageCannotBeSentAsAnOlderTextOnlyReview() throws {
+        let studio = try studio(fileParts: true)
+        studio.draft = "Look at this"
+        let review = try studio.prepareReviewedSend()
+        let broken = UploadContent(name: "broken.heic", mime: "image/heic", data: Data([1, 2]))
+        studio.uploadDraft = broken
+        studio.send(reviewed: review)
+        XCTAssertNil(studio.working)
+        XCTAssertTrue(studio.thread?.messages.isEmpty == true)
+        XCTAssertEqual(studio.uploadDraft, broken)
+        XCTAssertEqual(studio.draft, "Look at this")
+        XCTAssertThrowsError(try studio.prepareReviewedSend())
+    }
+
+    func testGenericStoredImageCannotBypassTextOnlyModelOnReplay() throws {
+        let disk = ShelfDisk(folder: try folder())
+        var provider = Provider(name: "Fixture", base: "https://fixture.invalid/v1")
+        provider.useManual("text")
+        provider.fileParts = true
+        provider.modelCapabilities = ["text": ModelCapabilities(supportsImages: false)]
+        let ref = StoredUpload(id: UUID(), name: "blob.bin", mime: "application/octet-stream")
+        try image().write(to: disk.uploadURL(ref.id))
+        let entry = Entry(role: .user, text: "Picture", upload: ref)
+        let chat = ChatThread(route: .init(providerID: provider.id, providerName: provider.name, model: "text"), messages: [entry])
+        try disk.save(Library(providers: [provider], chosen: provider.id, threads: [chat], lastThread: chat.id))
+        let studio = Studio(disk: disk, vault: MemoryVault(), client: FixtureService())
+        studio.draft = "Follow-up"
+        XCTAssertThrowsError(try studio.prepareReviewedSend()) { error in
+            XCTAssertTrue(error.localizedDescription.contains("does not accept images"))
+        }
+        studio.excludedTurnIDs.insert(entry.id)
+        XCTAssertEqual(try studio.prepareReviewedSend().turns.count, 1)
+    }
+
+    func testDecoderRejectsUnsafeInputBeforeCallingFallback() throws {
+        XCTAssertTrue(ImageStudioMedia.validPixelSize(width: 10_000, height: 5_000))
+        XCTAssertFalse(ImageStudioMedia.validPixelSize(width: 10_001, height: 5_000))
+        XCTAssertFalse(ImageStudioMedia.validPixelSize(width: 16_385, height: 1))
+        XCTAssertFalse(ImageStudioMedia.validPixelSize(width: 400, height: 0))
+        let truncated = Data(try image().prefix(24))
+        XCTAssertThrowsError(try ImageStudioMedia.raster(truncated, maxSide: 128, allowMultiFrame: true) { _, _ in
+            XCTFail("Invalid input must never reach the fallback renderer")
+            throw ImageStudioError.invalidImage
+        })
     }
 
     private func waitUntil(_ predicate: () -> Bool) async {

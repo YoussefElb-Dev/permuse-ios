@@ -1,5 +1,6 @@
 # Permuse release status
 
+Version 2.6.3 (30) adds a per-provider Responses API option for photos, including follow-ups and the generated image test. It checks the original attachment against the reviewed draft, validates image decoding before fallback, and keeps the sidebar pin independent of the conversation menu.
 
 Version 2.6.2 (29) overhauls iOS image decoding, 8-bit sRGB JPEG normalization, magic-byte MIME sniffing, HEIC and non-web raster original conversion to image parts, picker fallback resilience, and vision probe reply diagnostics. It also removes the focus border from the Image Studio prompt field.
 Version 2.6.1 (28) removes the white focus border around the chat composer while typing and normalizes image MIME aliases and parameters so original image files encode as image parts.

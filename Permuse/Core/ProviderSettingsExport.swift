@@ -12,6 +12,7 @@ struct ProviderSettingsExport: Encodable {
         let streamResponses: Bool
         let requestTokenCounts: Bool
         let acceptOriginalFiles: Bool
+        let responsesForPhotos: Bool
         let modelCapabilities: [String: ModelCapabilities]
 
         init(_ provider: Provider) throws {
@@ -25,6 +26,7 @@ struct ProviderSettingsExport: Encodable {
             streamResponses = provider.stream
             requestTokenCounts = provider.requestUsage ?? false
             acceptOriginalFiles = provider.fileParts ?? false
+            responsesForPhotos = provider.responsesForPhotos == true
             var capabilities: [String: ModelCapabilities] = [:]
             for model in provider.models {
                 var metadata = ModelCapabilities(supportsImages: provider.supportsImages(model))

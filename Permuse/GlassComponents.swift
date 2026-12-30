@@ -118,7 +118,7 @@ struct PhotoRouteHint: View {
         if !studio.pendingPhotoImports.isEmpty {
             Label("Preparing photos…", systemImage: "photo.stack").font(.footnote).foregroundStyle(Ink.muted)
                 .padding(.horizontal, 10).frame(minHeight: 32)
-        } else if !studio.draftPhotos.isEmpty || studio.uploadDraft.map({ UploadContent.imageType(mime: $0.mime, data: $0.data, filename: $0.name) != nil || UploadContent.looksLikeRasterImage(mime: $0.mime, filename: $0.name) }) == true {
+        } else if studio.hasDraftImages {
             if studio.routeProvider == nil || model == nil || support == false {
                 Button(action: selectRoute) {
                     HStack(spacing: 8) {

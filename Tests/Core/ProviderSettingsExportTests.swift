@@ -11,6 +11,7 @@ final class ProviderSettingsExportTests: XCTestCase {
         provider.stream = false
         provider.requestUsage = true
         provider.fileParts = true
+        provider.responsesForPhotos = true
         provider.modelCapabilities = ["zeta": ModelCapabilities(supportsImages: true, contextWindow: 8192)]
         provider.checked = Date()
         let export = try ProviderSettingsExport(providers: [provider])
@@ -21,7 +22,7 @@ final class ProviderSettingsExportTests: XCTestCase {
 
         XCTAssertEqual(Set(payload.keys), ["formatVersion", "providers"])
         XCTAssertEqual(payload["formatVersion"] as? Int, 1)
-        XCTAssertEqual(Set(record.keys), ["id", "name", "baseURL", "models", "selectedModel", "favoriteModels", "streamResponses", "requestTokenCounts", "acceptOriginalFiles", "modelCapabilities"])
+        XCTAssertEqual(Set(record.keys), ["id", "name", "baseURL", "models", "selectedModel", "favoriteModels", "streamResponses", "requestTokenCounts", "acceptOriginalFiles", "responsesForPhotos", "modelCapabilities"])
         XCTAssertEqual(record["id"] as? String, provider.id.uuidString)
         XCTAssertEqual(record["name"] as? String, "Unit provider")
         XCTAssertEqual(record["baseURL"] as? String, "https://unit.test/api/v1")
@@ -31,6 +32,7 @@ final class ProviderSettingsExportTests: XCTestCase {
         XCTAssertEqual(record["streamResponses"] as? Bool, false)
         XCTAssertEqual(record["requestTokenCounts"] as? Bool, true)
         XCTAssertEqual(record["acceptOriginalFiles"] as? Bool, true)
+        XCTAssertEqual(record["responsesForPhotos"] as? Bool, true)
         let capabilities = try XCTUnwrap(record["modelCapabilities"] as? [String: [String: Any]])
         XCTAssertEqual(capabilities["zeta"]?["supportsImages"] as? Bool, true)
         XCTAssertEqual(capabilities["zeta"]?["contextWindow"] as? Int, 8192)
@@ -49,6 +51,7 @@ final class ProviderSettingsExportTests: XCTestCase {
         XCTAssertEqual(record["streamResponses"] as? Bool, true)
         XCTAssertEqual(record["requestTokenCounts"] as? Bool, false)
         XCTAssertEqual(record["acceptOriginalFiles"] as? Bool, false)
+        XCTAssertEqual(record["responsesForPhotos"] as? Bool, false)
         XCTAssertEqual(record["favoriteModels"] as? [String], [])
         XCTAssertTrue((record["modelCapabilities"] as? [String: Any])?.isEmpty == true)
     }

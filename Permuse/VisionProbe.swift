@@ -63,12 +63,13 @@ private actor VisionAnswer {
         let key: String
         do { key = try vault.get(id) } catch { throw ProviderSetupDiagnostic.Failure.unavailableCredential }
         let answer = VisionAnswer()
-        let info = try await client.reply(base: Endpoint.base(p.base), key: key, model: model,
-            context: [sample.turn], stream: p.stream, effort: nil, requestUsage: p.requestUsage == true) {
+        let info = try await client.chatReply(provider: p, base: Endpoint.base(p.base), key: key, model: model,
+            context: [sample.turn], effort: nil) {
                 await answer.append($0)
             }
         try Task.checkCancellation()
-        guard !locked, provider(id)?.selected == model else { throw ProviderSetupDiagnostic.Failure.selectionChanged }
+        guard !locked, let current = provider(id), current.selected == model, current.responsesForPhotos == p.responsesForPhotos,
+              current.stream == p.stream else { throw ProviderSetupDiagnostic.Failure.selectionChanged }
         if info.interruption != nil { throw ProviderSetupDiagnostic.Failure.interrupted }
         return await answer.result(expected: sample.answer, imageBytes: imageBytes, mime: mime)
     }

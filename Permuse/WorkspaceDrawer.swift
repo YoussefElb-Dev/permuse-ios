@@ -267,6 +267,8 @@ struct WorkspaceDrawer: View {
                 GeometryReader { proxy in
                     Color.clear.preference(key: DrawerViewportFrameKey.self, value: proxy.frame(in: .named("workspace")))
                 }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
             .onPreferenceChange(DrawerViewportFrameKey.self) { frame in
                 viewportFrame = frame
@@ -551,6 +553,25 @@ struct WorkspaceDrawer: View {
                     closeReveal()
                     deleteID = t.id
                 }
+                // A context menu on the whole row obscures the sibling pin's
+                // accessibility hit target on iOS 18. Keep it on the chat button.
+                .contextMenu {
+                    if studio.canManageConversations {
+                        Button { studio.togglePin(t.id); pinHapticTrigger += 1 } label: {
+                            Label(t.pinned == true ? "Unpin" : "Pin", systemImage: t.pinned == true ? "pin.slash" : "pin")
+                        }
+                        Button { renameDraft = t.title; renameID = t.id } label: {
+                            Label("Rename", systemImage: "pencil")
+                        }
+                        Button { studio.archiveConversation(t.id) } label: {
+                            Label("Archive", systemImage: "archivebox")
+                        }
+                        Divider()
+                        Button(role: .destructive) { deleteID = t.id } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
+                }
 
                 Button {
                     guard interactive else { return }
@@ -576,8 +597,9 @@ struct WorkspaceDrawer: View {
             }
             .padding(.horizontal, Space.md)
             .background {
-                Ink.drawer
-                if active { Ink.selectedSurface }
+                let shape = RoundedRectangle(cornerRadius: Self.rowRadius, style: .continuous)
+                shape.fill(Ink.drawer)
+                if active { shape.fill(Ink.selectedSurface) }
             }
             .overlay(alignment: .leading) {
                 if active {
@@ -585,32 +607,16 @@ struct WorkspaceDrawer: View {
                         .padding(.leading, Space.xs).allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: Self.rowRadius, style: .continuous))
             .contentShape(Rectangle())
             .offset(x: -leadingSign * currentReveal)
             .simultaneousGesture(rowSwipeGesture(for: t.id, leadingSign: leadingSign))
-            .contextMenu {
-                if studio.canManageConversations {
-                    Button { studio.togglePin(t.id); pinHapticTrigger += 1 } label: {
-                        Label(t.pinned == true ? "Unpin" : "Pin", systemImage: t.pinned == true ? "pin.slash" : "pin")
-                    }
-                    Button { renameDraft = t.title; renameID = t.id } label: {
-                        Label("Rename", systemImage: "pencil")
-                    }
-                    Button { studio.archiveConversation(t.id) } label: {
-                        Label("Archive", systemImage: "archivebox")
-                    }
-                    Divider()
-                    Button(role: .destructive) { deleteID = t.id } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
-                }
-            }
         }
         .background {
             GeometryReader { proxy in
                 Color.clear.preference(key: DrawerRowFramesKey.self, value: [t.id: proxy.frame(in: .named("workspace"))])
             }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 

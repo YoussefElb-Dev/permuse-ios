@@ -6,6 +6,8 @@ struct Provider: Identifiable, Codable, Equatable {
     var favorites: [String]? = nil // Older libraries do not contain model favorites.
     var modelCapabilities: [String: ModelCapabilities]? = nil
     var checked: Date?; var stream = true; var requestUsage: Bool?; var fileParts: Bool?
+    var responsesForPhotos: Bool? // Old profiles keep using Chat Completions.
+    var photoAPI: String { responsesForPhotos == true ? "Responses" : "Chat Completions" }
     var models: [String] {
         let all = Array(Set(discovered + manual)).sorted()
         let saved = favorites ?? []
@@ -39,7 +41,10 @@ struct Provider: Identifiable, Codable, Equatable {
 }
 struct ChatRoute: Codable, Equatable { let providerID: UUID; let providerName: String; let model: String }
 enum EntryState: String, Codable { case complete, writing, stopped, failed }
-struct StoredUpload: Codable, Equatable { let id: UUID; let name: String; let mime: String }
+struct StoredUpload: Codable, Equatable {
+    let id: UUID; let name: String; let mime: String
+    var isImage: Bool { UploadContent.looksLikeRasterImage(mime: mime, filename: name) }
+}
 struct Entry: Identifiable, Codable, Equatable {
     var id = UUID(); let role: Role; var text: String; var state: EntryState = .complete; var note: String?
     var photoIDs: [UUID]; var model: String?; var usage: TokenUsage?; var elapsed: Double?; var upload: StoredUpload?

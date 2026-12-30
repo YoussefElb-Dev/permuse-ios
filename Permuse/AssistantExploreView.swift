@@ -435,8 +435,8 @@ private struct AssistantSendPreview: View {
                 CompressionReview(history: included, threadID: thread.id, epoch: studio.privacyEpoch)
             }
             if hasMedia {
-                let originals = included.filter { $0.upload.map { UploadContent.imageType($0.mime) != nil || UploadContent.looksLikeRasterImage(mime: $0.mime, filename: $0.name) } == true }.count
-                let current = studio.draftPhotos.count + (studio.uploadDraft.map { UploadContent.imageType(mime: $0.mime, data: $0.data, filename: $0.name) != nil || UploadContent.looksLikeRasterImage(mime: $0.mime, filename: $0.name) } == true ? 1 : 0)
+                let originals = included.filter { $0.upload?.isImage == true }.count
+                let current = studio.draftPhotos.count + (studio.uploadDraft?.isImage == true ? 1 : 0)
                 let photoCount = current + originals + included.reduce(0) { $0 + $1.photoIDs.count }
                 Text("\(photoCount) photo\(photoCount == 1 ? "" : "s") included. Token estimates exclude photos and files.")
             }
