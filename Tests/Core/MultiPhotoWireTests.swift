@@ -82,7 +82,7 @@ final class MultiPhotoWireTests: XCTestCase {
             let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(req.httpBody)) as? [String: Any])
             let parts = try XCTUnwrap((body["messages"] as? [[String: Any]])?.last?["content"] as? [[String: Any]])
             XCTAssertEqual(parts.compactMap { $0["type"] as? String }, ["text", "image_url"])
-            XCTAssertEqual((parts.last?["image_url"] as? [String: String])?["url"], "data:(expected);base64," + bytes.base64EncodedString())
+            XCTAssertEqual((parts.last?["image_url"] as? [String: String])?["url"], "data:\(expected);base64," + bytes.base64EncodedString())
         }
         let imgReq = try Wire.chat(base: Endpoint.base("https://fixture.invalid/v1"), key: "", model: "test", messages: [Turn(role: .user, content: "PNG", images: [png])], stream: false)
         let imgBody = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(imgReq.httpBody)) as? [String: Any])
