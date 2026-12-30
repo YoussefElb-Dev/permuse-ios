@@ -138,6 +138,8 @@
     menuToggleBtn: document.getElementById('menuToggleBtn'),
     topbarTitle: document.getElementById('topbarTitle'),
     routePillBtn: document.getElementById('routePillBtn'),
+    topbar: document.querySelector('.topbar'),
+    mainStage: document.getElementById('mainStage'),
     routeDot: document.getElementById('routeDot'),
     routeLabel: document.getElementById('routeLabel'),
     topNewChatBtn: document.getElementById('topNewChatBtn'),
@@ -186,6 +188,9 @@
     imageForm: document.getElementById('imageForm'),
     imagePromptInput: document.getElementById('imagePromptInput'),
     imageModelInput: document.getElementById('imageModelInput'),
+    imageModelSummary: document.getElementById('imageModelSummary'),
+    printPending: document.getElementById('printPending'),
+    modelLoaders: document.querySelectorAll('.model-loading'),
     imageFetchModelsBtn: document.getElementById('imageFetchModelsBtn'),
     imageModelDefaultHint: document.getElementById('imageModelDefaultHint'),
     imageGenerateBtn: document.getElementById('imageGenerateBtn'),
@@ -228,6 +233,7 @@
     providerVisionHelp: document.getElementById('providerVisionHelp'),
     providerCheckModelBtn: document.getElementById('providerCheckModelBtn'),
     providerTimeoutInput: document.getElementById('providerTimeoutInput'),
+    providerOptions: document.getElementById('providerOptions'),
     toggleKeyVisibilityBtn: document.getElementById('toggleKeyVisibilityBtn'),
     providerSaveBtn: document.getElementById('providerSaveBtn'),
     providerClearKeyBtn: document.getElementById('providerClearKeyBtn'),
@@ -339,7 +345,7 @@
     if (dom.floatingNavWrap) {
       dom.floatingNavWrap.setAttribute('aria-hidden', isOpen ? 'true' : 'false');
       if ('inert' in dom.floatingNavWrap) {
-        dom.floatingNavWrap.inert = isOpen;
+        dom.floatingNavWrap.inert = isOpen || appState.drawerOpen;
       }
     }
     dom.navButtons.forEach((btn) => {
@@ -584,7 +590,13 @@
   }
 
   function setDrawerOpen(open) {
+    const wasOpen = appState.drawerOpen;
     appState.drawerOpen = Boolean(open);
+    document.body.classList.toggle('drawer-open', appState.drawerOpen);
+    dom.sidebarDrawer.inert = !appState.drawerOpen;
+    dom.mainStage.inert = dom.topbar.inert = appState.drawerOpen;
+    dom.floatingNavWrap.inert = appState.drawerOpen || appState.imeVisible;
+    if (wasOpen && !appState.drawerOpen) dom.menuToggleBtn.focus();
     dom.sidebarDrawer.classList.toggle('open', appState.drawerOpen);
     dom.sidebarDrawer.setAttribute('aria-hidden', appState.drawerOpen ? 'false' : 'true');
     dom.drawerBackdrop.hidden = !appState.drawerOpen;
@@ -623,6 +635,8 @@
     dom.topbarTitle.textContent = titles[appState.activeView] || 'Permuse';
 
     const ready = isProviderConfigured();
+    dom.topbar.classList.toggle('section-bar', appState.activeView !== 'chat');
+    dom.routePillBtn.hidden = !ready || appState.activeView !== 'chat';
     dom.routeDot.classList.toggle('ready', ready);
     if (ready) {
       const parts = [];
@@ -634,6 +648,7 @@
     }
 
     dom.composerModelHint.textContent = appState.model || (ready ? 'default model' : 'no provider');
+    dom.routePillBtn.setAttribute('aria-label', dom.routeLabel.textContent + '. Open provider settings');
   }
 
   function renderSidebar() {
@@ -889,14 +904,21 @@
     });
   }
 
+  function updateImageModelSummary() {
+    dom.imageModelSummary.textContent = dom.imageModelInput.value.trim() || appState.imageModel || 'Default';
+  }
+
   function renderImagesView() {
+    updateImageModelSummary();
+    dom.printPending.hidden = !appState.generatingImage;
     dom.imageModelDefaultHint.textContent = appState.imageModel
       ? 'Default image model: ' + appState.imageModel
       : 'Leave blank to use your saved default image model.';
 
     dom.imageGenerateBtn.disabled = appState.generatingImage || appState.clearingPrints;
     dom.clearGalleryBtn.disabled = dom.imageGenerateBtn.disabled;
-    dom.imageGenerateBtn.textContent = appState.generatingImage ? 'Generating...' : 'Generate print';
+    dom.imageGenerateBtn.textContent = appState.generatingImage ? 'Generating…'
+      : isProviderConfigured() ? 'Generate print' : 'Connect a provider';
     dom.imageStopBtn.hidden = !appState.generatingImage;
 
     const current = appState.prints.find((p) => p.id === appState.currentPrintId) || appState.prints[0] || null;
@@ -922,7 +944,7 @@
 
     dom.galleryTitle.textContent = 'Local prints (' + appState.prints.length + ')';
     dom.clearGalleryBtn.hidden = appState.prints.length === 0;
-    dom.galleryEmptyCard.hidden = appState.prints.length > 0;
+    dom.galleryEmptyCard.hidden = appState.prints.length > 0 || appState.generatingImage;
     dom.imageGalleryGrid.hidden = appState.prints.length === 0;
     dom.imageGalleryGrid.textContent = '';
 
@@ -933,7 +955,8 @@
       item.addEventListener('click', () => {
         appState.currentPrintId = print.id;
         renderImagesView();
-        dom.currentPrintCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        dom.currentPrintCard.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'nearest' });
       });
 
       const img = document.createElement('img');
@@ -957,7 +980,9 @@
       : 'Automatic location is off. Enable it so weather questions in chat include your local Open-Meteo conditions.';
 
     dom.exploreFetchModelsBtn.disabled = appState.fetchingModels;
-    dom.exploreFetchModelsBtn.textContent = appState.fetchingModels ? 'Loading...' : 'Refresh';
+    dom.exploreFetchModelsBtn.textContent = appState.fetchingModels ? 'Loading…'
+      : isProviderConfigured() ? 'Refresh' : 'Connect';
+    dom.exploreModelsStatus.hidden = appState.fetchingModels && appState.models.length === 0;
 
     dom.exploreModelsList.textContent = '';
     if (appState.models.length === 0) {
@@ -1052,16 +1077,26 @@
 
       const title = document.createElement('p');
       title.className = 'empty-title';
-      title.textContent = q ? 'No matching entries' : 'Your library is ready';
+      const printsOnly = appState.libraryFilter === 'prints';
+      title.textContent = q ? 'No matching entries' : printsOnly ? 'No prints yet'
+        : appState.libraryFilter === 'chats' ? 'No chats yet' : 'Your library is empty';
 
       const body = document.createElement('p');
       body.className = 'empty-body';
       body.textContent = q
         ? 'Try a different keyword or switch filters.'
-        : 'Saved conversations and generated image prints will be indexed here automatically.';
+        : printsOnly ? 'Create an image to save it here.' : 'Your conversations will appear here after your first message.';
 
       empty.appendChild(title);
       empty.appendChild(body);
+      if (!q) {
+        const action = document.createElement('button');
+        action.type = 'button';
+        action.className = 'text-btn';
+        action.textContent = printsOnly ? 'Open Images' : 'Open Chat';
+        action.addEventListener('click', () => setActiveView(printsOnly ? 'images' : 'chat'));
+        empty.appendChild(action);
+      }
       dom.libraryList.appendChild(empty);
       return;
     }
@@ -1133,6 +1168,8 @@
     dom.providerFetchModelsBtn.disabled = appState.fetchingModels;
     dom.providerFetchModelsBtn.textContent = appState.fetchingModels ? 'Fetching...' : 'Fetch models';
     dom.imageFetchModelsBtn.disabled = appState.fetchingModels;
+    dom.imageFetchModelsBtn.textContent = appState.fetchingModels ? 'Fetching…' : 'Fetch models';
+    dom.modelLoaders.forEach(loader => { loader.hidden = !appState.fetchingModels || appState.models.length > 0; });
 
     const selectedModel = dom.providerModelInput.value.trim() || appState.model;
     const vision = modelSupportsImages(selectedModel);
@@ -1472,6 +1509,7 @@
     const readTimeout = Number(dom.providerTimeoutInput.value.trim() || appState.readTimeout || 60);
     if (!Number.isInteger(readTimeout) || readTimeout < 15 || readTimeout > 600) {
       showToast('Reply timeout must be 15 to 600 seconds.', true);
+      dom.providerOptions.open = true;
       dom.providerTimeoutInput.focus();
       return;
     }
@@ -1617,17 +1655,15 @@
     const prompt = dom.imagePromptInput.value.trim();
     const model = dom.imageModelInput.value.trim() || appState.imageModel || '';
 
+    if (!isProviderConfigured()) {
+      setActiveView('providers');
+      return;
+    }
     if (!prompt) {
       showToast('Enter a prompt to generate a print.', true);
       dom.imagePromptInput.focus();
       return;
     }
-    if (!isProviderConfigured()) {
-      showToast('Configure an HTTPS provider first.', true);
-      setActiveView('providers');
-      return;
-    }
-
     appState.generatingImage = true;
     renderImagesView();
 
@@ -1648,6 +1684,9 @@
 
   /* Event Bindings */
   function bindEvents() {
+    const updateVisibility = () => document.body.classList.toggle('inactive', document.hidden);
+    document.addEventListener('visibilitychange', updateVisibility);
+    updateVisibility();
     dom.menuToggleBtn.addEventListener('click', () => setDrawerOpen(!appState.drawerOpen));
     dom.drawerCloseBtn.addEventListener('click', () => setDrawerOpen(false));
     dom.drawerBackdrop.addEventListener('click', () => setDrawerOpen(false));
@@ -1656,6 +1695,22 @@
 
     dom.routePillBtn.addEventListener('click', () => setActiveView('providers'));
     dom.chatOpenProvidersBtn.addEventListener('click', () => setActiveView('providers'));
+    document.getElementById('openOfflineBtn').addEventListener('click', () => {
+      setActiveView('explore');
+      document.getElementById('offlineTools').querySelector('button').focus();
+    });
+    document.getElementById('offlineTools').addEventListener('click', event => {
+      const tile = event.target.closest('[data-example]');
+      if (!tile || !canChangeChat()) return;
+      setActiveView('chat');
+      if (dom.chatInput.value) {
+        showToast('Finish or clear your draft before using an example.', false);
+      } else {
+        dom.chatInput.value = tile.dataset.example;
+        updateComposer();
+      }
+      dom.chatInput.focus();
+    });
     dom.drawerProvidersBtn.addEventListener('click', () => {
       setDrawerOpen(false);
       setActiveView('providers');
@@ -1740,6 +1795,7 @@
     });
 
     dom.imageForm.addEventListener('submit', handleGenerateImage);
+    dom.imageModelInput.addEventListener('input', updateImageModelSummary);
     dom.imageStopBtn.addEventListener('click', handleCancelActiveRequest);
     dom.imageFetchModelsBtn.addEventListener('click', handleFetchModels);
     dom.currentPrintReuseBtn.addEventListener('click', () => {
@@ -1747,6 +1803,7 @@
       if (!current) return;
       dom.imagePromptInput.value = current.prompt;
       if (current.model) dom.imageModelInput.value = current.model;
+      updateImageModelSummary();
       dom.imagePromptInput.focus();
     });
     dom.currentPrintDownload.addEventListener('click', async (event) => {
@@ -1769,7 +1826,10 @@
     dom.exploreForecastBtn.addEventListener('click', () => {
       startNewChatWithPrompt('Give me the local weather outlook for the next few days and the weekend.');
     });
-    dom.exploreFetchModelsBtn.addEventListener('click', handleFetchModels);
+    dom.exploreFetchModelsBtn.addEventListener('click', () => {
+      if (isProviderConfigured()) handleFetchModels();
+      else setActiveView('providers');
+    });
 
     dom.librarySearchInput.addEventListener('input', () => {
       appState.libraryQuery = dom.librarySearchInput.value;

@@ -42,4 +42,25 @@ final class ChatWire {
                 .put(new JSONObject().put("type", "image_url").put("image_url",
                         new JSONObject().put("url", "data:image/jpeg;base64," + jpegBase64)));
     }
+
+    /** Serialize JSON without escaping forward slashes so data URLs stay unescaped on the wire. */
+    static String encodeJson(JSONObject value) {
+        String raw = value.toString();
+        StringBuilder out = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '\\' && i + 1 < raw.length()) {
+                char next = raw.charAt(i + 1);
+                if (next == '/') {
+                    out.append('/');
+                } else {
+                    out.append(c).append(next);
+                }
+                i++;
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
 }

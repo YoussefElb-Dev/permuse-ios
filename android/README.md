@@ -4,6 +4,8 @@ The Android edition includes Chat, Images, Explore, Library, and Providers. Its 
 
 ## Chat photos and offline commands
 
+Open **Explore → Offline tools** to choose an example. It fills an empty Chat draft so you can edit it before tapping **Run**. An existing draft stays intact. Under **Providers**, expand **Name, image model and timeout** for optional settings.
+
 Choose a vision-capable chat model, tap the photo icon, and select up to four still images in the system picker. Review the thumbnail, then send with or without text. The app sends re-encoded JPEGs (up to 2,048 pixels and 1 MB each, 4 MB per request) to the selected provider and keeps them with that turn, so follow-up questions about the photo still reach the model. Providers may keep their own copy. Failed sends keep the draft for review. When `/models` metadata says the selected model has no image input, the app refuses the photo before sending; **Test image input** in Providers checks it end to end with one generated number image.
 
 Replies stream as they arrive and render light Markdown (headings, lists, quotes, code blocks, bold, inline code and https links). Generated prints are stored as private app files rather than in WebView storage.
@@ -14,7 +16,7 @@ The browser tests also support `PLAYWRIGHT_CHANNEL=chrome` with an installed Chr
 
 Version 1.8 extends the workspace beneath the system bars and clears the navigation pill while typing. Choose Standard, Large or Extra large in the drawer or Providers to adjust chat reading size. Use a message’s **Quote** button to add an editable excerpt to the draft.
 
-In 1.9 the bottom pill sits just above the system navigation area. The composer reserves the pill’s actual height and uses that space for typing when the keyboard opens. To check the web layout without a device, install Python Playwright and its Chromium browser, then run `python android/tests/test_navigation.py -v` from the repository root. This exercises the bundled interface with simulated native insets; a device is still needed to check its real system UI and keyboard.
+In 1.9 the bottom pill sits just above the system navigation area. The composer reserves the pill’s actual height and uses that space for typing when the keyboard opens. To check the web layout without a device, install Python Playwright and its Chromium browser, then run `python -m unittest discover -s android/tests -v` from the repository root. This exercises the bundled interface with simulated native insets; a device is still needed to check its real system UI and keyboard.
 
 With a chat provider and model selected, ask **What’s the weather?**. Allow approximate location while using the app. Permuse obtains current conditions from Open-Meteo and gives them to the selected provider for that answer. You can disable automatic lookups in Explore or Providers.
 

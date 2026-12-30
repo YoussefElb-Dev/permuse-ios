@@ -5,11 +5,24 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#151515">
+  <meta name="theme-color" content="#0b0b0e">
   <title>Permuse</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- A single resolution-independent Permuse mark for the drawer and Chat. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <linearGradient id="silver" x1="0" y1="0" x2="0.4" y2="1">
+        <stop stop-color="#fff"/><stop offset="1" stop-color="#bfc2cc"/>
+      </linearGradient>
+      <g id="permuseMark" fill="none" stroke="url(#silver)" stroke-width="28" stroke-linejoin="round" stroke-linecap="round">
+        <path d="M62 16 149 81 171 67 170 18"/>
+        <path d="M17 99 59 71 80 83 71 195"/>
+        <path d="M212 100 120 148 120 172 169 201"/>
+      </g>
+    </defs>
+  </svg>
   <div class="app-shell" id="appShell">
     <!-- Top App Bar -->
     <header class="topbar" role="banner">
@@ -33,7 +46,7 @@
           type="button"
           class="route-pill"
           id="routePillBtn"
-          aria-label="Open provider settings"
+          aria-label="Open provider settings" hidden
         >
           <span class="route-dot" id="routeDot" aria-hidden="true"></span>
           <span class="route-label" id="routeLabel">Configure provider</span>
@@ -64,15 +77,11 @@
       class="sidebar-drawer"
       id="sidebarDrawer"
       aria-label="Conversations"
-      aria-hidden="true"
+      aria-hidden="true" inert
     >
       <div class="drawer-header">
         <div class="brand-lockup">
-          <svg class="brand-mark" viewBox="0 0 28 28" width="24" height="24" fill="none" aria-hidden="true">
-            <path d="M6 4.5h10.5L22 10v13.5H6V4.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-            <path d="M16.5 4.5V10H22" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-            <path d="M10 14.5h8M10 18.5h5.5" stroke="#d77959" stroke-width="1.6" stroke-linecap="round"/>
-          </svg>
+          <svg viewBox="0 0 230 219" width="24" height="24" aria-hidden="true"><use href="#permuseMark"/></svg>
           <span class="brand-name">Permuse</span>
         </div>
         <button
@@ -145,16 +154,13 @@
           <!-- Welcome Stage (when no active thread) -->
           <div class="chat-welcome" id="chatWelcome">
             <div class="welcome-mark" aria-hidden="true">
-              <svg viewBox="0 0 40 40" width="38" height="38" fill="none">
-                <path d="M9 6h15l7 7v21H9V6Z" stroke="#F6F3ED" stroke-width="1.7" stroke-linejoin="round"/>
-                <path d="M24 6v7h7" stroke="#F6F3ED" stroke-width="1.7" stroke-linejoin="round"/>
-                <path d="M14 20h12M14 25h8" stroke="#d77959" stroke-width="1.7" stroke-linecap="round"/>
-              </svg>
+              <svg viewBox="0 0 230 219" width="64" height="64" aria-hidden="true"><use href="#permuseMark"/></svg>
             </div>
             <h2 class="welcome-heading" id="welcomeHeading">What’s on your mind?</h2>
 
             <div class="setup-callout" id="chatSetupCallout" hidden>
-              <button type="button" class="secondary-btn" id="chatOpenProvidersBtn">Connect a provider</button>
+              <button type="button" class="primary-btn" id="chatOpenProvidersBtn">Connect a provider</button>
+              <button type="button" class="text-btn" id="openOfflineBtn">Explore offline tools</button>
             </div>
 
             <div class="starter-grid" id="chatStarterGrid" role="list" hidden>
@@ -198,7 +204,7 @@
               <textarea
                 id="chatInput"
                 rows="1"
-                placeholder="Message Permuse…"
+                placeholder="Message…"
                 aria-label="Message input"
               ></textarea>
             </div>
@@ -255,11 +261,6 @@
       <!-- VIEW: IMAGES -->
       <section class="view-panel" id="view-images" data-view="images" aria-label="Images" hidden>
         <div class="page-scroll">
-          <div class="page-intro">
-            <h2 class="page-heading">Image Studio</h2>
-            <p class="page-sub">Generate prints directly through your saved provider. Results stay local on this device.</p>
-          </div>
-
           <form class="surface-card image-form" id="imageForm" novalidate>
             <div class="field-group">
               <label class="field-label" for="imagePromptInput">Prompt</label>
@@ -271,22 +272,25 @@
               ></textarea>
             </div>
 
-            <div class="field-group">
-              <div class="field-label-row">
-                <label class="field-label" for="imageModelInput">Model override</label>
-                <button type="button" class="text-btn" id="imageFetchModelsBtn">Fetch models</button>
+            <details class="options">
+              <summary>Image model <span id="imageModelSummary"></span></summary>
+              <div class="field-group">
+                <div class="field-label-row">
+                  <label class="field-label" for="imageModelInput">Model override</label>
+                  <button type="button" class="text-btn" id="imageFetchModelsBtn">Fetch models</button>
+                </div>
+                <input
+                  type="text"
+                  id="imageModelInput"
+                  class="mono-input"
+                  placeholder="Model ID"
+                  autocomplete="off"
+                  spellcheck="false"
+                  list="providerModelsDatalist"
+                >
+                <p class="field-help" id="imageModelDefaultHint">Leave blank to use your saved default image model.</p>
               </div>
-              <input
-                type="text"
-                id="imageModelInput"
-                class="mono-input"
-                placeholder="Uses default provider image model"
-                autocomplete="off"
-                spellcheck="false"
-                list="providerModelsDatalist"
-              >
-              <p class="field-help" id="imageModelDefaultHint">Leave blank to use your saved default image model.</p>
-            </div>
+            </details>
 
             <div class="form-actions-row">
               <button type="submit" class="primary-btn" id="imageGenerateBtn">
@@ -299,6 +303,10 @@
             </div>
           </form>
 
+          <div id="printPending" role="status" hidden>
+            <div class="skeleton" aria-hidden="true"></div>
+            <span>Creating your print…</span>
+          </div>
           <!-- Current Print Result -->
           <div class="surface-card print-stage" id="currentPrintCard" hidden>
             <div class="print-frame">
@@ -325,7 +333,7 @@
             </div>
             <div class="empty-card" id="galleryEmptyCard">
               <p class="empty-title">No prints saved yet</p>
-              <p class="empty-body">Enter a prompt above to generate an image through your configured provider. Generated prints will appear here for quick review.</p>
+              <p class="empty-body">Your provider generates the images. Prints are saved on this device.</p>
             </div>
             <div class="gallery-grid" id="imageGalleryGrid" hidden></div>
           </div>
@@ -335,23 +343,37 @@
       <!-- VIEW: EXPLORE -->
       <section class="view-panel" id="view-explore" data-view="explore" aria-label="Explore" hidden>
         <div class="page-scroll">
-          <div class="page-intro">
-            <h2 class="page-heading">Explore</h2>
-            <p class="page-sub">Direct workflows, local weather via chat, and live model discovery for your saved provider.</p>
-          </div>
-
-          <div class="surface-card">
-            <h3>Offline commands</h3>
-            <p class="card-body">Type a command in Chat and tap Run. Only the text after the command is used. No API key needed.</p>
-            <p class="card-body"><code>/calc 6 * 7</code> · <code>/convert 32 F to C</code> · <code>/count some text</code></p>
-            <p class="card-body">Paste one item per line after <code>/checklist</code> or <code>/dedupe</code>. Review the result before replacing your draft.</p>
-          </div>
+          <section class="offline-tools" aria-labelledby="toolsTitle">
+            <h2 class="section-title" id="toolsTitle">Offline tools</h2>
+            <p class="card-body">Edit an example in Chat and tap Run. Everything stays on this device.</p>
+            <div class="tool-grid" id="offlineTools">
+              <button type="button" data-example="/calc 6 * 7">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h8M7 3v8M14 7h7M4 15l6 6m0-6-6 6m10-5h7m-7 4h7"/></svg>
+                <span>Calculate</span><code>/calc 6 * 7</code>
+              </button>
+              <button type="button" data-example="/convert 32 F to C">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18l-5-5m5 13H3l5 5"/></svg>
+                <span>Convert units</span><code>/convert</code>
+              </button>
+              <button type="button" data-example="/count some text">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3 6 21m12-18-4 18M4 9h17M3 15h17"/></svg>
+                <span>Count words</span><code>/count</code>
+              </button>
+              <button type="button" data-example="/checklist Milk&#10;Coffee">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 2 2 4-5m-6 13 2 2 4-5m3-7h9m-9 10h9"/></svg>
+                <span>Make a checklist</span><code>/checklist</code>
+              </button>
+              <button type="button" data-example="/dedupe Blue&#10;Blue&#10;Yellow">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 4a2 2 0 0 0-2-1H5a2 2 0 0 0-2 2v8q0 1.5 1 2m8 0h5"/></svg>
+                <span>Remove duplicate lines</span><code>/dedupe</code>
+              </button>
+            </div>
+          </section>
 
           <!-- Local Weather Feature Card -->
           <div class="surface-card weather-feature-card">
             <div class="weather-feature-top">
               <div>
-                <span class="kicker-label">On-device weather</span>
                 <h3 class="card-heading">Local weather in chat</h3>
               </div>
               <button
@@ -367,7 +389,7 @@
             </div>
             <p class="card-body" id="exploreWeatherDesc">When enabled, Permuse reads your approximate location on-device via Open-Meteo so weather questions in chat reflect your local conditions.</p>
             <div class="form-actions-row">
-              <button type="button" class="primary-btn" id="exploreCheckWeatherBtn">Check local weather</button>
+              <button type="button" class="secondary-btn" id="exploreCheckWeatherBtn">Today</button>
               <button type="button" class="secondary-btn" id="exploreForecastBtn">Weekend outlook</button>
             </div>
           </div>
@@ -376,12 +398,12 @@
           <div class="surface-card">
             <div class="section-header-row">
               <div>
-                <span class="kicker-label">Provider discovery</span>
                 <h3 class="card-heading">Available models</h3>
               </div>
               <button type="button" class="secondary-btn compact-btn" id="exploreFetchModelsBtn">Refresh</button>
             </div>
             <p class="card-body" id="exploreModelsStatus">Fetch models directly from your saved provider endpoint to switch quickly.</p>
+            <div class="model-loading" role="status" hidden><span>Loading models…</span><div class="skeleton" aria-hidden="true"></div></div>
             <div class="model-chip-list" id="exploreModelsList"></div>
           </div>
 
@@ -398,11 +420,6 @@
       <!-- VIEW: LIBRARY -->
       <section class="view-panel" id="view-library" data-view="library" aria-label="Library" hidden>
         <div class="page-scroll">
-          <div class="page-intro">
-            <h2 class="page-heading">Library</h2>
-            <p class="page-sub">Search every saved conversation and local print stored on this device.</p>
-          </div>
-
           <div class="library-controls">
             <label class="search-field" for="librarySearchInput">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -412,7 +429,7 @@
               <input
                 type="search"
                 id="librarySearchInput"
-                placeholder="Search threads, messages, or prints..."
+                placeholder="Search chats and prints"
                 autocomplete="off"
                 spellcheck="false"
                 aria-label="Search library"
@@ -434,21 +451,8 @@
       <!-- VIEW: PROVIDERS -->
       <section class="view-panel" id="view-providers" data-view="providers" aria-label="Providers" hidden>
         <div class="page-scroll">
-          <div class="page-intro">
-            <h2 class="page-heading">Provider &amp; Device</h2>
-            <p class="page-sub">Connect any OpenAI-compatible HTTPS endpoint. API keys are encrypted natively in Android Keystore.</p>
-          </div>
-
           <form class="surface-card provider-form" id="providerForm" novalidate>
-            <div class="field-group">
-              <label class="field-label" for="providerNameInput">Provider name</label>
-              <input
-                type="text"
-                id="providerNameInput"
-                placeholder="e.g. OpenAI, OpenRouter, Custom"
-                autocomplete="off"
-              >
-            </div>
+            <h2 class="section-title">Connection</h2>
 
             <div class="field-group">
               <label class="field-label" for="providerBaseInput">HTTPS Base URL</label>
@@ -462,58 +466,8 @@
                 spellcheck="false"
                 required
               >
-              <p class="field-help" id="providerBaseHelp">Must start with https://. Requests go directly from this device.</p>
+              <p class="field-help" id="providerBaseHelp">Use an OpenAI-compatible endpoint. Requests go directly to your provider.</p>
             </div>
-
-            <div class="field-group">
-              <div class="field-label-row">
-                <label class="field-label" for="providerModelInput">Chat model</label>
-                <button type="button" class="text-btn" id="providerFetchModelsBtn">Fetch models</button>
-              </div>
-              <input
-                type="text"
-                id="providerModelInput"
-                class="mono-input"
-                placeholder="e.g. gpt-4.1-mini"
-                autocomplete="off"
-                autocapitalize="none"
-                spellcheck="false"
-                list="providerModelsDatalist"
-              >
-              <p class="field-help" id="providerVisionHelp" hidden></p>
-              <button type="button" class="text-btn" id="providerCheckModelBtn" hidden>Test image input…</button>
-            </div>
-
-            <div class="field-group">
-              <label class="field-label" for="providerTimeoutInput">Reply timeout (seconds)</label>
-              <input
-                type="number"
-                id="providerTimeoutInput"
-                class="mono-input"
-                min="15"
-                max="600"
-                step="5"
-                placeholder="60"
-                inputmode="numeric"
-              >
-              <p class="field-help">How long to wait for one reply. Raise it for slow local or reasoning models.</p>
-            </div>
-
-            <div class="field-group">
-              <label class="field-label" for="providerImageModelInput">Image model</label>
-              <input
-                type="text"
-                id="providerImageModelInput"
-                class="mono-input"
-                placeholder="e.g. gpt-image-1"
-                autocomplete="off"
-                autocapitalize="none"
-                spellcheck="false"
-                list="providerModelsDatalist"
-              >
-            </div>
-
-            <div class="model-chip-list" id="providerModelsChips" hidden></div>
 
             <div class="field-group">
               <div class="field-label-row">
@@ -537,8 +491,72 @@
                   </svg>
                 </button>
               </div>
-              <p class="field-help" id="providerKeyHelp">Leave empty to preserve the currently stored key, or tap Clear key to remove it.</p>
+              <p class="field-help" id="providerKeyHelp">Keys are protected with Android Keystore. Leave blank to keep a saved key.</p>
             </div>
+
+            <div class="field-group">
+              <div class="field-label-row">
+                <label class="field-label" for="providerModelInput">Chat model</label>
+                <button type="button" class="text-btn" id="providerFetchModelsBtn">Fetch models</button>
+              </div>
+              <input
+                type="text"
+                id="providerModelInput"
+                class="mono-input"
+                placeholder="e.g. gpt-4.1-mini"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                list="providerModelsDatalist"
+              >
+              <p class="field-help" id="providerVisionHelp" hidden></p>
+              <button type="button" class="text-btn" id="providerCheckModelBtn" hidden>Test image input…</button>
+            </div>
+
+            <div class="model-loading" role="status" hidden><span>Loading models…</span><div class="skeleton" aria-hidden="true"></div></div>
+            <div class="model-chip-list" id="providerModelsChips" hidden></div>
+
+            <details class="options" id="providerOptions">
+              <summary>Name, image model and timeout</summary>
+              <div class="field-group">
+                <label class="field-label" for="providerNameInput">Provider name</label>
+                <input
+                  type="text"
+                  id="providerNameInput"
+                  placeholder="e.g. OpenAI, OpenRouter, Custom"
+                  autocomplete="off"
+                >
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="providerImageModelInput">Image model</label>
+                <input
+                  type="text"
+                  id="providerImageModelInput"
+                  class="mono-input"
+                  placeholder="e.g. gpt-image-1"
+                  autocomplete="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  list="providerModelsDatalist"
+                >
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="providerTimeoutInput">Reply timeout (seconds)</label>
+                <input
+                  type="number"
+                  id="providerTimeoutInput"
+                  class="mono-input"
+                  min="15"
+                  max="600"
+                  step="5"
+                  placeholder="60"
+                  inputmode="numeric"
+                >
+                <p class="field-help">How long to wait for one reply. Raise it for slow local or reasoning models.</p>
+              </div>
+            </details>
 
             <div class="form-actions-row">
               <button type="submit" class="primary-btn" id="providerSaveBtn">Save provider</button>
@@ -578,7 +596,7 @@
                 <button type="button" class="segment-btn" role="radio" aria-checked="false" data-reading-size="large">Large</button>
                 <button type="button" class="segment-btn" role="radio" aria-checked="false" data-reading-size="xlarge">Extra large</button>
               </div>
-              <p class="reading-size-preview" aria-hidden="true">Clear graphite typography that stays comfortable across long replies.</p>
+              <p class="reading-size-preview" aria-hidden="true">This is how a reply will look in Chat.</p>
             </div>
           </div>
 

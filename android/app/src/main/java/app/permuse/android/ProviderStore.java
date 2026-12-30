@@ -138,9 +138,14 @@ public final class ProviderStore {
             }
 
             SharedPreferences.Editor editor = prefs.edit();
-            if (!normalizedBase.equals(prefs.getString(KEY_BASE, ""))) {
+            boolean destinationChanged = !normalizedBase.equals(prefs.getString(KEY_BASE, ""));
+            if (destinationChanged) {
                 editor.remove(KEY_ENC_IV);
                 editor.remove(KEY_ENC_CT);
+                // Model capability metadata belongs to the provider that returned it.
+                // Keeping it after an endpoint change can incorrectly block image input
+                // when two providers expose the same model ID with different features.
+                editor.remove(KEY_MODEL_CAPS);
             }
             editor.putString(KEY_NAME, name);
             editor.putString(KEY_BASE, normalizedBase);
@@ -399,7 +404,7 @@ public final class ProviderStore {
         try {
             HttpResult res = executeHttpsRequest(token, "POST",
                     validateAndNormalizeBase(config.base) + "/chat/completions", config.apiKey,
-                    payload.toString().getBytes(StandardCharsets.UTF_8), readTimeoutMs(), MAX_JSON_RESPONSE_BYTES);
+                    ChatWire.encodeJson(payload).getBytes(StandardCharsets.UTF_8), readTimeoutMs(), MAX_JSON_RESPONSE_BYTES);
             token.throwIfCancelled();
             String reply = extractChatContent(new String(res.body, StandardCharsets.UTF_8));
             JSONObject out = new JSONObject();
@@ -589,7 +594,7 @@ public final class ProviderStore {
                     "POST",
                     endpoint,
                     config.apiKey,
-                    payload.toString().getBytes(StandardCharsets.UTF_8),
+                    ChatWire.encodeJson(payload).getBytes(StandardCharsets.UTF_8),
                     readTimeoutMs(),
                     MAX_JSON_RESPONSE_BYTES,
                     "text/event-stream, application/json",

@@ -27,7 +27,10 @@ public final class ChatPhotoTest {
         if (!staged.matches(staged.id, "thread", staged.base, staged.model)) throw new AssertionError("route");
         if (staged.size() != 2) throw new AssertionError("count");
         for (String text : new String[]{"Describe this", ""}) {
-            JSONObject user = new JSONObject(ChatPhoto.userMessage(text, staged).toString());
+            String rawWire = ChatWire.encodeJson(ChatPhoto.userMessage(text, staged));
+            if (!rawWire.contains("data:image/jpeg;base64,") || rawWire.contains("data:image\\/jpeg"))
+                throw new AssertionError("escaped data URL slash on wire");
+            JSONObject user = new JSONObject(rawWire);
             JSONArray content = user.getJSONArray("content");
             int expected = 2 + (text.isEmpty() ? 0 : 1);
             if (!"user".equals(user.getString("role")) || content.length() != expected) throw new AssertionError();
@@ -41,6 +44,8 @@ public final class ChatPhotoTest {
             }
         }
         if (!"Plain".equals(ChatPhoto.userMessage("Plain", null).getString("content"))) throw new AssertionError();
+        String literalBackslash = ChatWire.encodeJson(new JSONObject().put("text", "a\\/b"));
+        if (!"a\\/b".equals(new JSONObject(literalBackslash).getString("text"))) throw new AssertionError("backslash corrupted");
 
         boolean rejected = false;
         try { new ChatPhoto(new ArrayList<>(), "", "", ""); } catch (IllegalArgumentException e) { rejected = true; }

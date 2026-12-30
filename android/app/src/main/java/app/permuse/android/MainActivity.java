@@ -1,5 +1,6 @@
 package app.permuse.android;
 
+import android.annotation.SuppressLint;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ClipData;
@@ -12,6 +13,8 @@ import android.net.Uri;
 import android.os.*;
 import android.view.*;
 import android.webkit.*;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.widget.FrameLayout;
 import java.io.*;
 import java.util.ArrayList;
@@ -42,6 +45,7 @@ public final class MainActivity extends Activity {
     private final Rect visibleFrame = new Rect();
     private final int[] frameLocation = new int[2];
     private ViewTreeObserver.OnGlobalLayoutListener legacyLayoutListener;
+    private OnBackInvokedCallback backCallback;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -90,6 +94,11 @@ public final class MainActivity extends Activity {
             }
         });
         web.addJavascriptInterface(new Bridge(),"Permuse");
+        if (Build.VERSION.SDK_INT >= 33) {
+            backCallback = this::handleBackPressed;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
+        }
         web.loadUrl(ORIGIN+"/index.html");
     }
 
@@ -267,7 +276,11 @@ public final class MainActivity extends Activity {
             try {
                 if (raw == null || raw.length() > 160000) return;
                 JSONObject call = new JSONObject(raw);
-                int id = call.getInt("id"); String op = call.getString("op"); JSONObject args = call.getJSONObject("args");
+                int id = call.getInt("id");
+                if (id <= 0) return;
+                String op = call.getString("op");
+                JSONObject args = call.optJSONObject("args");
+                if (args == null) return;
                 runOnUiThread(() -> handle(id,op,args));
             } catch (JSONException ignored) { }
         }
@@ -481,11 +494,13 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(code,permissions,grants);
         if (code == LocalWeather.REQUEST) weather.permissionResult(foreground);
     }
-    @Override public void onBackPressed() {
+    private void handleBackPressed() {
         web.evaluateJavascript("window.permuseBack ? window.permuseBack() : false", handled -> {
             if (!"true".equals(handled)) super.onBackPressed();
         });
     }
+    @SuppressLint("GestureBackNavigation")
+    @Override public void onBackPressed() { handleBackPressed(); }
     @Override public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         applyDarkBarIconAppearance();
@@ -504,6 +519,10 @@ public final class MainActivity extends Activity {
     @Override protected void onStart() { super.onStart(); foreground = true; }
     @Override protected void onStop() { foreground = false; if (weather.isLocating()) stopWork(); super.onStop(); }
     @Override protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33 && backCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
+            backCallback = null;
+        }
         if (frame != null && legacyLayoutListener != null) {
             ViewTreeObserver vto = frame.getViewTreeObserver();
             if (vto != null && vto.isAlive()) vto.removeOnGlobalLayoutListener(legacyLayoutListener);

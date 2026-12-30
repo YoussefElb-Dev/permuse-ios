@@ -80,8 +80,8 @@ jobs:
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           gradle-version: '9.9.4'
-      - name: Build the Android APK
-        run: gradle -p android :app:assembleDebug --console=plain
+      - name: Build the Android release APK
+        run: gradle -p android :app:assembleRelease --console=plain
       - name: Attach the APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -113,7 +113,7 @@ jobs:
         run: |
           python -m pip install --quiet playwright==1.66.1
           python -m playwright install --with-deps chromium
-          python android/tests/test_navigation.py -v
+          python -m unittest discover -s android/tests -v
       - name: Check Android lint, packaging and cross-platform contracts
         if: inputs.simulator_tests
         run: |
