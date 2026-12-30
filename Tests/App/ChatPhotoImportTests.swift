@@ -447,6 +447,41 @@ import XCTest
         XCTAssertGreaterThan(pixels[40 * 160 + 130], 240)
     }
 
+    func testPreparationNormalizesWideGamutAndMultiFrameImagesToSRGBJPEG() throws {
+        let p3 = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 0, space: p3, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        ctx.setFillColor(red: 1, green: 0.2, blue: 0.1, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        let p3PNG = NSMutableData()
+        let pngDest = try XCTUnwrap(CGImageDestinationCreateWithData(p3PNG as CFMutableData, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(pngDest, try XCTUnwrap(ctx.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(pngDest))
+        let preparedP3 = try ImagePrompt.prepare(p3PNG as Data)
+        try assertJPEG(preparedP3)
+        let p3Decoded = try XCTUnwrap(UIImage(data: preparedP3)?.cgImage)
+        XCTAssertEqual(p3Decoded.bitsPerComponent, 8)
+        XCTAssertEqual(p3Decoded.colorSpace?.name, CGColorSpace.sRGB)
+        let gifData = NSMutableData()
+        let gifDest = try XCTUnwrap(CGImageDestinationCreateWithData(gifData as CFMutableData, UTType.gif.identifier as CFString, 2, nil))
+        let frameProps = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.1]] as CFDictionary
+        CGImageDestinationAddImage(gifDest, try XCTUnwrap(UIImage(data: image(.systemRed))?.cgImage), frameProps)
+        CGImageDestinationAddImage(gifDest, try XCTUnwrap(UIImage(data: image(.systemBlue))?.cgImage), frameProps)
+        XCTAssertTrue(CGImageDestinationFinalize(gifDest))
+        let preparedGIF = try ImagePrompt.prepare(gifData as Data)
+        try assertJPEG(preparedGIF)
+        XCTAssertTrue(preparedGIF.starts(with: [0xFF, 0xD8, 0xFF]))
+    }
+
+    func testNonWebRasterOriginalFileCountsAsPhotoSlot() throws {
+        let studio = try studio()
+        studio.uploadDraft = UploadContent(name: "IMG_0001.HEIC", mime: "image/heic", data: try image())
+        studio.draftPhotos = [Data([1]), Data([2]), Data([3])]
+        XCTAssertEqual(studio.availablePhotoSlots, 0)
+        let target = try ChatPhotoImportTarget(studio: studio)
+        XCTAssertEqual(target.remaining, 0)
+        XCTAssertThrowsError(try target.append([Data([4])], to: studio))
+    }
+
     private func waitUntil(_ predicate: () -> Bool) async {
         let deadline = Date().addingTimeInterval(3)
         while !predicate(), Date() < deadline { try? await Task.sleep(for: .milliseconds(10)) }

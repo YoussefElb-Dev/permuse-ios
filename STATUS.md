@@ -1,6 +1,7 @@
 # Permuse release status
 
 
+Version 2.6.2 (29) overhauls iOS image decoding, 8-bit sRGB JPEG normalization, magic-byte MIME sniffing, HEIC and non-web raster original conversion to image parts, picker fallback resilience, and vision probe reply diagnostics. It also removes the focus border from the Image Studio prompt field.
 Version 2.6.1 (28) removes the white focus border around the chat composer while typing and normalizes image MIME aliases and parameters so original image files encode as image parts.
 Version 2.6.0 (27) adds drawer delete Undo, row context menus, haptics, leading swipe-to-pin, quick filters with search match jumps, model-family token estimates, two-model reply comparison, and an expanded provider setup checklist.
 Version 2.5.2 (26) restores the top list-style Images, Explore, Library, and Providers links inside the side menu above the conversation list.

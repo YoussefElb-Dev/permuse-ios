@@ -26,24 +26,39 @@ enum VisionProbe {
     }
 }
 
+struct VisionProbeResult: Equatable {
+    let matched: Bool
+    let replyPreview: String
+    let imageBytes: Int
+    let mime: String
+}
+
 private actor VisionAnswer {
     private var text = ""
     func append(_ fragment: String) {
-        if text.utf8.count < 64 { text += String(fragment.prefix(64)) }
+        if text.utf8.count < 240 { text += String(fragment.prefix(240)) }
     }
-    func matches(_ digits: String) -> Bool {
-        text.trimmingCharacters(in: .whitespacesAndNewlines) == digits
+    func result(expected digits: String, imageBytes: Int, mime: String) -> VisionProbeResult {
+        let cleaned = text.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : String($0) }
+            .joined().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VisionProbeResult(matched: trimmed == digits, replyPreview: String(cleaned.prefix(160)), imageBytes: imageBytes, mime: mime)
     }
 }
 
 @MainActor extension Studio {
     func checkVision(provider id: UUID, model: String) async throws -> Bool {
+        try await diagnoseVision(provider: id, model: model).matched
+    }
+    func diagnoseVision(provider id: UUID, model: String) async throws -> VisionProbeResult {
         guard !locked, !ephemeral, let p = provider(id), p.selected == model else {
             throw ProviderSetupDiagnostic.Failure.selectionChanged
         }
         try RequestPolicy.checkNetwork()
         try Task.checkCancellation()
         let sample = try VisionProbe.sample()
+        let imageBytes = sample.turn.imageBytes
+        let mime = sample.turn.images.first.flatMap(UploadContent.sniffImageMime) ?? "image/jpeg"
         try checkChatLimit(p, model: model, turns: [sample.turn])
         let key: String
         do { key = try vault.get(id) } catch { throw ProviderSetupDiagnostic.Failure.unavailableCredential }
@@ -55,6 +70,6 @@ private actor VisionAnswer {
         try Task.checkCancellation()
         guard !locked, provider(id)?.selected == model else { throw ProviderSetupDiagnostic.Failure.selectionChanged }
         if info.interruption != nil { throw ProviderSetupDiagnostic.Failure.interrupted }
-        return await answer.matches(sample.answer)
+        return await answer.result(expected: sample.answer, imageBytes: imageBytes, mime: mime)
     }
 }

@@ -153,7 +153,7 @@ private struct AttachmentTile: View {
             if let data {
                 switch item.kind {
                 case .photo: ChatPhotoDetail(data: data)
-                case .file(let file) where UploadContent.imageType(file.mime) != nil:
+                case .file(let file) where UploadContent.imageType(file.mime) != nil || UploadContent.looksLikeRasterImage(mime: file.mime, filename: file.name):
                     ChatPhotoDetail(data: data)
                 case .file(let file):
                     NavigationStack {

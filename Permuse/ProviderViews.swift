@@ -379,11 +379,17 @@ private struct ProviderReplyCheck: View {
             defer { task = nil }
             do {
                 if vision {
-                    let matched = try await studio.checkVision(provider: provider.id, model: model)
+                    let probe = try await studio.diagnoseVision(provider: provider.id, model: model)
                     guard !Task.isCancelled else { return }
-                    studio.recordVisionCheck(provider: provider.id, model: model, supported: matched)
-                    visionAttempted = matched
-                    result = matched ? "The model read the four digits correctly." : "Image input not confirmed. The reply didn’t match the digits. Check the model and your provider’s image support."
+                    studio.recordVisionCheck(provider: provider.id, model: model, supported: probe.matched)
+                    visionAttempted = probe.matched
+                    let sizeLabel = ByteCountFormatter.string(fromByteCount: Int64(probe.imageBytes), countStyle: .file)
+                    if probe.matched {
+                        result = "The model read the four digits correctly (sent " + probe.mime + ", " + sizeLabel + ")."
+                    } else {
+                        let snippet = probe.replyPreview.isEmpty ? "Empty reply." : "Model replied: \"" + probe.replyPreview + "\""
+                        result = "Image input not confirmed (sent " + probe.mime + ", " + sizeLabel + "). " + snippet
+                    }
                 } else {
                     let summary = try await studio.diagnoseSetupReply(provider: provider.id, model: model)
                     guard !Task.isCancelled else { return }

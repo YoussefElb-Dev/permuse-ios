@@ -13,43 +13,69 @@ enum ImagePrompt {
     static let maxSide = 2048
 
     static func remaining(photos: Int, file: UploadContent?) -> Int {
-        // A supported original image is encoded as an image_url part as well.
-        let original = file.flatMap { UploadContent.imageType($0.mime) } == nil ? 0 : 1
-        return max(0, maxPhotos - photos - original)
+        let isImage = file.map { UploadContent.imageType(mime: $0.mime, data: $0.data, filename: $0.name) != nil || UploadContent.looksLikeRasterImage(mime: $0.mime, filename: $0.name) } ?? false
+        return max(0, maxPhotos - photos - (isImage ? 1 : 0))
     }
 
     static func prepare(_ data: Data) throws -> Data {
         var side = maxSide
         while side >= 256 {
-            let image = try flattened(ImageStudioMedia.raster(data, maxSide: side))
-            // Preserve small text in screenshots. Reduce resolution before trying
-            // aggressive compression, which can smear every character in the image.
+            let rasterized: CGImage
+            if let cg = try? ImageStudioMedia.raster(data, maxSide: side, allowMultiFrame: true) {
+                rasterized = try toSRGB8(cg, maxSide: side)
+            } else {
+                rasterized = try fallbackCGImage(data, maxSide: side)
+            }
             for quality in [0.88, 0.78, 0.67, 0.55] {
                 try Task.checkCancellation()
                 let output = NSMutableData()
                 guard let destination = CGImageDestinationCreateWithData(output as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil) else {
                     throw LocalFailure("This photo could not be prepared.")
                 }
-                CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
-                if CGImageDestinationFinalize(destination), output.length <= maxBytes { return output as Data }
+                CGImageDestinationAddImage(destination, rasterized, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+                if CGImageDestinationFinalize(destination), output.length > 0, output.length <= maxBytes,
+                   (output as Data).starts(with: [0xFF, 0xD8, 0xFF]) {
+                    return output as Data
+                }
             }
             side = side * 3 / 4
         }
         throw LocalFailure("Choose a smaller still image. Photos must fit in 1 MB each.")
     }
 
-    private static func flattened(_ image: CGImage) throws -> CGImage {
-        switch image.alphaInfo {
-        case .none, .noneSkipFirst, .noneSkipLast: return image
-        default: break
+    private static func fallbackCGImage(_ data: Data, maxSide: Int) throws -> CGImage {
+        guard !data.isEmpty, data.count <= ImageStudioMedia.photoLimit else { throw ImageStudioError.tooLarge }
+        guard let ui = UIImage(data: data), ui.size.width > 0, ui.size.height > 0,
+              ui.size.width * ui.scale <= 16_384, ui.size.height * ui.scale <= 16_384 else {
+            throw ImageStudioError.invalidImage
         }
-        // JPEG has no alpha. Transparent screenshots with dark text would
-        // otherwise be composited over black by some encoders.
+        let pxW = ui.size.width * ui.scale, pxH = ui.size.height * ui.scale
+        let ratio = min(1, CGFloat(maxSide) / max(pxW, pxH))
+        let target = CGSize(width: max(1, (pxW * ratio).rounded()), height: max(1, (pxH * ratio).rounded()))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1; format.opaque = true; format.preferredRange = .standard
+        let rendered = UIGraphicsImageRenderer(size: target, format: format).image { context in
+            UIColor.white.setFill(); context.fill(CGRect(origin: .zero, size: target))
+            ui.draw(in: CGRect(origin: .zero, size: target))
+        }
+        guard let cg = rendered.cgImage else { throw ImageStudioError.invalidImage }
+        return try toSRGB8(cg, maxSide: maxSide)
+    }
+
+    /// Always produce 8-bit sRGB opaque pixels so Display P3, 10-bit HDR, 16-bit PNG,
+    /// CMYK, grayscale, and transparent screenshots encode as universal baseline JPEGs.
+    private static func toSRGB8(_ image: CGImage, maxSide: Int) throws -> CGImage {
+        let largest = max(image.width, image.height)
+        guard largest > 0 else { throw ImageStudioError.invalidImage }
+        let ratio = min(1, CGFloat(maxSide) / CGFloat(largest))
+        let width = max(1, Int((CGFloat(image.width) * ratio).rounded()))
+        let height = max(1, Int((CGFloat(image.height) * ratio).rounded()))
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                       bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
         else { throw ImageStudioError.invalidImage }
-        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        context.interpolationQuality = .high
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
         context.setFillColor(gray: 1, alpha: 1)
         context.fill(bounds)
         context.draw(image, in: bounds)
@@ -169,10 +195,23 @@ enum ChatPhotoImport {
         var result: [Data] = []
         for item in items {
             try Task.checkCancellation()
-            guard let photo = try await item.loadTransferable(type: ChatPhotoTransfer.self) else {
+            var raw: Data?
+            do {
+                raw = try await item.loadTransferable(type: ChatPhotoTransfer.self)?.bytes
+            } catch {
+                if isPickerCancellation(error) { throw error }
+            }
+            if raw == nil {
+                do {
+                    raw = try await item.loadTransferable(type: Data.self)
+                } catch {
+                    if isPickerCancellation(error) { throw error }
+                }
+            }
+            guard let bytes = raw, !bytes.isEmpty else {
                 throw LocalFailure("A selected photo is unavailable. Choose it again after it downloads.")
             }
-            result.append(try ImagePrompt.prepare(photo.bytes))
+            result.append(try ImagePrompt.prepare(bytes))
         }
         try Task.checkCancellation()
         return result
@@ -355,14 +394,21 @@ struct ChatPhotoImportButtons: View {
             }
         }
         .onChange(of: photos) { _, items in
-            guard !items.isEmpty, phase != .background, let target else { return }
-            importer.start(target: target, count: items.count, studio: studio, load: { try await ChatPhotoImport.photos(items) }, finished: finished)
+            guard !items.isEmpty, phase != .background else { return }
+            let destination = target ?? (try? ChatPhotoImportTarget(studio: studio))
+            guard let destination else {
+                importer.showFailure("Open an unlocked conversation before attaching photos.")
+                return
+            }
+            importer.start(target: destination, count: items.count, studio: studio, load: { try await ChatPhotoImport.photos(items) }, finished: finished)
         }
         .onChange(of: phase) { _, phase in if phase == .background { invalidate() } }
         .onChange(of: studio.privacyEpoch) { _, _ in invalidate() }
-        .onChange(of: studio.draftSession) { _, _ in invalidate() }
+        .onChange(of: studio.draftSession) { _, _ in
+            if !pickingPhotos && !pickingFiles && !takingPhoto && !importer.busy { invalidate() }
+        }
         .onChange(of: studio.library.lastThread) { _, _ in invalidate() }
-        .onDisappear { invalidate() }
+        .onDisappear { if !pickingPhotos && !pickingFiles && !takingPhoto { invalidate() } }
         .alert("Photo import", isPresented: Binding(get: { importer.failure != nil }, set: { if !$0 { importer.clearFailure() } })) {
             Button("OK") { importer.clearFailure() }
         } message: { Text(importer.failure ?? "") }

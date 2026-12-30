@@ -1036,7 +1036,7 @@ struct MessageRow: View, Equatable {
                     Button {
                         selectedAttachment = ConversationAttachment(entryID: entry.id, turn: 0, offset: entry.photoIDs.count, kind: .file(file))
                     } label: {
-                        Label(file.name, systemImage: UploadContent.imageType(file.mime) == nil ? "doc" : "photo")
+                        Label(file.name, systemImage: (UploadContent.imageType(file.mime) != nil || UploadContent.looksLikeRasterImage(mime: file.mime, filename: file.name)) ? "photo" : "doc")
                             .font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
                             .frame(minHeight: 44).foregroundStyle(Ink.paper)
                     }

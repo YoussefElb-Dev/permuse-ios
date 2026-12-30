@@ -71,6 +71,37 @@ final class MultiPhotoWireTests: XCTestCase {
         XCTAssertEqual(other.imageBytes, 0)
     }
 
+    func testSniffImageMimeOverridesMismatchedOrGenericMime() throws {
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00])
+        let jpg = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00])
+        let gif = Data([0x47, 0x49, 0x46, 0x38, 0x39, 0x61])
+        let webp = Data([0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50])
+        for (bytes, declared, expected) in [(png, "application/octet-stream", "image/png"), (jpg, "image/png", "image/jpeg"), (gif, "application/octet-stream", "image/gif"), (webp, "application/octet-stream", "image/webp")] {
+            let upload = UploadContent(name: "blob", mime: declared, data: bytes)
+            let req = try Wire.chat(base: Endpoint.base("https://fixture.invalid/v1"), key: "", model: "test", messages: [Turn(role: .user, content: "Inspect", file: upload)], stream: false)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(req.httpBody)) as? [String: Any])
+            let parts = try XCTUnwrap((body["messages"] as? [[String: Any]])?.last?["content"] as? [[String: Any]])
+            XCTAssertEqual(parts.compactMap { $0["type"] as? String }, ["text", "image_url"])
+            XCTAssertEqual((parts.last?["image_url"] as? [String: String])?["url"], "data:(expected);base64," + bytes.base64EncodedString())
+        }
+        let imgReq = try Wire.chat(base: Endpoint.base("https://fixture.invalid/v1"), key: "", model: "test", messages: [Turn(role: .user, content: "PNG", images: [png])], stream: false)
+        let imgBody = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(imgReq.httpBody)) as? [String: Any])
+        let imgParts = try XCTUnwrap((imgBody["messages"] as? [[String: Any]])?.last?["content"] as? [[String: Any]])
+        XCTAssertEqual((imgParts.last?["image_url"] as? [String: String])?["url"], "data:image/png;base64," + png.base64EncodedString())
+    }
+
+    func testLooksLikeRasterImageClassifiesCommonAndNonWebFormats() {
+        XCTAssertTrue(UploadContent.looksLikeRasterImage(mime: "image/heic", filename: "photo.bin"))
+        XCTAssertTrue(UploadContent.looksLikeRasterImage(mime: "application/octet-stream", filename: "IMG_0001.HEIC"))
+        XCTAssertTrue(UploadContent.looksLikeRasterImage(mime: "application/octet-stream", filename: "shot.heif"))
+        XCTAssertTrue(UploadContent.looksLikeRasterImage(mime: "image/tiff", filename: "scan.dat"))
+        XCTAssertTrue(UploadContent.looksLikeRasterImage(mime: "application/octet-stream", filename: "pic.avif"))
+        XCTAssertTrue(UploadContent.looksLikeRasterImage(mime: "application/octet-stream", filename: "pic.bmp"))
+        XCTAssertFalse(UploadContent.looksLikeRasterImage(mime: "application/pdf", filename: "report.pdf"))
+        XCTAssertFalse(UploadContent.looksLikeRasterImage(mime: "text/plain", filename: "notes.txt"))
+        XCTAssertFalse(UploadContent.looksLikeRasterImage(mime: "image/svg+xml", filename: "vector.svg"))
+    }
+
     func testLegacyImageIDMigratesToTheFirstPhotoID() throws {
         let id = UUID()
         let json = """

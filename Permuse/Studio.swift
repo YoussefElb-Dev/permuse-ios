@@ -651,7 +651,7 @@ private actor SetupChunkCounter {
               library.lastThread == thread?.id, !draftAttachmentsUnavailable,
               let destination = provider(route.providerID), destination.favorites?.contains(route.model) == true,
               destination.models.contains(route.model) else { throw LocalFailure("This favorite is no longer available.") }
-        if !draftPhotos.isEmpty || uploadDraft.flatMap({ UploadContent.imageType($0.mime) }) != nil {
+        if !draftPhotos.isEmpty || uploadDraft.map({ UploadContent.imageType(mime: $0.mime, data: $0.data, filename: $0.name) != nil || UploadContent.looksLikeRasterImage(mime: $0.mime, filename: $0.name) }) == true {
             guard destination.supportsImages(route.model) != false else { throw LocalFailure("This model cannot accept the attached photos.") }
         }
         guard uploadDraft == nil || destination.fileParts == true else { throw LocalFailure("Choose a provider that accepts original files.") }
@@ -1174,13 +1174,21 @@ private actor SetupChunkCounter {
         try buildTurns(provider: p, model: model, question: question, draftPhotos: draftPhotos, uploadDraft: uploadDraft,
                        instructions: includeInstructions ? turnInstructions : "", history: includedHistory)
     }
+    private func normalizedFileForVision(_ file: UploadContent?) throws -> UploadContent? {
+        guard let file else { return nil }
+        if UploadContent.imageType(mime: file.mime, data: file.data, filename: file.name) != nil { return file }
+        guard UploadContent.looksLikeRasterImage(mime: file.mime, filename: file.name) else { return file }
+        let jpeg = try ImagePrompt.prepare(file.data)
+        return UploadContent(name: file.name, mime: "image/jpeg", data: jpeg)
+    }
     private func buildTurns(provider p: Provider, model: String, question: String, draftPhotos: [Data],
                             uploadDraft: UploadContent?, instructions: String, history: [Entry]) throws -> [Turn] {
         var context: [Turn] = []
-        let originalImage = uploadDraft.flatMap { UploadContent.imageType($0.mime) } != nil
+        let preparedUpload = try normalizedFileForVision(uploadDraft)
+        let originalImage = preparedUpload.flatMap { UploadContent.imageType(mime: $0.mime, data: $0.data, filename: $0.name) } != nil
         if p.supportsImages(model) == false,
            !draftPhotos.isEmpty || originalImage || history.contains(where: {
-               !$0.photoIDs.isEmpty || $0.upload.flatMap { UploadContent.imageType($0.mime) } != nil
+               !$0.photoIDs.isEmpty || $0.upload.map { UploadContent.imageType($0.mime) != nil || UploadContent.looksLikeRasterImage(mime: $0.mime, filename: $0.name) } == true
            }) {
             let action = thread == nil ? "Choose a model that accepts images." : "Start a new chat with a model that accepts images, or leave the photos out of this request."
             throw LocalFailure("\(model) does not accept images. \(action)")
@@ -1190,7 +1198,7 @@ private actor SetupChunkCounter {
         }
         if !instructions.isEmpty { context.append(Turn(role:.system,content:instructions)) }
         guard uploadDraft == nil && !history.contains(where:{ $0.upload != nil }) || (p.fileParts == true && !ephemeral) else { throw LocalFailure("This conversation includes an original file. Enable file attachments on a compatible provider, or leave the file out in Send preview.") }
-        var fileBytes = uploadDraft?.data.count ?? 0
+        var fileBytes = preparedUpload?.data.count ?? 0
         guard fileBytes <= 32_000_000 else { throw LocalFailure("The original file exceeds 32 MB.") }
         guard draftPhotos.count + (originalImage ? 1 : 0) <= ImagePrompt.maxPhotos else { throw LocalFailure("Attach up to four photos.") }
         var bytes = 0
@@ -1200,17 +1208,17 @@ private actor SetupChunkCounter {
         }
         // The picker applies its 1 MB limit when importing. Existing photos may be larger.
         for data in draftPhotos { try countPhoto(data) }
-        if originalImage, let uploadDraft { try countPhoto(uploadDraft.data) }
+        if originalImage, let preparedUpload { try countPhoto(preparedUpload.data) }
         for e in history {
             let images = try e.photoIDs.map { id -> Data in
                 let data = try loadPhoto(id); try countPhoto(data); return data
             }
-            let file = try e.upload.map { try disk.upload($0) }; fileBytes += file?.data.count ?? 0
+            let file = try normalizedFileForVision(e.upload.map { try disk.upload($0) }); fileBytes += file?.data.count ?? 0
             guard fileBytes <= 32_000_000 else {throw LocalFailure("The files in this conversation exceed 32 MB. Start a new chat or send selected excerpts.")}
-            if let file, UploadContent.imageType(file.mime) != nil { try countPhoto(file.data) }
+            if let file, UploadContent.imageType(mime: file.mime, data: file.data, filename: file.name) != nil { try countPhoto(file.data) }
             context.append(Turn(role:e.role,content:e.text,images:images,file:file))
         }
-        context.append(Turn(role:.user,content:question,images:draftPhotos,file:uploadDraft))
+        context.append(Turn(role:.user,content:question,images:draftPhotos,file:preparedUpload))
         return context
     }
     func prepareReviewedSend() throws -> ReviewedSend {
@@ -1222,10 +1230,11 @@ private actor SetupChunkCounter {
             turns: try prepareTurns(provider: p, model: model, question: question))
     }
     func send(reviewed: ReviewedSend) {
+        let normalizedUpload = try? normalizedFileForVision(uploadDraft)
         guard canSend, reviewed.provider == routeProvider, reviewed.model == routeModel, reviewed.threadID == library.lastThread,
               reviewed.epoch == privacyEpoch, reviewed.temporary == ephemeral, reviewed.effort == reasoningEffort,
               reviewed.history == includedHistory, reviewed.instructions == (includeInstructions ? turnInstructions : ""),
-              reviewed.turns.last == Turn(role: .user, content: draft.trimmingCharacters(in: .whitespacesAndNewlines), images: draftPhotos, file: uploadDraft)
+              reviewed.turns.last == Turn(role: .user, content: draft.trimmingCharacters(in: .whitespacesAndNewlines), images: draftPhotos, file: normalizedUpload)
         else { notice = "This request changed or is no longer available. Open a new preview before sending."; return }
         send(retrying: nil, reviewed: reviewed)
     }

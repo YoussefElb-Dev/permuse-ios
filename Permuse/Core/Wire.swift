@@ -10,17 +10,40 @@ public enum Role: String, Codable, Sendable { case user, assistant, system }
 public struct UploadContent: Codable, Equatable, Sendable {
     public var name: String; public var mime: String; public var data: Data
 
-    // An explicitly attached original still carries its original bytes, not a
-    // transcoded copy. Only use the chat image part for supported media types.
-    static func imageType(_ mime: String) -> String? {
-        let normalized = mime.split(separator: ";", maxSplits: 1).first
+    // Normalize explicit MIME types and sniff real image bytes so chat image parts
+    // always carry an accurate media type instead of falling back to file parts.
+    static func normalizedMime(_ mime: String) -> String {
+        mime.split(separator: ";", maxSplits: 1).first
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() } ?? ""
+    }
+    static func imageType(_ mime: String) -> String? {
+        let normalized = normalizedMime(mime)
         switch normalized {
         case "image/jpeg", "image/jpg", "image/pjpeg": return "image/jpeg"
         case "image/png", "image/x-png": return "image/png"
         case "image/webp", "image/gif": return normalized
         default: return nil
         }
+    }
+    static func sniffImageMime(_ data: Data) -> String? {
+        let bytes = Array(data.prefix(12))
+        if bytes.count >= 3, bytes[0] == 0xFF, bytes[1] == 0xD8, bytes[2] == 0xFF { return "image/jpeg" }
+        if bytes.count >= 8, Array(bytes.prefix(8)) == [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] { return "image/png" }
+        if bytes.count >= 4, bytes[0] == 0x47, bytes[1] == 0x49, bytes[2] == 0x46, bytes[3] == 0x38 { return "image/gif" }
+        if bytes.count >= 12, bytes[0] == 0x52, bytes[1] == 0x49, bytes[2] == 0x46, bytes[3] == 0x46,
+           bytes[8] == 0x57, bytes[9] == 0x45, bytes[10] == 0x42, bytes[11] == 0x50 { return "image/webp" }
+        return nil
+    }
+    static func imageType(mime: String, data: Data, filename: String? = nil) -> String? {
+        if let sniffed = sniffImageMime(data) { return sniffed }
+        return imageType(mime)
+    }
+    static func looksLikeRasterImage(mime: String, filename: String) -> Bool {
+        let normalized = normalizedMime(mime)
+        if normalized == "image/svg+xml" { return false }
+        if normalized.hasPrefix("image/") { return true }
+        let ext = URL(fileURLWithPath: filename).pathExtension.lowercased()
+        return ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "tif", "tiff", "bmp", "avif", "jxl", "mpo"].contains(ext)
     }
 }
 public struct Turn: Codable, Equatable, Sendable {
@@ -29,7 +52,7 @@ public struct Turn: Codable, Equatable, Sendable {
     public var file: UploadContent?
     public var images: [Data]
     var imageUpload: UploadContent? {
-        guard let file, UploadContent.imageType(file.mime) != nil else { return nil }
+        guard let file, UploadContent.imageType(mime: file.mime, data: file.data, filename: file.name) != nil else { return nil }
         return file
     }
 
@@ -108,9 +131,12 @@ public enum Wire {
             func imagePart(_ data: Data, mime: String) -> Part {
                 Part(type: "image_url", image_url: ["url": "data:" + mime + ";base64," + data.base64EncodedString()])
             }
-            for image in turn.images { parts.append(imagePart(image, mime: "image/jpeg")) }
+            for image in turn.images {
+                let mime = UploadContent.sniffImageMime(image) ?? "image/jpeg"
+                parts.append(imagePart(image, mime: mime))
+            }
             if let f = turn.file {
-                if let mime = UploadContent.imageType(f.mime) {
+                if let mime = UploadContent.imageType(mime: f.mime, data: f.data, filename: f.name) {
                     parts.append(imagePart(f.data, mime: mime))
                 } else {
                     parts.append(Part(type: "file", file: ["filename": f.name, "file_data": "data:" + f.mime + ";base64," + f.data.base64EncodedString()]))

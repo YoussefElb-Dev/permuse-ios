@@ -23,21 +23,25 @@ enum ImageStudioMedia {
         return data
     }
 
-    /// Read dimensions before decoding. Rasterizing a single frame with its orientation
-    /// applied also keeps EXIF, GPS, filenames and other source metadata out of requests/exports.
-    static func raster(_ data: Data, maxSide: Int) throws -> CGImage {
+    /// Read dimensions before decoding. Rasterizing a frame with its orientation
+    /// applied keeps EXIF, GPS, filenames and other source metadata out of requests/exports.
+    static func raster(_ data: Data, maxSide: Int, allowMultiFrame: Bool = false) throws -> CGImage {
         try Task.checkCancellation()
         guard !data.isEmpty, data.count <= photoLimit else { throw ImageStudioError.tooLarge }
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let type = CGImageSourceGetType(source),
-              ["public.png", "public.jpeg", "public.heic", "public.heif", "org.webmproject.webp", "com.compuserve.gif"].contains(type as String),
-              CGImageSourceGetCount(source) == 1, CGImageSourceGetStatus(source) == .statusComplete,
+              let ut = UTType(type as String), ut.conforms(to: .image),
+              !ut.conforms(to: .svg), !ut.conforms(to: .pdf) else { throw ImageStudioError.invalidImage }
+        let count = CGImageSourceGetCount(source)
+        let status = CGImageSourceGetStatus(source)
+        guard allowMultiFrame ? count >= 1 : count == 1,
+              status == .statusComplete || (allowMultiFrame && status != .statusInvalidData && status != .statusUnknownType),
               let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = props[kCGImagePropertyPixelWidth] as? Int, let height = props[kCGImagePropertyPixelHeight] as? Int,
               width > 0, height > 0, width <= 16_384, height <= 16_384, width <= 50_000_000 / height,
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: min(maxSide, max(width, height))
+                kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: max(1, min(maxSide, max(width, height)))
               ] as CFDictionary) else { throw ImageStudioError.invalidImage }
         return image
     }

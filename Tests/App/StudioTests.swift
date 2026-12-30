@@ -24,6 +24,21 @@ import UserNotifications
         XCTAssertTrue(studio.library.threads.isEmpty)
     }
 
+    func testDiagnoseVisionReportsMimeBytesAndBoundedReplyPreview() async throws {
+        let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: disk.folder) }
+        var provider = Provider(name: "Fixture", base: "https://fixture.example/v1")
+        provider.useManual("test")
+        try disk.save(Library(providers: [provider], chosen: provider.id))
+        let client = EffortRecorder(), studio = Studio(disk: disk, vault: MemoryVault(), client: client)
+        let probe = try await studio.diagnoseVision(provider: provider.id, model: "test")
+        XCTAssertFalse(probe.matched)
+        XCTAssertEqual(probe.mime, "image/jpeg")
+        XCTAssertGreaterThan(probe.imageBytes, 0)
+        XCTAssertFalse(probe.replyPreview.isEmpty)
+        XCTAssertLessThanOrEqual(probe.replyPreview.count, 160)
+    }
+
     func testPhotoOnlySendAndFollowUpReplayKeepOrderedImages() async throws {
         let disk = ShelfDisk(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         defer { try? FileManager.default.removeItem(at: disk.folder) }

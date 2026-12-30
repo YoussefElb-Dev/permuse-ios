@@ -326,7 +326,7 @@ enum ImageStudioInput: Equatable { case photo(PhotosPickerItem), gallery(UUID) }
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .background(Ink.canvas.opacity(0.65), in: shape)
             .overlay {
-                shape.strokeBorder(focused == .prompt ? Ink.focusRing : Ink.line, lineWidth: focused == .prompt ? 1.5 : 0.8)
+                shape.strokeBorder(Ink.line, lineWidth: 0.8)
                     .allowsHitTesting(false)
             }
         }
